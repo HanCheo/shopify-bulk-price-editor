@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200">
+  <defs>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1200" y2="1200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#074E3C" />
+      <stop offset="52%" stop-color="#043528" />
+      <stop offset="100%" stop-color="#021E17" />
+    </linearGradient>
+
+    <radialGradient id="bg-glow" cx="50%" cy="48%" r="54%" fx="50%" fy="48%">
+      <stop offset="0%" stop-color="#0F8A6A" stop-opacity="0.36" />
+      <stop offset="52%" stop-color="#0F8A6A" stop-opacity="0.11" />
+      <stop offset="100%" stop-color="#0F8A6A" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="tag-grad" x1="-346" y1="-228" x2="346" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="58%" stop-color="#F4FBF7" />
+      <stop offset="100%" stop-color="#E6F5EE" />
+    </linearGradient>
+
+    <path
+      id="tag-shape"
+      d="M -346.00 -49.77 A 44.00 44.00 0 0 1 -333.11 -80.89 L -201.82 -212.18 A 54.00 54.00 0 0 1 -163.63 -228.00 L 284.00 -228.00 A 62.00 62.00 0 0 1 346.00 -166.00 L 346.00 166.00 A 62.00 62.00 0 0 1 284.00 228.00 L -163.63 228.00 A 54.00 54.00 0 0 1 -201.82 212.18 L -333.11 80.89 A 44.00 44.00 0 0 1 -346.00 49.77 L -346.00 -49.77 Z"
+    />
+  </defs>
+
+  <!-- Rounded-square browser tab background -->
+  <rect width="1200" height="1200" rx="240" fill="url(#bg-grad)" />
+  <rect width="1200" height="1200" rx="240" fill="url(#bg-glow)" />
+
+  <!-- Mark scaled cleanly for 16px-32px tab legibility -->
+  <g transform="translate(600, 600) scale(1.08) translate(-600, -600)">
+    <!-- Back layer: bulk catalog stack -->
+    <g transform="translate(593, 593) rotate(45)">
+      <use
+        href="#tag-shape"
+        fill="#10B981"
+        fill-opacity="0.34"
+        stroke="#34D399"
+        stroke-opacity="0.5"
+        stroke-width="6"
+      />
+    </g>
+
+    <!-- Main foreground chamfered price tag with sync/revert motif -->
+    <g transform="translate(539, 539) rotate(45)">
+      <use href="#tag-shape" fill="url(#tag-grad)" />
+
+      <!-- Tag eyelet -->
+      <circle cx="-204" cy="0" r="64" fill="#059669" />
+      <circle cx="-204" cy="0" r="35" fill="#03281E" />
+
+      <!-- Upper directional precision bar/arrow -->
+      <path
+        fill="#005740"
+        d="M -22.00 -91.00 A 16.00 16.00 0 0 1 -6.00 -107.00 L 160.00 -107.00 A 4.00 4.00 0 0 0 164.00 -111.00 L 164.00 -127.28 A 8.00 8.00 0 0 1 176.71 -133.74 L 244.90 -84.08 A 10.00 10.00 0 0 1 244.90 -67.92 L 176.71 -18.26 A 8.00 8.00 0 0 1 164.00 -24.72 L 164.00 -41.00 A 4.00 4.00 0 0 0 160.00 -45.00 L -6.00 -45.00 A 16.00 16.00 0 0 1 -22.00 -61.00 L -22.00 -91.00 Z"
+      />
+
+      <!-- Lower directional precision bar/arrow -->
+      <path
+        fill="#059669"
+        d="M 224.00 91.00 A 16.00 16.00 0 0 1 208.00 107.00 L 42.00 107.00 A 4.00 4.00 0 0 0 38.00 111.00 L 38.00 127.28 A 8.00 8.00 0 0 1 25.29 133.74 L -42.90 84.08 A 10.00 10.00 0 0 1 -42.90 67.92 L 25.29 18.26 A 8.00 8.00 0 0 1 38.00 24.72 L 38.00 41.00 A 4.00 4.00 0 0 0 42.00 45.00 L 208.00 45.00 A 16.00 16.00 0 0 1 224.00 61.00 L 224.00 91.00 Z"
+      />
+    </g>
+  </g>
+</svg>
