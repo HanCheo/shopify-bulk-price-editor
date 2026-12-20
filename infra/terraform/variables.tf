@@ -10,7 +10,8 @@ variable "personal_gcp_account" {
 
 variable "container_image" {
   type        = string
-  description = "Artifact Registry container image URI (e.g. us-east4-docker.pkg.dev/<project>/pricepulse/pricepulse:<tag>)"
+  default     = ""
+  description = "Optional Artifact Registry container image URI override (defaults to <region>-docker.pkg.dev/<project>/<service>/<service>:latest)"
 }
 
 variable "shopify_api_key" {

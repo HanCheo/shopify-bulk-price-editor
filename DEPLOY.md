@@ -19,11 +19,10 @@ export GCP_ACCOUNT="you@gmail.com"
 export GCP_PROJECT="your-personal-gcp-project"
 
 ./tf-personal.sh login
+cp terraform.tfvars.example terraform.tfvars   # fill 4 values (container_image defaults to :latest)
+./tf-personal.sh init && ./tf-personal.sh apply -target=google_artifact_registry_repository.docker
 ./tf-personal.sh build-image
-cp terraform.tfvars.example terraform.tfvars   # fill container_image, Shopify secrets, DATABASE_URL, CRON_SECRET
-./tf-personal.sh init
-./tf-personal.sh plan
-./tf-personal.sh apply
+./tf-personal.sh plan && ./tf-personal.sh apply
 ```
 
 See [infra/terraform/README.md](./infra/terraform/README.md) for Shopify Partners URL setup, Neon `*/15 * * * *` scheduler tuning, and optional GCS remote state.

@@ -1,11 +1,14 @@
 locals {
   required_apis = toset([
+    "iam.googleapis.com",
     "run.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudscheduler.googleapis.com",
     "secretmanager.googleapis.com",
     "cloudbuild.googleapis.com",
   ])
+
+  container_image = var.container_image != "" ? var.container_image : "${var.region}-docker.pkg.dev/${var.project_id}/${var.service_name}/${var.service_name}:latest"
 
   secret_names = toset([
     "shopify-api-secret",
@@ -84,7 +87,10 @@ resource "google_service_account" "runtime" {
   account_id   = "${var.service_name}-run"
   display_name = "PricePulse Cloud Run Runtime"
 
-  depends_on = [terraform_data.personal_account_guard]
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["iam.googleapis.com"],
+  ]
 }
 
 resource "google_secret_manager_secret" "secrets" {
@@ -117,10 +123,11 @@ resource "google_secret_manager_secret_iam_member" "accessors" {
 }
 
 resource "google_cloud_run_v2_service" "pricepulse" {
-  project  = var.project_id
-  name     = var.service_name
-  location = var.region
-  ingress  = "INGRESS_TRAFFIC_ALL"
+  project             = var.project_id
+  name                = var.service_name
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
 
   template {
     service_account = google_service_account.runtime.email
@@ -131,7 +138,7 @@ resource "google_cloud_run_v2_service" "pricepulse" {
     }
 
     containers {
-      image = var.container_image
+      image = local.container_image
 
       ports {
         container_port = 8080

@@ -5,13 +5,14 @@ project_id           = "your-personal-gcp-project"
 personal_gcp_account = "you@gmail.com"
 region               = "us-east4"
 
-# Output by: ./tf-personal.sh build-image
-container_image = "us-east4-docker.pkg.dev/your-personal-gcp-project/pricepulse/pricepulse:latest"
-
+# Fill these 4 values before running targeted Artifact Registry apply & build-image:
 shopify_api_key    = "your-shopify-client-id"
 shopify_api_secret = "your-shopify-client-secret"
 database_url       = "postgresql://postgres.[ref]:[password]@aws-0-us-east-1.pooler.supabase.com:6543/postgres"
 cron_secret        = "replace-with-openssl-rand-hex-32"
+
+# Optional override; leave empty to default to <region>-docker.pkg.dev/<project>/<service>/<service>:latest
+container_image = ""
 
 # Scheduler cadence in us-east4 paired with us-east-1 Postgres:
 # - Supabase (always-on free tier): "*/5 * * * *"

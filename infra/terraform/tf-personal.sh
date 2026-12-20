@@ -48,20 +48,16 @@ case "$1" in
 
   build-image)
     verify_isolated_account
-    TAG="${2:-$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || date -u +%Y%m%d%H%M%S)}"
+    TAG="${2:-latest}"
     IMAGE_URI="${REGION}-docker.pkg.dev/${GCP_PROJECT}/${SERVICE_NAME}/${SERVICE_NAME}:${TAG}"
 
-    gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" services enable \
-      artifactregistry.googleapis.com \
-      cloudbuild.googleapis.com
-
     if ! gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" artifacts repositories describe "$SERVICE_NAME" --location="$REGION" >/dev/null 2>&1; then
-      gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" artifacts repositories create "$SERVICE_NAME" \
-        --repository-format=docker \
-        --location="$REGION" \
-        --description="PricePulse container images"
+      echo "Error: Artifact Registry repository '${SERVICE_NAME}' in '${REGION}' does not exist yet." >&2
+      echo "Run './tf-personal.sh init && ./tf-personal.sh apply -target=google_artifact_registry_repository.docker' first." >&2
+      exit 1
     fi
 
+    gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" services enable cloudbuild.googleapis.com
     gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" builds submit "$REPO_ROOT" --tag "$IMAGE_URI"
     echo "IMAGE_URI=${IMAGE_URI}"
     ;;

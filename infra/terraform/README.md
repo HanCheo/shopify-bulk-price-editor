@@ -22,26 +22,28 @@ export GCP_PROJECT="your-personal-gcp-project"
 ./tf-personal.sh login
 ```
 
-### 2. Build and Push the Container Image
-```sh
-./tf-personal.sh build-image
-```
-Copy the printed `IMAGE_URI` (e.g. `us-east4-docker.pkg.dev/<project>/pricepulse/pricepulse:<tag>`).
-
-### 3. Configure `terraform.tfvars`
+### 2. Configure `terraform.tfvars`
 ```sh
 cp terraform.tfvars.example terraform.tfvars
 ```
-Fill in `container_image`, `shopify_api_key`, `shopify_api_secret`, `database_url`, and `cron_secret` (`openssl rand -hex 32`). Keep `public_host = ""` so the server resolves its origin dynamically from incoming `Host` headers.
+Fill in the 4 required values: `shopify_api_key`, `shopify_api_secret`, `database_url`, and `cron_secret` (`openssl rand -hex 32`). `container_image` is optional and defaults to `:latest`; keep `public_host = ""` so the server resolves its origin dynamically from incoming `Host` headers.
 
-### 4. Initialize, Plan, and Apply
+### 3. Provision the Artifact Registry Repository First
 ```sh
-./tf-personal.sh init
-./tf-personal.sh plan
-./tf-personal.sh apply
+./tf-personal.sh init && ./tf-personal.sh apply -target=google_artifact_registry_repository.docker
 ```
 
-### 5. Configure Shopify Partners URLs
+### 4. Build and Push the Container Image (`:latest`)
+```sh
+./tf-personal.sh build-image
+```
+
+### 5. Plan and Apply the Full Stack
+```sh
+./tf-personal.sh plan && ./tf-personal.sh apply
+```
+
+### 6. Configure Shopify Partners URLs
 Use the `service_url` Terraform output:
 - **App URL:** `<service_url>`
 - **Allowed redirection URL(s):** `<service_url>/api/auth/callback`
