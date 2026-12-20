@@ -9,6 +9,7 @@ import {
   getCatalogForShop,
   revertJob,
   revertScheduledSale,
+  runSchedulerTick,
   startScheduler,
 } from './scheduler.js';
 import {
@@ -25,7 +26,9 @@ import type { BillingTier, FilterSpec, PriceRule, ScheduledSale, TagRule } from 
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
 const SCOPES = process.env.SCOPES || 'read_products,write_products';
 const HOST = process.env.HOST || 'http://localhost:3000';
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT) || 8080;
+const useExternalScheduler =
+  Boolean(process.env.K_SERVICE) || process.env.DISABLE_LOCAL_SCHEDULER === 'true';
 
 const store = createStore();
 await store.init();
@@ -48,14 +51,36 @@ app.use((req, res, next) => {
   next();
 });
 
+function isAuthorizedCron(headerValue: string | undefined): boolean {
+  const expected = process.env.CRON_SECRET;
+  if (!expected || !headerValue) return false;
+  const expectedDigest = crypto.createHash('sha256').update(expected).digest();
+  const providedDigest = crypto.createHash('sha256').update(headerValue).digest();
+  return crypto.timingSafeEqual(expectedDigest, providedDigest);
+}
+
 app.get('/health', async (_req, res) => {
   const schedules = await store.listSchedules();
   const activeOrPending = schedules.filter((s) => s.status !== 'reverted').length;
   res.json({
     ok: true,
     mode: store.mode,
+    schedulerMode: useExternalScheduler ? 'external' : 'interval',
     scheduledJobs: activeOrPending,
   });
+});
+
+app.post('/api/cron/tick', async (req, res) => {
+  if (!isAuthorizedCron(req.header('x-cron-secret'))) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  try {
+    const result = await runSchedulerTick(store);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 // Shopify OAuth install entry
@@ -304,14 +329,25 @@ if (fs.existsSync(webDist)) {
   });
 }
 
-const schedulerTimer = startScheduler(store);
-const server = app.listen(PORT, () => {
-  console.log(`PricePulse server listening on :${PORT} (store=${store.mode})`);
+const schedulerTimer = useExternalScheduler ? null : startScheduler(store);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(
+    `PricePulse server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
+  );
 });
 
+let shuttingDown = false;
 function shutdown() {
-  clearInterval(schedulerTimer);
-  server.close(() => process.exit(0));
+  if (shuttingDown) return;
+  shuttingDown = true;
+  if (schedulerTimer) clearInterval(schedulerTimer);
+  server.close(async () => {
+    try {
+      await store.close();
+    } finally {
+      process.exit(0);
+    }
+  });
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

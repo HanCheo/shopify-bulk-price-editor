@@ -20,6 +20,7 @@ interface JsonDb {
 export interface Store {
   mode: 'postgres' | 'json';
   init(): Promise<void>;
+  close(): Promise<void>;
   getShop(shop: string): Promise<ShopSession | null>;
   upsertShop(session: ShopSession): Promise<void>;
   deleteShop(shop: string): Promise<void>;
@@ -66,6 +67,7 @@ function createJsonStore(filePath: string): Store {
     async init() {
       await load();
     },
+    async close() {},
     async getShop(shop) {
       const db = await load();
       return db.shops[shop] ?? null;
@@ -141,7 +143,16 @@ function createJsonStore(filePath: string): Store {
 }
 
 function createPgStore(connectionString: string): Store {
-  const pool = new Pool({ connectionString });
+  const needsSsl =
+    process.env.PGSSLMODE === 'require' ||
+    /(sslmode=require|neon\.tech|supabase\.co|supabase\.com)/i.test(connectionString);
+  const pool = new Pool({
+    connectionString,
+    max: 5,
+    idleTimeoutMillis: 10000,
+    connectionTimeoutMillis: 10000,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  });
   // shortcut: local demo catalog stays in memory when DB runs without a Shopify store
   let demoCatalog = createDemoCatalog();
 
@@ -182,6 +193,9 @@ function createPgStore(connectionString: string): Store {
       const schemaPath = path.resolve(process.cwd(), 'schema.sql');
       const sql = await fs.readFile(schemaPath, 'utf8');
       await pool.query(sql);
+    },
+    async close() {
+      await pool.end();
     },
     async getShop(shop) {
       const res = await pool.query('SELECT * FROM shops WHERE shop = $1', [shop]);

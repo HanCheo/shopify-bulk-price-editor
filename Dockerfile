@@ -18,7 +18,7 @@ RUN cd server && npm run build
 FROM node:22-alpine
 WORKDIR /app/server
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=8080
 
 COPY --from=builder /app/server/package*.json ./
 RUN npm ci --omit=dev
@@ -26,5 +26,5 @@ COPY --from=builder /app/server/dist ./dist
 COPY --from=builder /app/server/schema.sql ./schema.sql
 COPY --from=builder /app/web/dist ../web/dist
 
-EXPOSE 3000
+EXPOSE 8080
 CMD ["node", "dist/index.js"]

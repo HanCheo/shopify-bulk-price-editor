@@ -223,20 +223,29 @@ export async function revertScheduledSale(store: Store, sale: ScheduledSale): Pr
   return updated;
 }
 
-export async function runSchedulerTick(store: Store): Promise<void> {
+export async function runSchedulerTick(store: Store): Promise<{
+  started: number;
+  reverted: number;
+  checkedAt: string;
+}> {
   const now = Date.now();
   const sales = await store.listSchedules();
+  let started = 0;
+  let reverted = 0;
   for (const sale of sales) {
     if (sale.status === 'scheduled' && new Date(sale.startsAt).getTime() <= now) {
       await activateScheduledSale(store, sale);
+      started += 1;
     } else if (
       sale.status === 'active' &&
       sale.autoRevert &&
       new Date(sale.endsAt).getTime() <= now
     ) {
       await revertScheduledSale(store, sale);
+      reverted += 1;
     }
   }
+  return { started, reverted, checkedAt: new Date(now).toISOString() };
 }
 
 export function startScheduler(store: Store): NodeJS.Timeout {

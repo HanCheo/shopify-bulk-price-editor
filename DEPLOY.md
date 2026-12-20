@@ -8,8 +8,29 @@ PricePulse ships with `shopify.app.toml`, `Dockerfile`, `fly.toml`, `render.yaml
 3. Update `shopify.app.toml` with your `client_id` and production `application_url` / `redirect_urls` (`https://<your-domain>/api/auth/callback`).
 4. Required scopes: `read_products,write_products`. Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`, `app/uninstalled`) are pre-wired in `server/src/index.ts`.
 
-## 2. Deploy Backend + PostgreSQL (Fly.io or Render)
-**Option A — Fly.io:**
+## 2. Deploy Backend + PostgreSQL
+
+### Option 1 — GCP Cloud Run (`us-east4`) + Cloud Scheduler + Supabase/Neon (`$0/mo` start)
+Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-instances=0` and a free PostgreSQL database in `us-east-1` (Supabase or Neon) to minimize cross-region latency.
+
+1. Create a free PostgreSQL database in `us-east-1` (Supabase Transaction/Session pooler or Neon pooled connection string with `sslmode=require`).
+2. Generate a random `CRON_SECRET` (`openssl rand -hex 32`) and enable the required GCP APIs once:
+   ```sh
+   gcloud services enable run.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com
+   ```
+3. Deploy Cloud Run and configure the `pricepulse-sale-tick` Cloud Scheduler job:
+   ```sh
+   export SHOPIFY_API_KEY=...
+   export SHOPIFY_API_SECRET=...
+   export DATABASE_URL="postgres://..."
+   export CRON_SECRET="$(openssl rand -hex 32)"
+   ./scripts/deploy-cloudrun.sh
+   ```
+4. **Free-tier scheduler cadence tip (`Supabase` vs `Neon`):**
+   - **Supabase (default `*/5 * * * *`):** Free databases stay always-on, so polling `POST /api/cron/tick` every 5 minutes keeps flash-sale start/revert responsive while staying inside Cloud Scheduler's 3 free jobs/account and Cloud Run's free tier.
+   - **Neon (`SCHEDULER_CRON="*/15 * * * *"`):** Free Neon computes auto-suspend after 5 minutes of inactivity and have a monthly compute-hour budget. Set `SCHEDULER_CRON="*/15 * * * *"` (or pause the job when no sales are scheduled) so cron pings do not keep Neon compute awake continuously.
+
+### Option 2 — Fly.io
 ```sh
 fly launch --copy-config --no-deploy
 fly postgres create --name pricepulse-db
@@ -18,13 +39,13 @@ fly secrets set SHOPIFY_API_KEY=... SHOPIFY_API_SECRET=... HOST=https://<app>.fl
 fly deploy
 ```
 
-**Option B — Render Blueprint:**
+### Option 3 — Render Blueprint
 1. Connect this repository in Render using `render.yaml`.
 2. Fill `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, and `HOST` in the Render dashboard.
 3. Render automatically provisions PostgreSQL (`pricepulse-db`) and `server/src/store.ts` applies `server/schema.sql` on boot.
 
 ## 3. Install, Verify Billing, and Submit
 1. Visit `https://<your-domain>/api/auth?shop=<your-dev-store>.myshopify.com` to complete OAuth install.
-2. Verify `GET /health` returns `{ "ok": true, "mode": "postgres" }`.
+2. Verify `GET /health` returns `{ "ok": true, "mode": "postgres", "schedulerMode": "external" }` on Cloud Run (`"interval"` on Fly.io/Render).
 3. Test a bulk price update (`productVariantsBulkUpdate`), tag update (`tagsAdd`/`tagsRemove`), and Managed Billing (`POST /api/billing/subscribe` with `test: true`).
 4. Run `shopify app deploy` and submit the app listing in Shopify Partners.

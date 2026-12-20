@@ -14,7 +14,7 @@ Unified Shopify Embedded App for **Bulk Price Editing**, **Margin Floor Guardrai
 
 ## Architecture
 - `web/` — Vite + React + TypeScript Merchant Operations Console (auto-runs in Interactive Sandbox mode with `localStorage` persistence when `VITE_API_BASE_URL` is unset).
-- `server/` — Node.js + Express + TypeScript backend featuring Shopify OAuth & webhook HMAC verification, Admin GraphQL (`2026-01`) bulk mutations (`productVariantsBulkUpdate`, `tagsAdd`, `tagsRemove`, `appSubscriptionCreate`), PostgreSQL (`schema.sql`) / local JSON persistence, and 60s flash-sale scheduler.
+- `server/` — Node.js + Express + TypeScript backend featuring Shopify OAuth & webhook HMAC verification, Admin GraphQL (`2026-01`) bulk mutations (`productVariantsBulkUpdate`, `tagsAdd`, `tagsRemove`, `appSubscriptionCreate`), PostgreSQL (`schema.sql`) / local JSON persistence, and dual-mode flash-sale scheduler (60s `setInterval` or external `POST /api/cron/tick` for scale-to-zero).
 
 ## Local Development
 
@@ -31,4 +31,7 @@ VITE_API_BASE_URL=http://localhost:3000 npm run dev
 ```
 
 ## Production Deployment
-See [DEPLOY.md](./DEPLOY.md) for connecting Shopify Partners, Fly.io or Render, and PostgreSQL.
+See [DEPLOY.md](./DEPLOY.md) for connecting Shopify Partners and deploying:
+1. **Option 1 (`$0/mo` start):** GCP Cloud Run (`us-east4`, Northern Virginia, Tier 1 free tier) + Cloud Scheduler + Supabase or Neon Free PostgreSQL (`us-east-1`).
+2. **Option 2:** Fly.io + Fly Postgres.
+3. **Option 3:** Render Blueprint (`render.yaml`).
