@@ -28,6 +28,8 @@ cp terraform.tfvars.example terraform.tfvars
 ```
 Fill in only `shopify_api_key`, `shopify_api_secret`, and `cron_secret` (`openssl rand -hex 32`). Leave `database_url` unset to run on the provisioned Firestore `(default)` database (`STORE_BACKEND=firestore` + TTL policy on `job_snapshots.expiresAt`). `container_image` defaults to `:latest`; keep `public_host = ""` so the server resolves its origin dynamically from incoming `Host` headers.
 
+You can run `./set-shopify-keys.sh` to safely prompt for `shopify_api_key` and `shopify_api_secret` (hidden input, `chmod 600`).
+
 ### 3. Provision the Artifact Registry Repository First
 ```sh
 ./tf-personal.sh init && ./tf-personal.sh apply -target=google_artifact_registry_repository.docker
