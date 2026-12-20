@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: pricepulse-api
+    name: takt-api
     runtime: docker
     plan: starter
     healthCheckPath: /health
@@ -19,9 +19,9 @@ services:
         sync: false
       - key: DATABASE_URL
         fromDatabase:
-          name: pricepulse-db
+          name: takt-db
           property: connectionString
 
 databases:
-  - name: pricepulse-db
+  - name: takt-db
     plan: starter

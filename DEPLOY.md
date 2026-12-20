@@ -1,6 +1,6 @@
-# Deploying PricePulse to Shopify App Store
+# Deploying Takt (Takt: Bulk Price & Sale Sync) to Shopify App Store
 
-PricePulse ships with `shopify.app.toml`, `Dockerfile`, `fly.toml`, `render.yaml`, and `server/schema.sql` so you can deploy in three steps.
+Takt ships with `shopify.app.toml`, `Dockerfile`, `fly.toml`, `render.yaml`, and `server/schema.sql` so you can deploy in three steps.
 
 ## 1. Create the App in Shopify Partners
 1. Open **Shopify Partners -> Apps -> Create app** (manually).
@@ -39,7 +39,7 @@ Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-in
    gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" \
      services enable run.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com
    ```
-4. Deploy Cloud Run and configure the `pricepulse-sale-tick` Cloud Scheduler job:
+4. Deploy Cloud Run and configure the `takt-sale-tick` Cloud Scheduler job:
    ```sh
    export GCP_ACCOUNT="you@gmail.com"
    export GCP_PROJECT="your-personal-gcp-project"
@@ -56,8 +56,8 @@ Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-in
 ### Option 2 — Fly.io
 ```sh
 fly launch --copy-config --no-deploy
-fly postgres create --name pricepulse-db
-fly postgres attach pricepulse-db
+fly postgres create --name takt-db
+fly postgres attach takt-db
 fly secrets set SHOPIFY_API_KEY=... SHOPIFY_API_SECRET=... HOST=https://<app>.fly.dev
 fly deploy
 ```
@@ -65,10 +65,19 @@ fly deploy
 ### Option 3 — Render Blueprint
 1. Connect this repository in Render using `render.yaml`.
 2. Fill `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, and `HOST` in the Render dashboard.
-3. Render automatically provisions PostgreSQL (`pricepulse-db`) and `server/src/store.ts` applies `server/schema.sql` on boot.
+3. Render automatically provisions PostgreSQL (`takt-db`) and `server/src/store.ts` applies `server/schema.sql` on boot.
 
 ## 3. Install, Verify Billing, and Submit
 1. Visit `https://<your-domain>/api/auth?shop=<your-dev-store>.myshopify.com` to complete OAuth install.
 2. Verify `GET /health` returns `{ "ok": true, "mode": "postgres", "schedulerMode": "external" }` on Cloud Run (`"interval"` on Fly.io/Render).
 3. Test a bulk price update (`productVariantsBulkUpdate`), tag update (`tagsAdd`/`tagsRemove`), and Managed Billing (`POST /api/billing/subscribe` with `test: true`).
 4. Run `shopify app deploy` and submit the app listing in Shopify Partners.
+
+## 4. Shopify Embedded App Store Review Checklist
+- **App Bridge (`shopify-api-key` + `app-bridge.js`):** When `SHOPIFY_API_KEY` is configured, `server/src/index.ts` dynamically injects `<meta name="shopify-api-key" ...>` and `https://cdn.shopify.com/shopifycloud/app-bridge.js` into `<head>` on `GET /` and SPA routes without modifying the static GitHub Pages build.
+- **Session ID Token Verification (`HS256`):** Merchant API routes (`/api/products`, `/api/jobs*`, `/api/schedules*`, `/api/billing/subscribe`) require `Authorization: Bearer <idToken>`, validate `HS256` HMAC-SHA256 (`timingSafeEqual`), `aud`, `exp`/`nbf` (±5s skew), `dest`, and `iss`, bind the shop strictly from `verified.shop`, and return `401` with `X-Shopify-Retry-Invalid-Session-Request: 1` when missing/invalid.
+- **Token Exchange:** On first authenticated embedded request for an unstored shop, the server automatically exchanges the session ID token at `POST https://<shop>/admin/oauth/access_token` (`grant_type=urn:ietf:params:oauth:grant-type:token-exchange`) for an offline access token and persists it.
+- **Frame Ancestors CSP:** `GET /` and SPA HTML routes emit `Content-Security-Policy: frame-ancestors https://<shop> https://admin.shopify.com;` for valid `?shop=` domains and `frame-ancestors 'none';` otherwise (without `X-Frame-Options`).
+- **Compliance & Uninstall Webhooks:** `POST /api/webhooks/:topic` verifies `X-Shopify-Hmac-Sha256` (fail-closed when secret is empty) for `app/uninstalled`, `customers/data_request`, `customers/redact`, and `shop/redact`, purging shop records on uninstall/redact.
+- **Privacy Policy URL:** Point the Shopify App Store listing Privacy Policy field to `https://<your-domain>/privacy` (served directly by `GET /privacy`).
+- **Shopify Billing Verification:** Confirm `Takt Growth` / `Takt Plus` / `Takt Pro` upgrades in the Pricing tab call `POST /api/billing/subscribe` (`test: true` on dev stores) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.

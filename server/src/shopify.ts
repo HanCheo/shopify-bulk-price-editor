@@ -7,9 +7,9 @@ export const BILLING_PLANS: Record<
   BillingTier,
   { name: string; price: number; skuLimit: number | null }
 > = {
-  growth: { name: 'PricePulse Growth', price: 7.99, skuLimit: 500 },
-  plus: { name: 'PricePulse Plus', price: 9.99, skuLimit: 2500 },
-  pro: { name: 'PricePulse Pro', price: 11.99, skuLimit: null },
+  growth: { name: 'Takt Growth', price: 7.99, skuLimit: 500 },
+  plus: { name: 'Takt Plus', price: 9.99, skuLimit: 2500 },
+  pro: { name: 'Takt Pro', price: 11.99, skuLimit: null },
 };
 
 export function isValidShopDomain(shop: string): boolean {
@@ -42,6 +42,100 @@ export function verifyWebhookHmac(rawBody: Buffer, hmacHeader: string | undefine
   const a = Buffer.from(digest, 'utf8');
   const b = Buffer.from(hmacHeader, 'utf8');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export interface SessionTokenPayload {
+  shop: string;
+  sub: string;
+  dest: string;
+  exp: number;
+}
+
+const CLOCK_SKEW_SECONDS = 5;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+
+export function verifySessionToken(
+  token: string,
+  apiKey: string,
+  apiSecret: string,
+): SessionTokenPayload | null {
+  if (!token || !apiKey || !apiSecret) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  if (!BASE64URL_RE.test(headerB64) || !BASE64URL_RE.test(payloadB64) || !BASE64URL_RE.test(sigB64)) {
+    return null;
+  }
+
+  let header: { alg?: unknown };
+  let payload: { aud?: unknown; exp?: unknown; nbf?: unknown; dest?: unknown; iss?: unknown; sub?: unknown };
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as { alg?: unknown };
+    payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      aud?: unknown;
+      exp?: unknown;
+      nbf?: unknown;
+      dest?: unknown;
+      iss?: unknown;
+      sub?: unknown;
+    };
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== 'HS256') return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', apiSecret)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest();
+  const providedSig = Buffer.from(sigB64, 'base64url');
+  if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(expectedSig, providedSig)) {
+    return null;
+  }
+
+  if (payload.aud !== apiKey) return null;
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (nowSec > payload.exp + CLOCK_SKEW_SECONDS) return null;
+  if (payload.nbf !== undefined) {
+    if (typeof payload.nbf !== 'number' || !Number.isFinite(payload.nbf)) return null;
+    if (nowSec + CLOCK_SKEW_SECONDS < payload.nbf) return null;
+  }
+
+  const dest = typeof payload.dest === 'string' ? payload.dest : '';
+  const destMatch = /^https:\/\/([a-z0-9][a-z0-9-]*\.myshopify\.com)$/i.exec(dest);
+  if (!destMatch || !isValidShopDomain(destMatch[1])) return null;
+  const shop = destMatch[1].toLowerCase();
+  if (typeof payload.iss !== 'string' || !payload.iss.startsWith(`${dest}/admin`)) return null;
+
+  const sub = typeof payload.sub === 'string' ? payload.sub : '';
+  return { shop, sub, dest, exp: payload.exp };
+}
+
+export async function exchangeSessionTokenForOfflineAccessToken(
+  shop: string,
+  sessionToken: string,
+): Promise<{ accessToken: string; scope: string }> {
+  const clientId = process.env.SHOPIFY_API_KEY ?? '';
+  const clientSecret = process.env.SHOPIFY_API_SECRET ?? '';
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      subject_token: sessionToken,
+      subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
+      requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Shopify token exchange failed (${res.status})`);
+  }
+  const data = (await res.json()) as { access_token: string; scope?: string };
+  return { accessToken: data.access_token, scope: data.scope ?? '' };
 }
 
 export async function exchangeAccessToken(shop: string, code: string): Promise<{ accessToken: string; scope: string }> {

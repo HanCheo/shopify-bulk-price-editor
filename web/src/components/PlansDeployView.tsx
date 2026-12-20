@@ -1,9 +1,32 @@
-import { ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowUpRight, ShieldCheck } from 'lucide-react';
+import { isEmbeddedShopify, subscribeToPlan } from '../lib/storeClient';
 
-export function PlansDeployView() {
-  const tiers = [
+interface Props {
+  mode: 'live' | 'sandbox';
+}
+
+type PaidTier = 'growth' | 'plus' | 'pro';
+
+export function PlansDeployView({ mode }: Props) {
+  const [upgradingTier, setUpgradingTier] = useState<PaidTier | null>(null);
+  const [billingStatus, setBillingStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
+    null,
+  );
+  const canUpgrade = mode === 'live' || isEmbeddedShopify();
+
+  const tiers: Array<{
+    key: 'free' | PaidTier;
+    name: string;
+    price: string;
+    period: string;
+    limit: string;
+    recommended: boolean;
+    features: string[];
+  }> = [
     {
-      name: 'Free Sandbox',
+      key: 'free',
+      name: 'Takt Free',
       price: '$0',
       period: '/mo',
       limit: 'Up to 50 SKUs',
@@ -16,7 +39,8 @@ export function PlansDeployView() {
       ],
     },
     {
-      name: 'Growth',
+      key: 'growth',
+      name: 'Takt Growth',
       price: '$7.99',
       period: '/mo',
       limit: 'Up to 500 SKUs',
@@ -29,7 +53,8 @@ export function PlansDeployView() {
       ],
     },
     {
-      name: 'Plus',
+      key: 'plus',
+      name: 'Takt Plus',
       price: '$9.99',
       period: '/mo',
       limit: 'Up to 2,500 SKUs',
@@ -42,7 +67,8 @@ export function PlansDeployView() {
       ],
     },
     {
-      name: 'Pro',
+      key: 'pro',
+      name: 'Takt Pro',
       price: '$11.99',
       period: '/mo',
       limit: 'Unlimited SKUs',
@@ -55,6 +81,25 @@ export function PlansDeployView() {
       ],
     },
   ];
+
+  async function handleUpgrade(tier: PaidTier) {
+    setUpgradingTier(tier);
+    setBillingStatus(null);
+    try {
+      const { confirmationUrl } = await subscribeToPlan(tier);
+      setBillingStatus({
+        kind: 'ok',
+        text: 'Opening Shopify billing approval in your store admin…',
+      });
+      window.open(confirmationUrl, '_top');
+    } catch (err) {
+      setBillingStatus({
+        kind: 'error',
+        text: `Unable to start Shopify billing: ${(err as Error).message}`,
+      });
+      setUpgradingTier(null);
+    }
+  }
 
   return (
     <div>
@@ -71,10 +116,27 @@ export function PlansDeployView() {
           </div>
           <span className="badge badge-success">
             <ShieldCheck size={12} aria-hidden="true" />
-            Shopify Managed Billing (`appSubscriptionCreate`)
+            Shopify Managed Billing
           </span>
         </div>
+        {!canUpgrade && (
+          <div className="panel-body" style={{ paddingTop: 10, paddingBottom: 10 }}>
+            <p className="product-meta" style={{ margin: 0 }}>
+              Interactive sandbox mode: install Takt in a Shopify store to activate live Shopify
+              Billing upgrades.
+            </p>
+          </div>
+        )}
       </section>
+
+      {billingStatus && (
+        <div
+          className={`toast-bar ${billingStatus.kind === 'error' ? 'error' : ''}`}
+          role={billingStatus.kind === 'error' ? 'alert' : 'status'}
+        >
+          <span>{billingStatus.text}</span>
+        </div>
+      )}
 
       <div className="plans-grid">
         {tiers.map((t) => (
@@ -95,6 +157,26 @@ export function PlansDeployView() {
                 <li key={f}>{f}</li>
               ))}
             </ul>
+            <div className="plan-action">
+              {t.key === 'free' ? (
+                <span className="product-meta">
+                  {canUpgrade ? 'Included free tier' : 'Active in sandbox'}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={`btn ${t.recommended ? 'btn-primary' : ''}`}
+                  style={{ width: '100%' }}
+                  disabled={!canUpgrade || upgradingTier !== null}
+                  onClick={() => void handleUpgrade(t.key as PaidTier)}
+                >
+                  {upgradingTier === t.key
+                    ? 'Redirecting to Shopify…'
+                    : `Upgrade to ${t.name}`}
+                  {upgradingTier !== t.key && <ArrowUpRight size={14} aria-hidden="true" />}
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>

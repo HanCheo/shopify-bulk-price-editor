@@ -1,4 +1,4 @@
-app = "pricepulse-shopify"
+app = "takt-shopify"
 primary_region = "iad"
 
 [build]

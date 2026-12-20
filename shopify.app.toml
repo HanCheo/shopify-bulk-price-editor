@@ -1,6 +1,6 @@
 client_id = ""
-name = "PricePulse"
-application_url = "https://pricepulse.example.com"
+name = "Takt"
+application_url = "https://takt.example.com"
 embedded = true
 
 [build]
@@ -12,7 +12,7 @@ scopes = "read_products,write_products"
 
 [auth]
 redirect_urls = [
-  "https://pricepulse.example.com/api/auth/callback"
+  "https://takt.example.com/api/auth/callback"
 ]
 
 [webhooks]

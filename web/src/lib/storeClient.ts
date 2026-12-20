@@ -15,7 +15,7 @@ import type {
   TagRule,
 } from '../types';
 
-const STORAGE_KEY = 'pricepulse_sandbox_v1';
+const STORAGE_KEY = 'takt_sandbox_v1';
 
 interface SandboxState {
   variants: ProductVariant[];
@@ -31,8 +31,45 @@ export interface WorkspaceSnapshot {
   schedules: ScheduledSale[];
 }
 
-function getApiBase(): string {
+let backendAvailable = true;
+
+function getConfiguredApiBase(): string {
   return (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+}
+
+export function isEmbeddedShopify(): boolean {
+  return typeof window !== 'undefined' && typeof window.shopify?.idToken === 'function';
+}
+
+function canUseBackend(): boolean {
+  if (getConfiguredApiBase()) return true;
+  if (typeof window === 'undefined') return false;
+  if (isEmbeddedShopify()) return true;
+  const { protocol, hostname } = window.location;
+  if (protocol !== 'http:' && protocol !== 'https:') return false;
+  return hostname !== 'github.io' && !hostname.endsWith('.github.io');
+}
+
+function shouldUseBackend(): boolean {
+  return canUseBackend() && (isEmbeddedShopify() || backendAvailable);
+}
+
+async function apiFetch(path: string, init: RequestInit = {}, retried = false): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (isEmbeddedShopify()) {
+    const token = await window.shopify!.idToken!();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(`${getConfiguredApiBase()}${path}`, { ...init, headers });
+  if (
+    res.status === 401 &&
+    !retried &&
+    res.headers.get('X-Shopify-Retry-Invalid-Session-Request') === '1' &&
+    isEmbeddedShopify()
+  ) {
+    return apiFetch(path, init, true);
+  }
+  return res;
 }
 
 function getShopParam(): string {
@@ -67,26 +104,41 @@ function saveSandbox(state: SandboxState): void {
 }
 
 export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
-  const apiBase = getApiBase();
   const shop = getShopParam();
 
-  if (apiBase) {
-    const [prodRes, jobsRes, schedRes] = await Promise.all([
-      fetch(`${apiBase}/api/products?shop=${encodeURIComponent(shop)}`),
-      fetch(`${apiBase}/api/jobs?shop=${encodeURIComponent(shop)}`),
-      fetch(`${apiBase}/api/schedules?shop=${encodeURIComponent(shop)}`),
-    ]);
-    if (prodRes.ok && jobsRes.ok && schedRes.ok) {
-      const prodData = (await prodRes.json()) as { variants: ProductVariant[]; connected: boolean };
-      const jobsData = (await jobsRes.json()) as { jobs: PriceJob[] };
-      const schedData = (await schedRes.json()) as { schedules: ScheduledSale[] };
-      return {
-        mode: prodData.connected ? 'live' : 'sandbox',
-        shop,
-        variants: prodData.variants,
-        jobs: jobsData.jobs,
-        schedules: schedData.schedules,
-      };
+  if (canUseBackend()) {
+    try {
+      const [prodRes, jobsRes, schedRes] = await Promise.all([
+        apiFetch(`/api/products?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/jobs?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/schedules?shop=${encodeURIComponent(shop)}`),
+      ]);
+      const isJson = (prodRes.headers.get('content-type') ?? '').includes('application/json');
+      if (prodRes.ok && jobsRes.ok && schedRes.ok && isJson) {
+        backendAvailable = true;
+        const prodData = (await prodRes.json()) as {
+          shop?: string;
+          variants: ProductVariant[];
+          connected: boolean;
+        };
+        const jobsData = (await jobsRes.json()) as { jobs: PriceJob[] };
+        const schedData = (await schedRes.json()) as { schedules: ScheduledSale[] };
+        return {
+          mode: prodData.connected ? 'live' : 'sandbox',
+          shop: prodData.shop || shop,
+          variants: prodData.variants,
+          jobs: jobsData.jobs,
+          schedules: schedData.schedules,
+        };
+      }
+      if (isEmbeddedShopify()) {
+        const errBody = (await prodRes.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `API error (${prodRes.status})`);
+      }
+      backendAvailable = false;
+    } catch (err) {
+      if (isEmbeddedShopify()) throw err;
+      backendAvailable = false;
     }
   }
 
@@ -121,11 +173,10 @@ export async function runBulkPriceEdit(params: {
   targets: ProductVariant[];
   rule: PriceRule;
 }): Promise<WorkspaceSnapshot> {
-  const apiBase = getApiBase();
   const shop = getShopParam();
 
-  if (apiBase) {
-    const res = await fetch(`${apiBase}/api/jobs/price`, {
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/jobs/price', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -167,15 +218,14 @@ export async function runBulkTagEdit(params: {
   targets: ProductVariant[];
   rule: TagRule;
 }): Promise<WorkspaceSnapshot> {
-  const apiBase = getApiBase();
   const shop = getShopParam();
 
-  if (apiBase) {
+  if (shouldUseBackend()) {
     const tags = params.rule.tagsInput
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean);
-    const res = await fetch(`${apiBase}/api/jobs/tags`, {
+    const res = await apiFetch('/api/jobs/tags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -218,9 +268,8 @@ export async function runBulkTagEdit(params: {
 }
 
 export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot> {
-  const apiBase = getApiBase();
-  if (apiBase) {
-    const res = await fetch(`${apiBase}/api/jobs/${encodeURIComponent(jobId)}/revert`, {
+  if (shouldUseBackend()) {
+    const res = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/revert`, {
       method: 'POST',
     });
     if (!res.ok) throw new Error(`API error (${res.status})`);
@@ -254,11 +303,10 @@ export async function createScheduledCampaign(params: {
   endsAt: string;
   autoRevert: boolean;
 }): Promise<WorkspaceSnapshot> {
-  const apiBase = getApiBase();
   const shop = getShopParam();
 
-  if (apiBase) {
-    const res = await fetch(`${apiBase}/api/schedules`, {
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/schedules', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -299,9 +347,8 @@ export async function triggerScheduleAction(
   scheduleId: string,
   action: 'start' | 'revert' | 'delete',
 ): Promise<WorkspaceSnapshot> {
-  const apiBase = getApiBase();
-  if (apiBase) {
-    const res = await fetch(`${apiBase}/api/schedules/${encodeURIComponent(scheduleId)}/action`, {
+  if (shouldUseBackend()) {
+    const res = await apiFetch(`/api/schedules/${encodeURIComponent(scheduleId)}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
@@ -368,4 +415,26 @@ export async function triggerScheduleAction(
     saveSandbox(sb);
   }
   return loadWorkspace();
+}
+
+export async function subscribeToPlan(
+  tier: 'growth' | 'plus' | 'pro',
+  test?: boolean,
+): Promise<{ confirmationUrl: string; subscriptionId: string }> {
+  const body: Record<string, unknown> = { shop: getShopParam(), tier };
+  if (test !== undefined) body.test = test;
+  const res = await apiFetch('/api/billing/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    confirmationUrl?: string;
+    subscriptionId?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.confirmationUrl || !data.subscriptionId) {
+    throw new Error(data.error || `Billing API error (${res.status})`);
+  }
+  return { confirmationUrl: data.confirmationUrl, subscriptionId: data.subscriptionId };
 }

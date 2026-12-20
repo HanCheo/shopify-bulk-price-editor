@@ -9,15 +9,15 @@ fi
 : "${GCP_ACCOUNT:?Set GCP_ACCOUNT (personal Google account email, e.g. you@gmail.com)}"
 : "${GCP_PROJECT:?Set GCP_PROJECT (personal GCP project ID)}"
 
-export CLOUDSDK_CONFIG="${HOME}/.config/gcloud-personal-pricepulse"
+export CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud-personal-pricepulse}"
 REGION="${REGION:-us-east4}"
-SERVICE_NAME="${SERVICE_NAME:-pricepulse}"
+SERVICE_NAME="${SERVICE_NAME:-takt}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 ADC_FILE="${CLOUDSDK_CONFIG}/application_default_credentials.json"
 
-echo "=== PricePulse Personal GCP Wrapper ==="
+echo "=== Takt Personal GCP Wrapper ==="
 echo "  GCP_ACCOUNT     : ${GCP_ACCOUNT}"
 echo "  GCP_PROJECT     : ${GCP_PROJECT}"
 echo "  CLOUDSDK_CONFIG : ${CLOUDSDK_CONFIG}"

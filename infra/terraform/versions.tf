@@ -12,7 +12,7 @@ terraform {
   # Keep local terraform.tfstate* out of git; enable GCS only when desired.
   # backend "gcs" {
   #   bucket = "your-personal-tfstate-bucket"
-  #   prefix = "pricepulse/prod"
+  #   prefix = "takt/prod"
   # }
 }
 

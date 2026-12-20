@@ -636,6 +636,11 @@ select {
   gap: 4px;
 }
 
+.plan-action {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
 .empty-state {
   padding: 36px 20px;
   text-align: center;

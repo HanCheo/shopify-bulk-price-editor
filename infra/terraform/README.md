@@ -1,6 +1,6 @@
-# PricePulse Terraform (`us-east4`, Personal GCP Account, `$0/mo` Start)
+# Takt Terraform (`us-east4`, Personal GCP Account, `$0/mo` Start)
 
-Flat Terraform stack for deploying PricePulse to Google Cloud Run (`us-east4`, Tier 1 free tier) with Secret Manager, Artifact Registry (retention capped at 2 recent versions), and Cloud Scheduler (`*/5 * * * *` for Supabase or `*/15 * * * *` for Neon free tier).
+Flat Terraform stack for deploying Takt (`Takt: Bulk Price & Sale Sync`) to Google Cloud Run (`us-east4`, Tier 1 free tier) with Secret Manager, Artifact Registry (retention capped at 2 recent versions), and Cloud Scheduler (`*/5 * * * *` for Supabase or `*/15 * * * *` for Neon free tier).
 
 ## Credential Isolation (Fail-Closed)
 All commands go through `./tf-personal.sh`, which pins `CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"` so your global `~/.config/gcloud` is never read or modified. Additionally, `terraform_data.personal_account_guard` in `main.tf` verifies `google_client_openid_userinfo.me.email == var.personal_gcp_account` before any resource change.

@@ -17,7 +17,7 @@ SCHEDULER_CRON="${SCHEDULER_CRON:-*/5 * * * *}"
 # Always pass explicit account/project flags so gcloud never uses global defaults.
 GCLOUD_ARGS=(--account="$GCP_ACCOUNT" --project="$GCP_PROJECT")
 
-echo "=== Deploying PricePulse to GCP Cloud Run ==="
+echo "=== Deploying Takt to GCP Cloud Run ==="
 echo "  GCP Account : ${GCP_ACCOUNT}"
 echo "  GCP Project : ${GCP_PROJECT}"
 echo "  Region      : ${REGION}"
@@ -29,7 +29,7 @@ if [[ -n "${HOST:-}" ]]; then
   ENV_VARS="${ENV_VARS}@HOST=${HOST}"
 fi
 
-gcloud "${GCLOUD_ARGS[@]}" run deploy pricepulse \
+gcloud "${GCLOUD_ARGS[@]}" run deploy takt \
   --source . \
   --region "$REGION" \
   --min-instances=0 \
@@ -39,26 +39,26 @@ gcloud "${GCLOUD_ARGS[@]}" run deploy pricepulse \
   --allow-unauthenticated \
   --set-env-vars "$ENV_VARS"
 
-SERVICE_URL="$(gcloud "${GCLOUD_ARGS[@]}" run services describe pricepulse --region "$REGION" --format='value(status.url)')"
+SERVICE_URL="$(gcloud "${GCLOUD_ARGS[@]}" run services describe takt --region "$REGION" --format='value(status.url)')"
 
 if [[ -z "${HOST:-}" ]]; then
-  gcloud "${GCLOUD_ARGS[@]}" run services update pricepulse \
+  gcloud "${GCLOUD_ARGS[@]}" run services update takt \
     --region "$REGION" \
     --update-env-vars "HOST=${SERVICE_URL}"
 fi
 
 echo "Scheduler command:"
-echo "  gcloud --account=\"$GCP_ACCOUNT\" --project=\"$GCP_PROJECT\" scheduler jobs create http pricepulse-sale-tick --location=\"$REGION\" --schedule=\"$SCHEDULER_CRON\" --uri=\"${SERVICE_URL}/api/cron/tick\" --http-method=POST --headers=\"X-Cron-Secret=\\\$CRON_SECRET\""
+echo "  gcloud --account=\"$GCP_ACCOUNT\" --project=\"$GCP_PROJECT\" scheduler jobs create http takt-sale-tick --location=\"$REGION\" --schedule=\"$SCHEDULER_CRON\" --uri=\"${SERVICE_URL}/api/cron/tick\" --http-method=POST --headers=\"X-Cron-Secret=\\\$CRON_SECRET\""
 
-if gcloud "${GCLOUD_ARGS[@]}" scheduler jobs describe pricepulse-sale-tick --location="$REGION" >/dev/null 2>&1; then
-  gcloud "${GCLOUD_ARGS[@]}" scheduler jobs update http pricepulse-sale-tick \
+if gcloud "${GCLOUD_ARGS[@]}" scheduler jobs describe takt-sale-tick --location="$REGION" >/dev/null 2>&1; then
+  gcloud "${GCLOUD_ARGS[@]}" scheduler jobs update http takt-sale-tick \
     --location="$REGION" \
     --schedule="$SCHEDULER_CRON" \
     --uri="${SERVICE_URL}/api/cron/tick" \
     --http-method=POST \
     --update-headers="X-Cron-Secret=${CRON_SECRET}"
 else
-  gcloud "${GCLOUD_ARGS[@]}" scheduler jobs create http pricepulse-sale-tick \
+  gcloud "${GCLOUD_ARGS[@]}" scheduler jobs create http takt-sale-tick \
     --location="$REGION" \
     --schedule="$SCHEDULER_CRON" \
     --uri="${SERVICE_URL}/api/cron/tick" \

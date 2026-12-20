@@ -129,7 +129,7 @@ export default function App() {
               <ShieldCheck size={18} strokeWidth={2} />
             </div>
             <div>
-              <h1 className="brand-title">PricePulse</h1>
+              <h1 className="brand-title">Takt</h1>
               <p className="brand-sub">
                 Bulk Price + Scheduled Flash Sales + Bulk Tags + Margin Guardrail
               </p>
@@ -227,7 +227,7 @@ export default function App() {
         {!workspace ? (
           <div className="panel">
             <div className="empty-state">
-              <h3>Loading PricePulse catalog…</h3>
+              <h3>Loading Takt catalog…</h3>
             </div>
           </div>
         ) : (
@@ -263,7 +263,7 @@ export default function App() {
                 onApply={handleTagApply}
               />
             )}
-            {tab === 'plans' && <PlansDeployView />}
+            {tab === 'plans' && <PlansDeployView mode={workspace.mode} />}
           </>
         )}
       </main>

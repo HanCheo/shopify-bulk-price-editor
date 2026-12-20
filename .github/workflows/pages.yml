@@ -1,4 +1,4 @@
-name: Deploy PricePulse Console to GitHub Pages
+name: Deploy Takt Console to GitHub Pages
 
 on:
   push:

@@ -16,8 +16,10 @@ import {
   BILLING_PLANS,
   createShopifySubscription,
   exchangeAccessToken,
+  exchangeSessionTokenForOfflineAccessToken,
   isValidShopDomain,
   verifyQueryHmac,
+  verifySessionToken,
   verifyWebhookHmac,
 } from './shopify.js';
 import { createStore } from './store.js';
@@ -51,6 +53,7 @@ app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Shopify-Retry-Invalid-Session-Request');
   if (req.method === 'OPTIONS') {
     res.sendStatus(204);
     return;
@@ -65,6 +68,103 @@ function isAuthorizedCron(headerValue: string | undefined): boolean {
   const providedDigest = crypto.createHash('sha256').update(headerValue).digest();
   return crypto.timingSafeEqual(expectedDigest, providedDigest);
 }
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+const PRIVACY_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Takt Privacy Policy</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #f4f5f7; color: #1a1c1e; line-height: 1.6; }
+      main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #dfe3e8; border-radius: 8px; }
+      h1 { margin: 0 0 8px; font-size: 24px; }
+      h2 { margin: 24px 0 8px; font-size: 16px; }
+      p, li { font-size: 14px; color: #3d434a; }
+      ul { padding-left: 20px; }
+      .meta { font-size: 12px; color: #5c626b; margin-bottom: 20px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Takt Privacy Policy</h1>
+      <p class="meta">Takt: Bulk Price &amp; Sale Sync · Effective date: 2026-01-01</p>
+      <p>Takt is a Shopify embedded merchant operations app for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
+      <h2>Data We Store</h2>
+      <ul>
+        <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and offline access token required to call the Shopify Admin API on your behalf.</li>
+        <li>Merchant-initiated bulk price job logs, pre-change rollback snapshots, tag edit logs, and scheduled flash sale rules.</li>
+      </ul>
+      <h2>Customer Personal Data</h2>
+      <p>Takt does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
+      <h2>Retention &amp; Deletion</h2>
+      <p>All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
+    </main>
+  </body>
+</html>`;
+
+async function requireEmbeddedSession(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+): Promise<void> {
+  const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
+  const apiSecret = process.env.SHOPIFY_API_SECRET?.trim() ?? '';
+
+  if (!apiKey || !apiSecret) {
+    const queryShop = typeof req.query.shop === 'string' ? req.query.shop.trim() : '';
+    const bodyShop = typeof req.body?.shop === 'string' ? req.body.shop.trim() : '';
+    res.locals.shop = queryShop || bodyShop || DEFAULT_SHOP;
+    next();
+    return;
+  }
+
+  const authHeader = req.header('Authorization') ?? '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  const token = match?.[1]?.trim() ?? '';
+  const verified = token ? verifySessionToken(token, apiKey, apiSecret) : null;
+
+  if (!verified) {
+    res.setHeader('X-Shopify-Retry-Invalid-Session-Request', '1');
+    res.status(401).json({ error: 'Invalid or missing Shopify session token' });
+    return;
+  }
+
+  res.locals.shop = verified.shop;
+
+  try {
+    const existing = await store.getShop(verified.shop);
+    if (!existing) {
+      const { accessToken, scope } = await exchangeSessionTokenForOfflineAccessToken(verified.shop, token);
+      const now = new Date().toISOString();
+      await store.upsertShop({
+        shop: verified.shop,
+        accessToken,
+        scope,
+        plan: 'free',
+        installedAt: now,
+        updatedAt: now,
+      });
+    }
+    next();
+  } catch {
+    res.status(502).json({ error: 'Unable to exchange Shopify session token for shop access token' });
+  }
+}
+
+app.get('/privacy', (_req, res) => {
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none';");
+  res.status(200).type('html').send(PRIVACY_HTML);
+});
 
 app.get('/health', async (_req, res) => {
   const schedules = await store.listSchedules();
@@ -161,8 +261,8 @@ app.post('/api/webhooks/:topic', async (req, res) => {
   res.status(200).json({ ok: true });
 });
 
-app.get('/api/products', async (req, res) => {
-  const shop = typeof req.query.shop === 'string' && req.query.shop ? req.query.shop : DEFAULT_SHOP;
+app.get('/api/products', requireEmbeddedSession, async (_req, res) => {
+  const shop = res.locals.shop as string;
   try {
     const data = await getCatalogForShop(store, shop);
     res.json({ shop, ...data });
@@ -171,15 +271,15 @@ app.get('/api/products', async (req, res) => {
   }
 });
 
-app.get('/api/jobs', async (req, res) => {
-  const shop = typeof req.query.shop === 'string' && req.query.shop ? req.query.shop : DEFAULT_SHOP;
+app.get('/api/jobs', requireEmbeddedSession, async (_req, res) => {
+  const shop = res.locals.shop as string;
   const jobs = await store.listJobs(shop);
   res.json({ jobs });
 });
 
-app.post('/api/jobs/price', async (req, res) => {
-  const { shop = DEFAULT_SHOP, title, filter, rule } = req.body as {
-    shop?: string;
+app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const { title, filter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
     rule: PriceRule;
@@ -198,9 +298,9 @@ app.post('/api/jobs/price', async (req, res) => {
   }
 });
 
-app.post('/api/jobs/tags', async (req, res) => {
-  const { shop = DEFAULT_SHOP, title, filter, rule } = req.body as {
-    shop?: string;
+app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const { title, filter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
     rule: TagRule;
@@ -218,9 +318,16 @@ app.post('/api/jobs/tags', async (req, res) => {
   }
 });
 
-app.post('/api/jobs/:id/revert', async (req, res) => {
+app.post('/api/jobs/:id/revert', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
   try {
-    const job = await revertJob(store, req.params.id);
+    const jobId = String(req.params.id ?? '');
+    const existing = await store.getJob(jobId);
+    if (!existing || existing.shop !== shop) {
+      res.status(404).json({ error: 'Job not found' });
+      return;
+    }
+    const job = await revertJob(store, existing.id);
     if (!job) {
       res.status(404).json({ error: 'Job not found' });
       return;
@@ -231,15 +338,15 @@ app.post('/api/jobs/:id/revert', async (req, res) => {
   }
 });
 
-app.get('/api/schedules', async (req, res) => {
-  const shop = typeof req.query.shop === 'string' && req.query.shop ? req.query.shop : DEFAULT_SHOP;
+app.get('/api/schedules', requireEmbeddedSession, async (_req, res) => {
+  const shop = res.locals.shop as string;
   const schedules = await store.listSchedules(shop);
   res.json({ schedules });
 });
 
-app.post('/api/schedules', async (req, res) => {
-  const { shop = DEFAULT_SHOP, name, filter, rule, startsAt, endsAt, autoRevert = true } = req.body as {
-    shop?: string;
+app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const { name, filter, rule, startsAt, endsAt, autoRevert = true } = req.body as {
     name: string;
     filter: FilterSpec;
     rule: PriceRule;
@@ -268,10 +375,12 @@ app.post('/api/schedules', async (req, res) => {
   res.json({ schedule: sale });
 });
 
-app.post('/api/schedules/:id/action', async (req, res) => {
+app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
   const { action } = req.body as { action: 'start' | 'revert' | 'delete' };
-  const sale = await store.getSchedule(req.params.id);
-  if (!sale) {
+  const scheduleId = String(req.params.id ?? '');
+  const sale = await store.getSchedule(scheduleId);
+  if (!sale || sale.shop !== shop) {
     res.status(404).json({ error: 'Schedule not found' });
     return;
   }
@@ -301,9 +410,9 @@ app.get('/api/billing/plans', (_req, res) => {
   res.json({ plans: BILLING_PLANS });
 });
 
-app.post('/api/billing/subscribe', async (req, res) => {
-  const { shop = DEFAULT_SHOP, tier, test = true } = req.body as {
-    shop?: string;
+app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const { tier, test = true } = req.body as {
     tier: BillingTier;
     test?: boolean;
   };
@@ -330,16 +439,41 @@ app.post('/api/billing/subscribe', async (req, res) => {
 // Serve built SPA in production / Docker
 const webDist = path.resolve(process.cwd(), '../web/dist');
 if (fs.existsSync(webDist)) {
-  app.use(express.static(webDist));
-  app.get('*', (_req, res) => {
-    res.sendFile(path.join(webDist, 'index.html'));
-  });
+  const indexHtmlPath = path.join(webDist, 'index.html');
+  const rawIndexHtml = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, 'utf8') : '';
+
+  app.use(express.static(webDist, { index: false }));
+
+  const serveSpaHtml: express.RequestHandler = (req, res) => {
+    if (req.path.startsWith('/api/')) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    const shop = typeof req.query.shop === 'string' ? req.query.shop.trim().toLowerCase() : '';
+    const csp =
+      shop && isValidShopDomain(shop)
+        ? `frame-ancestors https://${shop} https://admin.shopify.com;`
+        : "frame-ancestors 'none';";
+    res.setHeader('Content-Security-Policy', csp);
+
+    const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
+    const appBridgeHead = apiKey
+      ? `<meta name="shopify-api-key" content="${escapeHtmlAttr(apiKey)}" />\n    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>\n    `
+      : '';
+    const html = appBridgeHead
+      ? rawIndexHtml.replace(/<head>/i, `<head>\n    ${appBridgeHead}`)
+      : rawIndexHtml;
+    res.status(200).type('html').send(html);
+  };
+
+  app.get('/', serveSpaHtml);
+  app.get('*', serveSpaHtml);
 }
 
 const schedulerTimer = useExternalScheduler ? null : startScheduler(store);
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(
-    `PricePulse server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
+    `Takt server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
   );
 });
 

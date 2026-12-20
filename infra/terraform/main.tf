@@ -48,7 +48,7 @@ resource "google_artifact_registry_repository" "docker" {
   location      = var.region
   repository_id = var.service_name
   format        = "DOCKER"
-  description   = "PricePulse container images"
+  description   = "Takt container images"
 
   cleanup_policies {
     id     = "delete-untagged"
@@ -85,7 +85,7 @@ resource "google_artifact_registry_repository" "docker" {
 resource "google_service_account" "runtime" {
   project      = var.project_id
   account_id   = "${var.service_name}-run"
-  display_name = "PricePulse Cloud Run Runtime"
+  display_name = "Takt Cloud Run Runtime"
 
   depends_on = [
     terraform_data.personal_account_guard,
@@ -122,7 +122,7 @@ resource "google_secret_manager_secret_iam_member" "accessors" {
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-resource "google_cloud_run_v2_service" "pricepulse" {
+resource "google_cloud_run_v2_service" "takt" {
   project             = var.project_id
   name                = var.service_name
   location            = var.region
@@ -224,7 +224,7 @@ resource "google_cloud_run_v2_service" "pricepulse" {
 resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
   project  = var.project_id
   location = var.region
-  name     = google_cloud_run_v2_service.pricepulse.name
+  name     = google_cloud_run_v2_service.takt.name
   role     = "roles/run.invoker"
   member   = "allUsers"
 
@@ -241,7 +241,7 @@ resource "google_cloud_scheduler_job" "sale_tick" {
 
   http_target {
     http_method = "POST"
-    uri         = "${google_cloud_run_v2_service.pricepulse.uri}/api/cron/tick"
+    uri         = "${google_cloud_run_v2_service.takt.uri}/api/cron/tick"
     headers = {
       "X-Cron-Secret" = var.cron_secret
     }

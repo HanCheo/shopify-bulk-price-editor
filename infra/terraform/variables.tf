@@ -45,7 +45,7 @@ variable "region" {
 
 variable "service_name" {
   type        = string
-  default     = "pricepulse"
+  default     = "takt"
   description = "Cloud Run service and Artifact Registry repository name"
 }
 
