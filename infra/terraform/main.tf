@@ -1,0 +1,248 @@
+locals {
+  required_apis = toset([
+    "run.googleapis.com",
+    "artifactregistry.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "secretmanager.googleapis.com",
+    "cloudbuild.googleapis.com",
+  ])
+
+  secret_names = toset([
+    "shopify-api-secret",
+    "database-url",
+    "cron-secret",
+  ])
+
+  secret_values = {
+    "shopify-api-secret" = var.shopify_api_secret
+    "database-url"       = var.database_url
+    "cron-secret"        = var.cron_secret
+  }
+}
+
+data "google_client_openid_userinfo" "me" {}
+
+resource "terraform_data" "personal_account_guard" {
+  lifecycle {
+    precondition {
+      condition     = lower(data.google_client_openid_userinfo.me.email) == lower(var.personal_gcp_account)
+      error_message = "Active GCP credentials do not match var.personal_gcp_account. Aborting to prevent deploying into the wrong account."
+    }
+  }
+}
+
+resource "google_project_service" "apis" {
+  for_each           = local.required_apis
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
+
+  depends_on = [terraform_data.personal_account_guard]
+}
+
+resource "google_artifact_registry_repository" "docker" {
+  project       = var.project_id
+  location      = var.region
+  repository_id = var.service_name
+  format        = "DOCKER"
+  description   = "PricePulse container images"
+
+  cleanup_policies {
+    id     = "delete-untagged"
+    action = "DELETE"
+    condition {
+      tag_state  = "UNTAGGED"
+      older_than = "86400s"
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-old"
+    action = "DELETE"
+    condition {
+      tag_state  = "ANY"
+      older_than = "604800s"
+    }
+  }
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 2
+    }
+  }
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["artifactregistry.googleapis.com"],
+  ]
+}
+
+resource "google_service_account" "runtime" {
+  project      = var.project_id
+  account_id   = "${var.service_name}-run"
+  display_name = "PricePulse Cloud Run Runtime"
+
+  depends_on = [terraform_data.personal_account_guard]
+}
+
+resource "google_secret_manager_secret" "secrets" {
+  for_each  = local.secret_names
+  project   = var.project_id
+  secret_id = "${var.service_name}-${each.key}"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["secretmanager.googleapis.com"],
+  ]
+}
+
+resource "google_secret_manager_secret_version" "versions" {
+  for_each    = local.secret_names
+  secret      = google_secret_manager_secret.secrets[each.key].id
+  secret_data = local.secret_values[each.key]
+}
+
+resource "google_secret_manager_secret_iam_member" "accessors" {
+  for_each  = local.secret_names
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.secrets[each.key].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_cloud_run_v2_service" "pricepulse" {
+  project  = var.project_id
+  name     = var.service_name
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_ALL"
+
+  template {
+    service_account = google_service_account.runtime.email
+
+    scaling {
+      min_instance_count = 0
+      max_instance_count = var.max_instances
+    }
+
+    containers {
+      image = var.container_image
+
+      ports {
+        container_port = 8080
+      }
+
+      resources {
+        limits = {
+          cpu    = "1"
+          memory = "512Mi"
+        }
+        cpu_idle          = true
+        startup_cpu_boost = true
+      }
+
+      env {
+        name  = "NODE_ENV"
+        value = "production"
+      }
+
+      env {
+        name  = "SCOPES"
+        value = var.shopify_scopes
+      }
+
+      env {
+        name  = "DISABLE_LOCAL_SCHEDULER"
+        value = "true"
+      }
+
+      env {
+        name  = "SHOPIFY_API_KEY"
+        value = var.shopify_api_key
+      }
+
+      dynamic "env" {
+        for_each = var.public_host != "" ? [var.public_host] : []
+        content {
+          name  = "HOST"
+          value = env.value
+        }
+      }
+
+      env {
+        name = "SHOPIFY_API_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["shopify-api-secret"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["database-url"].secret_id
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "CRON_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secrets["cron-secret"].secret_id
+            version = "latest"
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis,
+    google_secret_manager_secret_version.versions,
+    google_secret_manager_secret_iam_member.accessors,
+  ]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_run_v2_service.pricepulse.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+
+  depends_on = [terraform_data.personal_account_guard]
+}
+
+resource "google_cloud_scheduler_job" "sale_tick" {
+  project     = var.project_id
+  region      = var.region
+  name        = "${var.service_name}-sale-tick"
+  description = "Trigger scheduled flash sale activation and auto-revert"
+  schedule    = var.scheduler_cron
+  time_zone   = "Etc/UTC"
+
+  http_target {
+    http_method = "POST"
+    uri         = "${google_cloud_run_v2_service.pricepulse.uri}/api/cron/tick"
+    headers = {
+      "X-Cron-Secret" = var.cron_secret
+    }
+  }
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["cloudscheduler.googleapis.com"],
+    google_cloud_run_v2_service_iam_member.public_invoker,
+  ]
+}

@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars (git-ignored) and fill in your personal values.
+# Note: tf-personal.sh automatically exports TF_VAR_project_id and TF_VAR_personal_gcp_account.
+
+project_id           = "your-personal-gcp-project"
+personal_gcp_account = "you@gmail.com"
+region               = "us-east4"
+
+# Output by: ./tf-personal.sh build-image
+container_image = "us-east4-docker.pkg.dev/your-personal-gcp-project/pricepulse/pricepulse:latest"
+
+shopify_api_key    = "your-shopify-client-id"
+shopify_api_secret = "your-shopify-client-secret"
+database_url       = "postgresql://postgres.[ref]:[password]@aws-0-us-east-1.pooler.supabase.com:6543/postgres"
+cron_secret        = "replace-with-openssl-rand-hex-32"
+
+# Scheduler cadence in us-east4 paired with us-east-1 Postgres:
+# - Supabase (always-on free tier): "*/5 * * * *"
+# - Neon (auto-suspends after 5m idle): "*/15 * * * *" to conserve monthly compute hours
+scheduler_cron = "*/5 * * * *"
+
+# Leave empty to resolve redirect/return URLs dynamically from incoming request Host.
+public_host = ""

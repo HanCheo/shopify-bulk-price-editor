@@ -10,6 +10,24 @@ PricePulse ships with `shopify.app.toml`, `Dockerfile`, `fly.toml`, `render.yaml
 
 ## 2. Deploy Backend + PostgreSQL
 
+### Option 1A — Terraform (Personal GCP Account, `us-east4`, `$0/mo` Start)
+Use the flat Terraform stack in [`infra/terraform/`](./infra/terraform/README.md) with isolated credentials (`CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"`), Secret Manager, Artifact Registry (2-version retention), Cloud Run (`min_instance_count = 0`), and Cloud Scheduler:
+
+```sh
+cd infra/terraform
+export GCP_ACCOUNT="you@gmail.com"
+export GCP_PROJECT="your-personal-gcp-project"
+
+./tf-personal.sh login
+./tf-personal.sh build-image
+cp terraform.tfvars.example terraform.tfvars   # fill container_image, Shopify secrets, DATABASE_URL, CRON_SECRET
+./tf-personal.sh init
+./tf-personal.sh plan
+./tf-personal.sh apply
+```
+
+See [infra/terraform/README.md](./infra/terraform/README.md) for Shopify Partners URL setup, Neon `*/15 * * * *` scheduler tuning, and optional GCS remote state.
+
 ### Option 1 — GCP Cloud Run (`us-east4`) + Cloud Scheduler + Supabase/Neon (`$0/mo` start)
 Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-instances=0` and a free PostgreSQL database in `us-east-1` (Supabase or Neon) to minimize cross-region latency.
 

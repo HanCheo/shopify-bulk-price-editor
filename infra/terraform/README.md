@@ -1,0 +1,53 @@
+# PricePulse Terraform (`us-east4`, Personal GCP Account, `$0/mo` Start)
+
+Flat Terraform stack for deploying PricePulse to Google Cloud Run (`us-east4`, Tier 1 free tier) with Secret Manager, Artifact Registry (retention capped at 2 recent versions), and Cloud Scheduler (`*/5 * * * *` for Supabase or `*/15 * * * *` for Neon free tier).
+
+## Credential Isolation (Fail-Closed)
+All commands go through `./tf-personal.sh`, which pins `CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"` so your global `~/.config/gcloud` is never read or modified. Additionally, `terraform_data.personal_account_guard` in `main.tf` verifies `google_client_openid_userinfo.me.email == var.personal_gcp_account` before any resource change.
+
+## Prerequisites
+- Terraform `>= 1.6.0`
+- Google Cloud CLI (`gcloud`)
+- Personal GCP project with billing enabled (stays within Cloud Run / Secret Manager / Cloud Scheduler free tiers for low-traffic usage)
+- Free PostgreSQL database in `us-east-1` (Supabase or Neon)
+
+## Step-by-Step Deployment
+
+### 1. Isolated Login (never touches `~/.config/gcloud`)
+```sh
+cd infra/terraform
+export GCP_ACCOUNT="you@gmail.com"
+export GCP_PROJECT="your-personal-gcp-project"
+
+./tf-personal.sh login
+```
+
+### 2. Build and Push the Container Image
+```sh
+./tf-personal.sh build-image
+```
+Copy the printed `IMAGE_URI` (e.g. `us-east4-docker.pkg.dev/<project>/pricepulse/pricepulse:<tag>`).
+
+### 3. Configure `terraform.tfvars`
+```sh
+cp terraform.tfvars.example terraform.tfvars
+```
+Fill in `container_image`, `shopify_api_key`, `shopify_api_secret`, `database_url`, and `cron_secret` (`openssl rand -hex 32`). Keep `public_host = ""` so the server resolves its origin dynamically from incoming `Host` headers.
+
+### 4. Initialize, Plan, and Apply
+```sh
+./tf-personal.sh init
+./tf-personal.sh plan
+./tf-personal.sh apply
+```
+
+### 5. Configure Shopify Partners URLs
+Use the `service_url` Terraform output:
+- **App URL:** `<service_url>`
+- **Allowed redirection URL(s):** `<service_url>/api/auth/callback`
+
+Update `shopify.app.toml` and run `shopify app deploy`.
+
+## State & Secrets Note
+- By default this stack uses **local state** (`$0/mo`). Because Terraform state stores secret values (`shopify_api_secret`, `database_url`, `cron_secret`) in plaintext, `*.tfstate*` and `*.tfvars` are git-ignored. Never commit them.
+- For remote state, uncomment the `backend "gcs"` block in `versions.tf`, point it to a personal GCS bucket with restricted IAM, and re-run `./tf-personal.sh init -migrate-state`.

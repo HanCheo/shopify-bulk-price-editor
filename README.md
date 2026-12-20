@@ -32,6 +32,6 @@ VITE_API_BASE_URL=http://localhost:3000 npm run dev
 
 ## Production Deployment
 See [DEPLOY.md](./DEPLOY.md) for connecting Shopify Partners and deploying:
-1. **Option 1 (`$0/mo` start):** GCP Cloud Run (`us-east4`, Northern Virginia, Tier 1 free tier) + Cloud Scheduler + Supabase or Neon Free PostgreSQL (`us-east-1`).
+1. **Option 1 (`$0/mo` start):** GCP Cloud Run (`us-east4`, Northern Virginia, Tier 1 free tier) + Cloud Scheduler + Supabase or Neon Free PostgreSQL (`us-east-1`) — via [Terraform (`infra/terraform/`)](./infra/terraform/README.md) or `./scripts/deploy-cloudrun.sh`.
 2. **Option 2:** Fly.io + Fly Postgres.
 3. **Option 3:** Render Blueprint (`render.yaml`).

@@ -1,0 +1,73 @@
+variable "project_id" {
+  type        = string
+  description = "Personal GCP project ID"
+}
+
+variable "personal_gcp_account" {
+  type        = string
+  description = "Expected personal Google account email (fail-closed credential guard)"
+}
+
+variable "container_image" {
+  type        = string
+  description = "Artifact Registry container image URI (e.g. us-east4-docker.pkg.dev/<project>/pricepulse/pricepulse:<tag>)"
+}
+
+variable "shopify_api_key" {
+  type        = string
+  description = "Shopify Partner App Client ID"
+}
+
+variable "shopify_api_secret" {
+  type        = string
+  sensitive   = true
+  description = "Shopify Partner App Client Secret"
+}
+
+variable "database_url" {
+  type        = string
+  sensitive   = true
+  description = "PostgreSQL connection string (Supabase or Neon in us-east-1)"
+}
+
+variable "cron_secret" {
+  type        = string
+  sensitive   = true
+  description = "Shared secret sent by Cloud Scheduler in X-Cron-Secret"
+}
+
+variable "region" {
+  type        = string
+  default     = "us-east4"
+  description = "GCP region (us-east4 Northern Virginia is Cloud Run Tier 1 free-tier eligible)"
+}
+
+variable "service_name" {
+  type        = string
+  default     = "pricepulse"
+  description = "Cloud Run service and Artifact Registry repository name"
+}
+
+variable "max_instances" {
+  type        = number
+  default     = 3
+  description = "Maximum Cloud Run container instances"
+}
+
+variable "shopify_scopes" {
+  type        = string
+  default     = "read_products,write_products"
+  description = "Comma-separated Shopify OAuth scopes"
+}
+
+variable "public_host" {
+  type        = string
+  default     = ""
+  description = "Optional custom public origin (leave empty to auto-resolve from incoming request Host)"
+}
+
+variable "scheduler_cron" {
+  type        = string
+  default     = "*/5 * * * *"
+  description = "Cloud Scheduler cron (use \"*/15 * * * *\" for Neon free tier compute-hour auto-suspend)"
+}

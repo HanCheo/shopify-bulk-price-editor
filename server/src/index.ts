@@ -25,8 +25,14 @@ import type { BillingTier, FilterSpec, PriceRule, ScheduledSale, TagRule } from 
 
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
 const SCOPES = process.env.SCOPES || 'read_products,write_products';
-const HOST = process.env.HOST || 'http://localhost:3000';
 const PORT = Number(process.env.PORT) || 8080;
+
+function resolveHost(req: express.Request): string {
+  const configured = process.env.HOST?.trim();
+  if (configured) return configured.replace(/\/$/, '');
+  const host = req.get('host');
+  return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
+}
 const useExternalScheduler =
   Boolean(process.env.K_SERVICE) || process.env.DISABLE_LOCAL_SCHEDULER === 'true';
 
@@ -34,6 +40,7 @@ const store = createStore();
 await store.init();
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Preserve raw body for Shopify webhook HMAC verification
 app.use('/api/webhooks', express.raw({ type: 'application/json' }));
@@ -96,7 +103,7 @@ app.get('/api/auth', (req, res) => {
     return;
   }
   const state = crypto.randomBytes(16).toString('hex');
-  const redirectUri = `${HOST.replace(/\/$/, '')}/api/auth/callback`;
+  const redirectUri = `${resolveHost(req)}/api/auth/callback`;
   const authUrl =
     `https://${shop}/admin/oauth/authorize` +
     `?client_id=${encodeURIComponent(apiKey)}` +
@@ -312,7 +319,7 @@ app.post('/api/billing/subscribe', async (req, res) => {
     return;
   }
   try {
-    const returnUrl = `${HOST.replace(/\/$/, '')}/?shop=${encodeURIComponent(shop)}&plan=${tier}`;
+    const returnUrl = `${resolveHost(req)}/?shop=${encodeURIComponent(shop)}&plan=${tier}`;
     const result = await createShopifySubscription(shop, session.accessToken, tier, returnUrl, test);
     res.json(result);
   } catch (err) {
