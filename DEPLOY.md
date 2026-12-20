@@ -11,7 +11,7 @@ Takt ships with `shopify.app.toml`, `Dockerfile`, `infra/terraform/`, `fly.toml`
 ## 2. Deploy Backend + Storage
 
 ### Option 1A — Terraform (Personal GCP Account, `us-east4`, Cloud Run + Firestore `$0/mo` Default)
-Use the flat Terraform stack in [`infra/terraform/`](./infra/terraform/README.md) with isolated credentials (`CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"`), **Google Cloud Firestore (`(default)`, Native mode, `us-east4`)** with automatic TTL on `job_snapshots.expiresAt`, Secret Manager, Artifact Registry (2-version retention), Cloud Run (`min_instance_count = 0`), and Cloud Scheduler:
+Use the flat Terraform stack in [`infra/terraform/`](./infra/terraform/README.md) with isolated credentials (`CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"`), **Google Cloud Firestore (`(default)`, Native mode, `us-east4`)** with automatic TTL on `job_snapshots.expiresAt`, Secret Manager, Artifact Registry (latest-only (1-version) retention), Cloud Run (`min_instance_count = 0`), and Cloud Scheduler:
 
 ```sh
 cd infra/terraform

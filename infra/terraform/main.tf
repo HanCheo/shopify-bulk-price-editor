@@ -56,20 +56,11 @@ resource "google_artifact_registry_repository" "docker" {
   description   = "Takt container images"
 
   cleanup_policies {
-    id     = "delete-untagged"
-    action = "DELETE"
-    condition {
-      tag_state  = "UNTAGGED"
-      older_than = "86400s"
-    }
-  }
-
-  cleanup_policies {
     id     = "delete-old"
     action = "DELETE"
     condition {
       tag_state  = "ANY"
-      older_than = "604800s"
+      older_than = "60s"
     }
   }
 
@@ -77,7 +68,7 @@ resource "google_artifact_registry_repository" "docker" {
     id     = "keep-recent"
     action = "KEEP"
     most_recent_versions {
-      keep_count = 2
+      keep_count = 1
     }
   }
 
