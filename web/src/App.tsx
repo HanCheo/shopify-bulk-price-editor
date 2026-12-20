@@ -82,7 +82,14 @@ export default function App() {
     name: string;
     filter: FilterSpec;
     targets: ProductVariant[];
+    explicitSelection?: boolean;
     rule: PriceRule;
+    scheduleType?: 'once' | 'weekly';
+    timezone?: string;
+    weeklyDays?: number[];
+    weeklyStartTime?: string;
+    weeklyEndTime?: string;
+    syncNewProducts?: boolean;
     startsAt: string;
     endsAt: string;
     autoRevert: boolean;

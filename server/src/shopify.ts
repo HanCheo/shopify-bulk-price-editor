@@ -400,6 +400,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
           title
           vendor
           productType
+          status
           tags
           collections(first: 10) { nodes { title } }
           variants(first: 100) {
@@ -409,6 +410,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
               sku
               price
               compareAtPrice
+              inventoryQuantity
               inventoryItem {
                 id
                 unitCost { amount }
@@ -428,6 +430,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
         title: string;
         vendor: string;
         productType: string;
+        status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
         tags: string[];
         collections: { nodes: Array<{ title: string }> };
         variants: {
@@ -437,6 +440,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
             sku: string | null;
             price: string;
             compareAtPrice: string | null;
+            inventoryQuantity: number | null;
             inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
           }>;
         };
@@ -466,6 +470,8 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
           compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
           unitCost: v.inventoryItem?.unitCost ? Number(v.inventoryItem.unitCost.amount) : null,
           inventoryItemId: v.inventoryItem?.id,
+          status: p.status,
+          inventoryQuantity: v.inventoryQuantity ?? 0,
         });
       }
     }
@@ -509,6 +515,35 @@ export async function pushShopifyVariantPrices(
       if (errs.length > 0) {
         throw new Error(errs.map((e) => e.message).join('; '));
       }
+    }
+  }
+}
+
+export async function pushShopifyInventoryCosts(
+  shop: string,
+  accessToken: string,
+  updates: Array<{ inventoryItemId: string; cost: number }>,
+): Promise<void> {
+  const mutation = `
+    mutation InventoryItemUpdate($id: ID!, $input: InventoryItemInput!) {
+      inventoryItemUpdate(id: $id, input: $input) {
+        inventoryItem { id }
+        userErrors { field message }
+      }
+    }
+  `;
+
+  for (const item of updates) {
+    if (!item.inventoryItemId) continue;
+    const res = await shopifyGraphql<{
+      inventoryItemUpdate: { userErrors: Array<{ field: string[]; message: string }> };
+    }>(shop, accessToken, mutation, {
+      id: item.inventoryItemId,
+      input: { cost: item.cost.toFixed(2) },
+    });
+    const errs = res.inventoryItemUpdate.userErrors;
+    if (errs.length > 0) {
+      throw new Error(errs.map((e) => e.message).join('; '));
     }
   }
 }

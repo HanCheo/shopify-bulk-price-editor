@@ -11,6 +11,7 @@ import {
   fetchShopifyProducts,
   getValidAccessToken,
   normalizePlan,
+  pushShopifyInventoryCosts,
   pushShopifyProductTags,
   pushShopifyVariantPrices,
 } from './shopify.js';
@@ -40,14 +41,19 @@ async function getShopLimits(store: Store, shop: string): Promise<PlanLimits> {
   return PLAN_LIMITS[normalizePlan(session?.plan)];
 }
 
-async function enforceJobLimits(store: Store, shop: string, targetCount: number): Promise<void> {
+async function enforceJobLimits(
+  store: Store,
+  shop: string,
+  targetCount: number,
+  jobTotalCount = targetCount,
+): Promise<void> {
   if (!isPlanEnforced()) return;
   const session = await store.getShop(shop);
   const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
 
-  if (targetCount > limits.maxVariantsPerJob) {
+  if (jobTotalCount > limits.maxVariantsPerJob) {
     throw new PlanLimitError(
-      `${limits.name} allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per job (${targetCount.toLocaleString()} matched). Upgrade your plan to run larger jobs.`,
+      `${limits.name} allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per job (${jobTotalCount.toLocaleString()} matched). Upgrade your plan to run larger jobs.`,
     );
   }
 
@@ -60,6 +66,52 @@ async function enforceJobLimits(store: Store, shop: string, targetCount: number)
       );
     }
   }
+}
+
+async function applyPriceSnapshotsToTarget(
+  shop: string,
+  accessToken: string | null,
+  variants: ProductVariant[],
+  snapshots: SnapshotItem[],
+  direction: 'apply' | 'revert',
+): Promise<ProductVariant[] | null> {
+  if (snapshots.length === 0) return null;
+  if (accessToken) {
+    const priceUpdates = snapshots
+      .filter((s) => s.newPrice !== s.prevPrice || s.newCompareAt !== s.prevCompareAt)
+      .map((s) => ({
+        productId: s.productId,
+        variantId: s.variantId,
+        price: direction === 'apply' ? s.newPrice : s.prevPrice,
+        compareAtPrice: direction === 'apply' ? s.newCompareAt : s.prevCompareAt,
+      }));
+    if (priceUpdates.length > 0) {
+      await pushShopifyVariantPrices(shop, accessToken, priceUpdates);
+    }
+
+    const costUpdates = snapshots
+      .filter((s) => {
+        const targetCost = direction === 'apply' ? s.newCost : s.prevCost;
+        return targetCost !== null && s.newCost !== s.prevCost && Boolean(s.inventoryItemId);
+      })
+      .map((s) => ({
+        inventoryItemId: s.inventoryItemId!,
+        cost: (direction === 'apply' ? s.newCost : s.prevCost)!,
+      }));
+    if (costUpdates.length > 0) {
+      await pushShopifyInventoryCosts(shop, accessToken, costUpdates);
+    }
+    return null;
+  }
+
+  const byId = new Map(snapshots.map((s) => [s.variantId, s]));
+  return variants.map((v) => {
+    const s = byId.get(v.id);
+    if (!s) return v;
+    return direction === 'apply'
+      ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost }
+      : { ...v, price: s.prevPrice, compareAtPrice: s.prevCompareAt, unitCost: s.prevCost };
+  });
 }
 
 async function recordMonthlyUsage(store: Store, shop: string, count: number): Promise<void> {
@@ -127,26 +179,20 @@ export async function applyBulkPriceJob(
   await enforceJobLimits(store, params.shop, targets.length);
   const snapshots = targets.map((v) => computePriceChange(v, params.rule));
 
-  if (connected && snapshots.length > 0) {
-    const accessToken = await getValidAccessToken(store, params.shop, params.sessionToken);
-    await pushShopifyVariantPrices(
+  if (snapshots.length > 0) {
+    const accessToken = connected
+      ? await getValidAccessToken(store, params.shop, params.sessionToken)
+      : null;
+    const nextCatalog = await applyPriceSnapshotsToTarget(
       params.shop,
       accessToken,
-      snapshots.map((s) => ({
-        productId: s.productId,
-        variantId: s.variantId,
-        price: s.newPrice,
-        compareAtPrice: s.newCompareAt,
-      })),
+      variants,
+      snapshots,
+      'apply',
     );
-  } else if (snapshots.length > 0) {
-    const byId = new Map(snapshots.map((s) => [s.variantId, s]));
-    const nextCatalog = variants.map((v) => {
-      const s = byId.get(v.id);
-      if (!s) return v;
-      return { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost };
-    });
-    await store.saveDemoCatalog(nextCatalog);
+    if (nextCatalog) {
+      await store.saveDemoCatalog(nextCatalog);
+    }
   }
 
   const limits = await getShopLimits(store, params.shop);
@@ -265,27 +311,28 @@ export async function revertJob(
       }
       await pushShopifyProductTags(job.shop, accessToken, changes);
     } else {
-      await pushShopifyVariantPrices(
-        job.shop,
-        accessToken,
-        job.snapshots.map((s) => ({
-          productId: s.productId,
-          variantId: s.variantId,
-          price: s.prevPrice,
-          compareAtPrice: s.prevCompareAt,
-        })),
-      );
+      await applyPriceSnapshotsToTarget(job.shop, accessToken, variants, job.snapshots, 'revert');
     }
   } else if (job.snapshots.length > 0) {
-    const byId = new Map<string, SnapshotItem>(job.snapshots.map((s) => [s.variantId, s]));
-    const nextCatalog = variants.map((v) => {
-      const s = byId.get(v.id);
-      if (!s) return v;
-      return job.kind === 'tags'
-        ? { ...v, tags: s.prevTags }
-        : { ...v, price: s.prevPrice, compareAtPrice: s.prevCompareAt, unitCost: s.prevCost };
-    });
-    await store.saveDemoCatalog(nextCatalog);
+    if (job.kind === 'tags') {
+      const byId = new Map<string, SnapshotItem>(job.snapshots.map((s) => [s.variantId, s]));
+      const nextCatalog = variants.map((v) => {
+        const s = byId.get(v.id);
+        return s ? { ...v, tags: s.prevTags } : v;
+      });
+      await store.saveDemoCatalog(nextCatalog);
+    } else {
+      const nextCatalog = await applyPriceSnapshotsToTarget(
+        job.shop,
+        null,
+        variants,
+        job.snapshots,
+        'revert',
+      );
+      if (nextCatalog) {
+        await store.saveDemoCatalog(nextCatalog);
+      }
+    }
   }
 
   const revertedAt = new Date().toISOString();
@@ -294,17 +341,102 @@ export async function revertJob(
   return { ...job, status: 'reverted', revertedAt };
 }
 
+const WEEKDAY_MAP: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function parseTimeMinutes(hhmm?: string): number | null {
+  if (!hhmm) return null;
+  const match = /^(\d{2}):(\d{2})$/.exec(hhmm.trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+export function getActiveWeeklyWindowKey(now: Date, sale: ScheduledSale): string | null {
+  if (sale.scheduleType !== 'weekly') return null;
+  const days = sale.weeklyDays ?? [];
+  const startMin = parseTimeMinutes(sale.weeklyStartTime);
+  const endMin = parseTimeMinutes(sale.weeklyEndTime);
+  if (days.length === 0 || startMin === null || endMin === null || startMin === endMin) {
+    return null;
+  }
+
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: sale.timezone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  } catch {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+  }
+
+  const parts: Record<string, string> = {};
+  for (const p of formatter.formatToParts(now)) {
+    parts[p.type] = p.value;
+  }
+  const weekday = WEEKDAY_MAP[parts.weekday ?? ''] ?? 0;
+  const hour = Number(parts.hour ?? 0) % 24;
+  const minute = Number(parts.minute ?? 0);
+  const currentMin = hour * 60 + minute;
+  const dateKey = `${parts.year}-${parts.month}-${parts.day}`;
+
+  if (startMin < endMin) {
+    if (days.includes(weekday) && currentMin >= startMin && currentMin < endMin) {
+      return `${dateKey}@${sale.weeklyStartTime}`;
+    }
+    return null;
+  }
+
+  if (days.includes(weekday) && currentMin >= startMin) {
+    return `${dateKey}@${sale.weeklyStartTime}`;
+  }
+  if (currentMin < endMin && days.includes((weekday + 6) % 7)) {
+    const prevDate = new Date(
+      Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) - 1),
+    );
+    const prevKey = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}-${String(prevDate.getUTCDate()).padStart(2, '0')}`;
+    return `${prevKey}@${sale.weeklyStartTime}`;
+  }
+  return null;
+}
+
 export async function activateScheduledSale(
   store: Store,
   sale: ScheduledSale,
   sessionToken?: string,
+  windowKey?: string | null,
 ): Promise<ScheduledSale> {
   if (sale.status !== 'scheduled') return sale;
   const limits = await getShopLimits(store, sale.shop);
-  const daysUntilEnd = Math.max(
-    0,
-    Math.ceil((new Date(sale.endsAt).getTime() - Date.now()) / 86_400_000),
-  );
+  const endMs = sale.endsAt ? new Date(sale.endsAt).getTime() : NaN;
+  const daysUntilEnd = Number.isFinite(endMs)
+    ? Math.max(0, Math.ceil((endMs - Date.now()) / 86_400_000))
+    : 7;
   const job = await applyBulkPriceJob(store, {
     shop: sale.shop,
     title: `Flash Sale: ${sale.name}`,
@@ -315,7 +447,12 @@ export async function activateScheduledSale(
     retentionDays: Math.max(limits.snapshotRetentionDays, daysUntilEnd + 7),
     skipPrune: true,
   });
-  const updated: ScheduledSale = { ...sale, status: 'active', jobId: job.id };
+  const updated: ScheduledSale = {
+    ...sale,
+    status: 'active',
+    jobId: job.id,
+    lastTriggeredWindowKey: windowKey ?? sale.lastTriggeredWindowKey ?? null,
+  };
   await store.upsertSchedule(updated);
   await pruneShopSnapshots(store, sale.shop);
   return updated;
@@ -330,10 +467,66 @@ export async function revertScheduledSale(
   if (sale.jobId) {
     await revertJob(store, sale.shop, sale.jobId, sessionToken);
   }
-  const updated: ScheduledSale = { ...sale, status: 'reverted' };
+  const updated: ScheduledSale =
+    sale.scheduleType === 'weekly'
+      ? { ...sale, status: 'scheduled', jobId: null }
+      : { ...sale, status: 'reverted' };
   await store.upsertSchedule(updated);
   await pruneShopSnapshots(store, sale.shop);
   return updated;
+}
+
+export async function syncActiveSchedulesForShop(
+  store: Store,
+  shop: string,
+  sessionToken?: string,
+): Promise<number> {
+  const sales = await store.listSchedules(shop);
+  const activeSyncSales = sales.filter(
+    (s) => s.status === 'active' && Boolean(s.syncNewProducts) && Boolean(s.jobId),
+  );
+  if (activeSyncSales.length === 0) return 0;
+
+  const { variants, connected } = await getCatalogForShop(store, shop, sessionToken);
+  let workingVariants = variants;
+  let demoChanged = false;
+  let totalSynced = 0;
+
+  for (const sale of activeSyncSales) {
+    const job = await store.getJob(shop, sale.jobId!);
+    if (!job || job.status !== 'applied') continue;
+
+    const existingIds = new Set(job.snapshots.map((s) => s.variantId));
+    const newTargets = filterVariants(workingVariants, {
+      ...sale.filter,
+      variantIds: undefined,
+    }).filter((v) => !existingIds.has(v.id));
+    if (newTargets.length === 0) continue;
+
+    await enforceJobLimits(store, shop, newTargets.length, job.affectedCount + newTargets.length);
+    const newSnapshots = newTargets.map((v) => computePriceChange(v, sale.rule));
+    const accessToken = connected ? await getValidAccessToken(store, shop, sessionToken) : null;
+    const nextCatalog = await applyPriceSnapshotsToTarget(
+      shop,
+      accessToken,
+      workingVariants,
+      newSnapshots,
+      'apply',
+    );
+    if (nextCatalog) {
+      workingVariants = nextCatalog;
+      demoChanged = true;
+    }
+
+    await store.appendJobSnapshots(shop, job.id, newSnapshots);
+    await recordMonthlyUsage(store, shop, newSnapshots.length);
+    totalSynced += newSnapshots.length;
+  }
+
+  if (!connected && demoChanged) {
+    await store.saveDemoCatalog(workingVariants);
+  }
+  return totalSynced;
 }
 
 export async function runSchedulerTick(store: Store): Promise<{
@@ -342,28 +535,49 @@ export async function runSchedulerTick(store: Store): Promise<{
   checkedAt: string;
 }> {
   const now = Date.now();
+  const nowDate = new Date(now);
   const sales = await store.listSchedules();
   const touchedShops = new Set<string>();
   let started = 0;
   let reverted = 0;
+
   for (const sale of sales) {
     touchedShops.add(sale.shop);
-    if (sale.status === 'scheduled' && new Date(sale.startsAt).getTime() <= now) {
+    if (sale.scheduleType === 'weekly') {
+      const windowKey = getActiveWeeklyWindowKey(nowDate, sale);
+      if (sale.status === 'scheduled' && windowKey && windowKey !== sale.lastTriggeredWindowKey) {
+        await activateScheduledSale(store, sale, undefined, windowKey);
+        started += 1;
+      } else if (sale.status === 'active' && sale.autoRevert && windowKey !== sale.lastTriggeredWindowKey) {
+        await revertScheduledSale(store, sale);
+        reverted += 1;
+      }
+      continue;
+    }
+
+    if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
       await activateScheduledSale(store, sale);
       started += 1;
     } else if (
       sale.status === 'active' &&
       sale.autoRevert &&
+      sale.endsAt &&
       new Date(sale.endsAt).getTime() <= now
     ) {
       await revertScheduledSale(store, sale);
       reverted += 1;
     }
   }
+
   for (const shop of touchedShops) {
+    try {
+      await syncActiveSchedulesForShop(store, shop);
+    } catch (err) {
+      console.error(`[scheduler] sync failed for ${shop}:`, err);
+    }
     await pruneShopSnapshots(store, shop);
   }
-  return { started, reverted, checkedAt: new Date(now).toISOString() };
+  return { started, reverted, checkedAt: nowDate.toISOString() };
 }
 
 export function startScheduler(store: Store): NodeJS.Timeout {

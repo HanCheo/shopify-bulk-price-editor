@@ -2,6 +2,7 @@ import { createSandboxCatalog, createSeedSchedules } from '../data/sandboxCatalo
 import {
   computePriceChange,
   computeTagChange,
+  filterVariants,
   summarizeFilter,
   summarizePriceRule,
   summarizeTagRule,
@@ -344,22 +345,38 @@ export async function createScheduledCampaign(params: {
   name: string;
   filter: FilterSpec;
   targets: ProductVariant[];
+  explicitSelection?: boolean;
   rule: PriceRule;
+  scheduleType?: 'once' | 'weekly';
+  timezone?: string;
+  weeklyDays?: number[];
+  weeklyStartTime?: string;
+  weeklyEndTime?: string;
+  syncNewProducts?: boolean;
   startsAt: string;
   endsAt: string;
   autoRevert: boolean;
 }): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
+  const variantIds = params.explicitSelection ? params.targets.map((v) => v.id) : [];
 
   if (shouldUseBackend()) {
+    const filterPayload =
+      variantIds.length > 0 ? { ...params.filter, variantIds } : params.filter;
     const res = await apiFetch('/api/schedules', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         shop,
         name: params.name,
-        filter: { variantIds: params.targets.map((v) => v.id) },
+        filter: filterPayload,
         rule: params.rule,
+        scheduleType: params.scheduleType ?? 'once',
+        timezone: params.timezone,
+        weeklyDays: params.weeklyDays,
+        weeklyStartTime: params.weeklyStartTime,
+        weeklyEndTime: params.weeklyEndTime,
+        syncNewProducts: Boolean(params.syncNewProducts),
         startsAt: params.startsAt,
         endsAt: params.endsAt,
         autoRevert: params.autoRevert,
@@ -375,8 +392,15 @@ export async function createScheduledCampaign(params: {
     name: params.name,
     filterSummary: summarizeFilter(params.filter, params.targets.length),
     filter: params.filter,
-    variantIds: params.targets.map((v) => v.id),
+    variantIds,
     rule: params.rule,
+    scheduleType: params.scheduleType ?? 'once',
+    timezone: params.timezone,
+    weeklyDays: params.weeklyDays,
+    weeklyStartTime: params.weeklyStartTime,
+    weeklyEndTime: params.weeklyEndTime,
+    lastTriggeredWindowKey: null,
+    syncNewProducts: Boolean(params.syncNewProducts),
     startsAt: params.startsAt,
     endsAt: params.endsAt,
     autoRevert: params.autoRevert,
@@ -418,14 +442,12 @@ export async function triggerScheduleAction(
   }
 
   if (action === 'start' && sale.status === 'scheduled') {
-    const idSet = sale.variantIds.length > 0 ? new Set(sale.variantIds) : null;
-    const targets = sb.variants.filter((v) => {
-      if (idSet && !idSet.has(v.id)) return false;
-      if (sale.filter.collection && !v.collections.includes(sale.filter.collection)) return false;
-      if (sale.filter.vendor && v.vendor !== sale.filter.vendor) return false;
-      if (sale.filter.tag && !v.tags.includes(sale.filter.tag)) return false;
-      return true;
-    });
+    const targets = filterVariants(
+      sb.variants,
+      !sale.syncNewProducts && sale.variantIds.length > 0
+        ? { ...sale.filter, variantIds: sale.variantIds }
+        : sale.filter,
+    );
     const snapshots = targets.map((v) => computePriceChange(v, sale.rule));
     const byId = new Map(snapshots.map((s) => [s.variantId, s]));
     sb.variants = sb.variants.map((v) => {
@@ -458,12 +480,22 @@ export async function triggerScheduleAction(
       const reloaded = loadSandbox();
       const updatedSale = reloaded.schedules.find((s) => s.id === scheduleId);
       if (updatedSale) {
-        updatedSale.status = 'reverted';
+        if (updatedSale.scheduleType === 'weekly') {
+          updatedSale.status = 'scheduled';
+          updatedSale.jobId = null;
+        } else {
+          updatedSale.status = 'reverted';
+        }
         saveSandbox(reloaded);
       }
       return loadWorkspace();
     }
-    sale.status = 'reverted';
+    if (sale.scheduleType === 'weekly') {
+      sale.status = 'scheduled';
+      sale.jobId = null;
+    } else {
+      sale.status = 'reverted';
+    }
     saveSandbox(sb);
   }
   return loadWorkspace();

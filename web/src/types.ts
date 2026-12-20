@@ -1,4 +1,5 @@
 export type PriceOp =
+  | 'keep'
   | 'decrease_pct'
   | 'increase_pct'
   | 'decrease_amt'
@@ -34,15 +35,27 @@ export interface ProductVariant {
   price: number;
   compareAtPrice: number | null;
   unitCost: number | null;
+  status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  inventoryQuantity?: number;
 }
 
 export interface FilterSpec {
   search: string;
   collection: string;
   vendor: string;
+  productType: string;
+  status: '' | 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
   tag: string;
+  tags: string[];
+  tagMatchMode: 'any' | 'all';
+  excludeTag: string;
   minPrice: string;
   maxPrice: string;
+  minInventory: string;
+  maxInventory: string;
+  minMarginPct: string;
+  maxMarginPct: string;
+  hasCompareAt: '' | 'yes' | 'no';
 }
 
 export interface PriceRule {
@@ -102,6 +115,13 @@ export interface ScheduledSale {
   filter: FilterSpec;
   variantIds: string[];
   rule: PriceRule;
+  scheduleType?: 'once' | 'weekly';
+  timezone?: string;
+  weeklyDays?: number[];
+  weeklyStartTime?: string;
+  weeklyEndTime?: string;
+  lastTriggeredWindowKey?: string | null;
+  syncNewProducts?: boolean;
   startsAt: string;
   endsAt: string;
   autoRevert: boolean;

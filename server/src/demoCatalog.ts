@@ -37,6 +37,8 @@ export function createDemoCatalog(): ProductVariant[] {
         price,
         compareAtPrice,
         unitCost,
+        status: pIdx % 7 === 6 ? 'DRAFT' : 'ACTIVE',
+        inventoryQuantity: pIdx === 4 && vIdx === 1 ? 0 : ((pIdx * 7 + vIdx * 13) % 45) + 3,
       });
     });
   });

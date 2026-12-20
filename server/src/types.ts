@@ -1,4 +1,5 @@
 export type PriceOp =
+  | 'keep'
   | 'decrease_pct'
   | 'increase_pct'
   | 'decrease_amt'
@@ -59,15 +60,27 @@ export interface ProductVariant {
   compareAtPrice: number | null;
   unitCost: number | null;
   inventoryItemId?: string;
+  status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  inventoryQuantity?: number;
 }
 
 export interface FilterSpec {
   search?: string;
   collection?: string;
   vendor?: string;
+  productType?: string;
+  status?: '' | 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
   tag?: string;
-  minPrice?: number;
-  maxPrice?: number;
+  tags?: string[];
+  tagMatchMode?: 'any' | 'all';
+  excludeTag?: string;
+  minPrice?: number | string;
+  maxPrice?: number | string;
+  minInventory?: number | string;
+  maxInventory?: number | string;
+  minMarginPct?: number | string;
+  maxMarginPct?: number | string;
+  hasCompareAt?: '' | 'yes' | 'no';
   variantIds?: string[];
 }
 
@@ -105,6 +118,7 @@ export interface SnapshotItem {
   newCost: number | null;
   prevTags: string[];
   newTags: string[];
+  inventoryItemId?: string;
 }
 
 export interface PriceJob {
@@ -128,6 +142,13 @@ export interface ScheduledSale {
   name: string;
   filter: FilterSpec;
   rule: PriceRule;
+  scheduleType?: 'once' | 'weekly';
+  timezone?: string;
+  weeklyDays?: number[];
+  weeklyStartTime?: string;
+  weeklyEndTime?: string;
+  lastTriggeredWindowKey?: string | null;
+  syncNewProducts?: boolean;
   startsAt: string;
   endsAt: string;
   autoRevert: boolean;

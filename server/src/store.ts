@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { Firestore, Timestamp, type DocumentReference } from '@google-cloud/firestore';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { createDemoCatalog } from './demoCatalog.js';
 import { normalizePlan } from './shopify.js';
 import type {
@@ -40,6 +40,7 @@ export interface Store {
   listJobs(shop: string): Promise<PriceJob[]>;
   getJob(shop: string, id: string): Promise<PriceJob | null>;
   createJob(job: PriceJob, retentionDays?: number): Promise<void>;
+  appendJobSnapshots(shop: string, jobId: string, newSnapshots: SnapshotItem[]): Promise<void>;
   markJobReverted(shop: string, id: string, revertedAt: string): Promise<void>;
   pruneSnapshots(shop: string, limits: PlanLimits, protectedJobIds: Set<string>): Promise<number>;
   listSchedules(shop?: string): Promise<ScheduledSale[]>;
@@ -195,6 +196,17 @@ function createJsonStore(filePath: string): Store {
       });
       await save(db);
     },
+    async appendJobSnapshots(shop, jobId, newSnapshots) {
+      if (newSnapshots.length === 0) return;
+      const db = await load();
+      const job = db.jobs.find((j) => j.id === jobId && j.shop === shop);
+      if (!job) return;
+      job.snapshots = [...(job.snapshots ?? []), ...newSnapshots];
+      job.affectedCount = job.snapshots.length;
+      job.snapshotCount = job.snapshots.length;
+      job.hasSnapshot = job.snapshots.length > 0;
+      await save(db);
+    },
     async markJobReverted(shop, id, revertedAt) {
       const db = await load();
       const job = db.jobs.find((j) => j.id === id && j.shop === shop);
@@ -275,6 +287,87 @@ function createFirestoreStore(): Store {
       await commitDeletes(chunkDocs);
     }
     await snapRef.delete();
+  }
+
+  async function readFirestoreSnapshots(jobId: string): Promise<{
+    snapshots: SnapshotItem[] | null;
+    expiresAt?: Timestamp;
+  }> {
+    const snapRef = db.collection('job_snapshots').doc(jobId);
+    const snapDoc = await snapRef.get();
+    if (!snapDoc.exists) return { snapshots: null };
+    const sd = snapDoc.data()!;
+    const chunkCount = Number(sd.chunkCount ?? 0);
+    let compressed: Buffer | null = null;
+
+    if (chunkCount === 0) {
+      compressed = toBuffer(sd.data);
+    } else {
+      const refs = Array.from({ length: chunkCount }, (_, i) =>
+        snapRef.collection('chunks').doc(String(i)),
+      );
+      const chunkDocs = await db.getAll(...refs);
+      const buffers: Buffer[] = [];
+      for (const chunkDoc of chunkDocs) {
+        const part = toBuffer(chunkDoc.data()?.data);
+        if (!part) return { snapshots: null, expiresAt: sd.expiresAt as Timestamp | undefined };
+        buffers.push(part);
+      }
+      compressed = Buffer.concat(buffers);
+    }
+
+    if (!compressed) return { snapshots: null, expiresAt: sd.expiresAt as Timestamp | undefined };
+    return {
+      snapshots: JSON.parse(gunzipSync(compressed).toString('utf8')) as SnapshotItem[],
+      expiresAt: sd.expiresAt as Timestamp | undefined,
+    };
+  }
+
+  async function writeFirestoreSnapshots(
+    jobId: string,
+    shop: string,
+    createdAt: string,
+    expiresAt: Timestamp,
+    snapshots: SnapshotItem[],
+  ): Promise<void> {
+    const compressed = gzipSync(Buffer.from(JSON.stringify(snapshots), 'utf8'));
+    const snapRef = db.collection('job_snapshots').doc(jobId);
+    const snapshotCount = snapshots.length;
+
+    if (compressed.byteLength <= SNAPSHOT_CHUNK_BYTES) {
+      await snapRef.set({
+        jobId,
+        shop,
+        chunkCount: 0,
+        itemCount: snapshotCount,
+        createdAt,
+        expiresAt,
+        data: compressed,
+      });
+      return;
+    }
+
+    const chunkCount = Math.ceil(compressed.byteLength / SNAPSHOT_CHUNK_BYTES);
+    await snapRef.set({
+      jobId,
+      shop,
+      chunkCount,
+      itemCount: snapshotCount,
+      createdAt,
+      expiresAt,
+    });
+
+    for (let i = 0; i < chunkCount; i += FIRESTORE_BATCH_LIMIT) {
+      const batch = db.batch();
+      const end = Math.min(i + FIRESTORE_BATCH_LIMIT, chunkCount);
+      for (let idx = i; idx < end; idx++) {
+        const slice = Buffer.from(
+          compressed.subarray(idx * SNAPSHOT_CHUNK_BYTES, (idx + 1) * SNAPSHOT_CHUNK_BYTES),
+        );
+        batch.set(snapRef.collection('chunks').doc(String(idx)), { index: idx, data: slice });
+      }
+      await batch.commit();
+    }
   }
 
   return {
@@ -395,34 +488,9 @@ function createFirestoreStore(): Store {
       };
       if (!base.hasSnapshot) return base;
 
-      const snapRef = db.collection('job_snapshots').doc(id);
-      const snapDoc = await snapRef.get();
-      if (!snapDoc.exists) {
-        return { ...base, hasSnapshot: false };
-      }
-      const sd = snapDoc.data()!;
-      const chunkCount = Number(sd.chunkCount ?? 0);
-      let compressed: Buffer | null = null;
-
-      if (chunkCount === 0) {
-        compressed = toBuffer(sd.data);
-      } else {
-        const refs = Array.from({ length: chunkCount }, (_, i) =>
-          snapRef.collection('chunks').doc(String(i)),
-        );
-        const chunkDocs = await db.getAll(...refs);
-        const buffers: Buffer[] = [];
-        for (const chunkDoc of chunkDocs) {
-          const part = toBuffer(chunkDoc.data()?.data);
-          if (!part) return { ...base, hasSnapshot: false };
-          buffers.push(part);
-        }
-        compressed = Buffer.concat(buffers);
-      }
-
-      if (!compressed) return { ...base, hasSnapshot: false };
-      const parsed = JSON.parse(gunzipSync(compressed).toString('utf8')) as SnapshotItem[];
-      return { ...base, snapshots: parsed };
+      const { snapshots } = await readFirestoreSnapshots(id);
+      if (!snapshots) return { ...base, hasSnapshot: false };
+      return { ...base, snapshots };
     },
     async createJob(job, retentionDays = 30) {
       const hasSnapshot = job.hasSnapshot && job.snapshots.length > 0;
@@ -444,44 +512,24 @@ function createFirestoreStore(): Store {
 
       if (!hasSnapshot) return;
 
-      const compressed = gzipSync(Buffer.from(JSON.stringify(job.snapshots), 'utf8'));
       const expiresAt = Timestamp.fromMillis(Date.now() + retentionDays * DAY_MS);
-      const snapRef = db.collection('job_snapshots').doc(job.id);
-
-      if (compressed.byteLength <= SNAPSHOT_CHUNK_BYTES) {
-        await snapRef.set({
-          jobId: job.id,
-          shop: job.shop,
-          chunkCount: 0,
-          itemCount: snapshotCount,
-          createdAt: job.createdAt,
-          expiresAt,
-          data: compressed,
-        });
-        return;
-      }
-
-      const chunkCount = Math.ceil(compressed.byteLength / SNAPSHOT_CHUNK_BYTES);
-      await snapRef.set({
-        jobId: job.id,
-        shop: job.shop,
-        chunkCount,
-        itemCount: snapshotCount,
-        createdAt: job.createdAt,
-        expiresAt,
+      await writeFirestoreSnapshots(job.id, job.shop, job.createdAt, expiresAt, job.snapshots);
+    },
+    async appendJobSnapshots(shop, jobId, newSnapshots) {
+      if (newSnapshots.length === 0) return;
+      const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(jobId);
+      const jobDoc = await jobRef.get();
+      if (!jobDoc.exists) return;
+      const createdAt = String(jobDoc.data()?.createdAt ?? new Date().toISOString());
+      const existing = await readFirestoreSnapshots(jobId);
+      const merged = [...(existing.snapshots ?? []), ...newSnapshots];
+      const expiresAt = existing.expiresAt ?? Timestamp.fromMillis(Date.now() + 30 * DAY_MS);
+      await writeFirestoreSnapshots(jobId, shop, createdAt, expiresAt, merged);
+      await jobRef.update({
+        affectedCount: merged.length,
+        snapshotCount: merged.length,
+        hasSnapshot: true,
       });
-
-      for (let i = 0; i < chunkCount; i += FIRESTORE_BATCH_LIMIT) {
-        const batch = db.batch();
-        const end = Math.min(i + FIRESTORE_BATCH_LIMIT, chunkCount);
-        for (let idx = i; idx < end; idx++) {
-          const slice = Buffer.from(
-            compressed.subarray(idx * SNAPSHOT_CHUNK_BYTES, (idx + 1) * SNAPSHOT_CHUNK_BYTES),
-          );
-          batch.set(snapRef.collection('chunks').doc(String(idx)), { index: idx, data: slice });
-        }
-        await batch.commit();
-      }
     },
     async markJobReverted(shop, id, revertedAt) {
       const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(id);
@@ -543,7 +591,7 @@ function createFirestoreStore(): Store {
       return doc.exists ? (doc.data() as ScheduledSale) : null;
     },
     async upsertSchedule(sale) {
-      await db.collection('schedules').doc(sale.id).set(sale);
+      await db.collection('schedules').doc(sale.id).set(JSON.parse(JSON.stringify(sale)));
     },
     async deleteSchedule(id) {
       await db.collection('schedules').doc(id).delete();
@@ -571,7 +619,7 @@ function createPgStore(connectionString: string): Store {
     const res = await pool.query(
       `SELECT job_id, product_id, variant_id, product_title, variant_title,
               prev_price, new_price, prev_compare_at, new_compare_at,
-              prev_cost, new_cost, prev_tags, new_tags
+              prev_cost, new_cost, prev_tags, new_tags, inventory_item_id
        FROM price_snapshots WHERE job_id = ANY($1::text[])`,
       [jobIds],
     );
@@ -590,10 +638,78 @@ function createPgStore(connectionString: string): Store {
         newCost: row.new_cost === null ? null : Number(row.new_cost),
         prevTags: row.prev_tags ?? [],
         newTags: row.new_tags ?? [],
+        inventoryItemId: row.inventory_item_id ?? undefined,
       });
       map.set(row.job_id, list);
     }
     return map;
+  }
+
+  async function insertPgSnapshots(
+    client: PoolClient,
+    jobId: string,
+    snapshots: SnapshotItem[],
+  ): Promise<void> {
+    for (let i = 0; i < snapshots.length; i += PG_SNAPSHOT_BATCH_SIZE) {
+      const chunk = snapshots.slice(i, i + PG_SNAPSHOT_BATCH_SIZE);
+      const values: unknown[] = [];
+      const placeholders: string[] = [];
+      chunk.forEach((s, idx) => {
+        const base = idx * 14;
+        placeholders.push(
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14})`,
+        );
+        values.push(
+          jobId,
+          s.productId,
+          s.variantId,
+          s.productTitle,
+          s.variantTitle,
+          s.prevPrice,
+          s.newPrice,
+          s.prevCompareAt,
+          s.newCompareAt,
+          s.prevCost,
+          s.newCost,
+          JSON.stringify(s.prevTags),
+          JSON.stringify(s.newTags),
+          s.inventoryItemId ?? null,
+        );
+      });
+      await client.query(
+        `INSERT INTO price_snapshots (
+           job_id, product_id, variant_id, product_title, variant_title,
+           prev_price, new_price, prev_compare_at, new_compare_at,
+           prev_cost, new_cost, prev_tags, new_tags, inventory_item_id
+         ) VALUES ${placeholders.join(',')}`,
+        values,
+      );
+    }
+  }
+
+  function mapPgSchedule(r: Record<string, unknown>): ScheduledSale {
+    return {
+      id: String(r.id),
+      shop: String(r.shop),
+      name: String(r.name),
+      filter: r.filter_json as ScheduledSale['filter'],
+      rule: r.rule_json as ScheduledSale['rule'],
+      scheduleType: (r.schedule_type as ScheduledSale['scheduleType']) ?? 'once',
+      timezone: r.timezone ? String(r.timezone) : undefined,
+      weeklyDays: Array.isArray(r.weekly_days) ? (r.weekly_days as number[]) : undefined,
+      weeklyStartTime: r.weekly_start_time ? String(r.weekly_start_time) : undefined,
+      weeklyEndTime: r.weekly_end_time ? String(r.weekly_end_time) : undefined,
+      lastTriggeredWindowKey: r.last_triggered_window_key
+        ? String(r.last_triggered_window_key)
+        : null,
+      syncNewProducts: Boolean(r.sync_new_products),
+      startsAt: r.starts_at ? new Date(String(r.starts_at)).toISOString() : '',
+      endsAt: r.ends_at ? new Date(String(r.ends_at)).toISOString() : '',
+      autoRevert: Boolean(r.auto_revert),
+      status: r.status as ScheduledSale['status'],
+      jobId: r.job_id ? String(r.job_id) : null,
+      createdAt: new Date(String(r.created_at)).toISOString(),
+    };
   }
 
   return {
@@ -734,40 +850,29 @@ function createPgStore(connectionString: string): Store {
             job.revertedAt,
           ],
         );
-        for (let i = 0; i < job.snapshots.length; i += PG_SNAPSHOT_BATCH_SIZE) {
-          const chunk = job.snapshots.slice(i, i + PG_SNAPSHOT_BATCH_SIZE);
-          const values: unknown[] = [];
-          const placeholders: string[] = [];
-          chunk.forEach((s, idx) => {
-            const base = idx * 13;
-            placeholders.push(
-              `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13})`,
-            );
-            values.push(
-              job.id,
-              s.productId,
-              s.variantId,
-              s.productTitle,
-              s.variantTitle,
-              s.prevPrice,
-              s.newPrice,
-              s.prevCompareAt,
-              s.newCompareAt,
-              s.prevCost,
-              s.newCost,
-              JSON.stringify(s.prevTags),
-              JSON.stringify(s.newTags),
-            );
-          });
-          await client.query(
-            `INSERT INTO price_snapshots (
-               job_id, product_id, variant_id, product_title, variant_title,
-               prev_price, new_price, prev_compare_at, new_compare_at,
-               prev_cost, new_cost, prev_tags, new_tags
-             ) VALUES ${placeholders.join(',')}`,
-            values,
-          );
-        }
+        await insertPgSnapshots(client, job.id, job.snapshots);
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async appendJobSnapshots(shop, jobId, newSnapshots) {
+      if (newSnapshots.length === 0) return;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await insertPgSnapshots(client, jobId, newSnapshots);
+        await client.query(
+          `UPDATE price_jobs
+           SET affected_count = affected_count + $3,
+               snapshot_count = snapshot_count + $3,
+               has_snapshot = TRUE
+           WHERE id = $1 AND shop = $2`,
+          [jobId, shop, newSnapshots.length],
+        );
         await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK');
@@ -821,47 +926,32 @@ function createPgStore(connectionString: string): Store {
       const res = shop
         ? await pool.query('SELECT * FROM scheduled_sales WHERE shop = $1 ORDER BY created_at DESC', [shop])
         : await pool.query('SELECT * FROM scheduled_sales ORDER BY created_at DESC');
-      return res.rows.map((r) => ({
-        id: r.id,
-        shop: r.shop,
-        name: r.name,
-        filter: r.filter_json,
-        rule: r.rule_json,
-        startsAt: new Date(r.starts_at).toISOString(),
-        endsAt: new Date(r.ends_at).toISOString(),
-        autoRevert: r.auto_revert,
-        status: r.status,
-        jobId: r.job_id,
-        createdAt: new Date(r.created_at).toISOString(),
-      }));
+      return res.rows.map((r) => mapPgSchedule(r));
     },
     async getSchedule(id) {
       const res = await pool.query('SELECT * FROM scheduled_sales WHERE id = $1', [id]);
       const r = res.rows[0];
-      if (!r) return null;
-      return {
-        id: r.id,
-        shop: r.shop,
-        name: r.name,
-        filter: r.filter_json,
-        rule: r.rule_json,
-        startsAt: new Date(r.starts_at).toISOString(),
-        endsAt: new Date(r.ends_at).toISOString(),
-        autoRevert: r.auto_revert,
-        status: r.status,
-        jobId: r.job_id,
-        createdAt: new Date(r.created_at).toISOString(),
-      };
+      return r ? mapPgSchedule(r) : null;
     },
     async upsertSchedule(sale) {
       await pool.query(
         `INSERT INTO scheduled_sales (
-           id, shop, name, filter_json, rule_json, starts_at, ends_at, auto_revert, status, job_id, created_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           id, shop, name, filter_json, rule_json,
+           schedule_type, timezone, weekly_days, weekly_start_time, weekly_end_time,
+           last_triggered_window_key, sync_new_products,
+           starts_at, ends_at, auto_revert, status, job_id, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
          ON CONFLICT (id) DO UPDATE SET
            name = EXCLUDED.name,
            filter_json = EXCLUDED.filter_json,
            rule_json = EXCLUDED.rule_json,
+           schedule_type = EXCLUDED.schedule_type,
+           timezone = EXCLUDED.timezone,
+           weekly_days = EXCLUDED.weekly_days,
+           weekly_start_time = EXCLUDED.weekly_start_time,
+           weekly_end_time = EXCLUDED.weekly_end_time,
+           last_triggered_window_key = EXCLUDED.last_triggered_window_key,
+           sync_new_products = EXCLUDED.sync_new_products,
            starts_at = EXCLUDED.starts_at,
            ends_at = EXCLUDED.ends_at,
            auto_revert = EXCLUDED.auto_revert,
@@ -873,8 +963,15 @@ function createPgStore(connectionString: string): Store {
           sale.name,
           JSON.stringify(sale.filter),
           JSON.stringify(sale.rule),
-          sale.startsAt,
-          sale.endsAt,
+          sale.scheduleType ?? 'once',
+          sale.timezone ?? null,
+          sale.weeklyDays ? JSON.stringify(sale.weeklyDays) : null,
+          sale.weeklyStartTime ?? null,
+          sale.weeklyEndTime ?? null,
+          sale.lastTriggeredWindowKey ?? null,
+          Boolean(sale.syncNewProducts),
+          sale.startsAt || null,
+          sale.endsAt || null,
           sale.autoRevert,
           sale.status,
           sale.jobId,
