@@ -1,0 +1,319 @@
+import crypto from 'node:crypto';
+import type { BillingTier, ProductVariant } from './types.js';
+
+const API_VERSION = '2026-01';
+
+export const BILLING_PLANS: Record<
+  BillingTier,
+  { name: string; price: number; skuLimit: number | null }
+> = {
+  growth: { name: 'PricePulse Growth', price: 7.99, skuLimit: 500 },
+  plus: { name: 'PricePulse Plus', price: 9.99, skuLimit: 2500 },
+  pro: { name: 'PricePulse Pro', price: 11.99, skuLimit: null },
+};
+
+export function isValidShopDomain(shop: string): boolean {
+  return /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shop);
+}
+
+export function verifyQueryHmac(query: Record<string, string | string[] | undefined>, secret: string): boolean {
+  const hmac = typeof query.hmac === 'string' ? query.hmac : '';
+  if (!hmac || !secret) return false;
+
+  const message = Object.keys(query)
+    .filter((k) => k !== 'hmac' && k !== 'signature')
+    .sort()
+    .map((k) => {
+      const val = query[k];
+      const str = Array.isArray(val) ? val.join(',') : (val ?? '');
+      return `${k}=${str}`;
+    })
+    .join('&');
+
+  const digest = crypto.createHmac('sha256', secret).update(message).digest('hex');
+  const a = Buffer.from(digest, 'utf8');
+  const b = Buffer.from(hmac, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function verifyWebhookHmac(rawBody: Buffer, hmacHeader: string | undefined, secret: string): boolean {
+  if (!hmacHeader || !secret) return false;
+  const digest = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
+  const a = Buffer.from(digest, 'utf8');
+  const b = Buffer.from(hmacHeader, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export async function exchangeAccessToken(shop: string, code: string): Promise<{ accessToken: string; scope: string }> {
+  const clientId = process.env.SHOPIFY_API_KEY ?? '';
+  const clientSecret = process.env.SHOPIFY_API_SECRET ?? '';
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
+  });
+  if (!res.ok) {
+    throw new Error(`Shopify token exchange failed (${res.status})`);
+  }
+  const data = (await res.json()) as { access_token: string; scope: string };
+  return { accessToken: data.access_token, scope: data.scope };
+}
+
+interface GraphqlResponse<T> {
+  data?: T;
+  errors?: Array<{ message: string }>;
+  extensions?: {
+    cost?: {
+      throttleStatus?: { currentlyAvailable: number; restoreRate: number };
+    };
+  };
+}
+
+async function shopifyGraphql<T>(
+  shop: string,
+  accessToken: string,
+  query: string,
+  variables: Record<string, unknown> = {},
+  attempt = 0,
+): Promise<T> {
+  const res = await fetch(`https://${shop}/admin/api/${API_VERSION}/graphql.json`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Shopify-Access-Token': accessToken,
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+
+  if (res.status === 429 && attempt < 4) {
+    const retryAfter = Number(res.headers.get('Retry-After') ?? '2');
+    await new Promise((r) => setTimeout(r, retryAfter * 1000));
+    return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
+  }
+
+  if (!res.ok) {
+    throw new Error(`Shopify GraphQL HTTP ${res.status}`);
+  }
+
+  const json = (await res.json()) as GraphqlResponse<T>;
+  const available = json.extensions?.cost?.throttleStatus?.currentlyAvailable;
+  if (available !== undefined && available < 120) {
+    await new Promise((r) => setTimeout(r, 600));
+  }
+
+  if (json.errors?.length) {
+    const throttled = json.errors.some((e) => e.message.toLowerCase().includes('throttled'));
+    if (throttled && attempt < 4) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
+    }
+    throw new Error(json.errors.map((e) => e.message).join('; '));
+  }
+
+  if (!json.data) throw new Error('Empty GraphQL response');
+  return json.data;
+}
+
+export async function fetchShopifyProducts(shop: string, accessToken: string): Promise<ProductVariant[]> {
+  const query = `
+    query FetchProducts($cursor: String) {
+      products(first: 50, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          title
+          vendor
+          productType
+          tags
+          collections(first: 10) { nodes { title } }
+          variants(first: 100) {
+            nodes {
+              id
+              title
+              sku
+              price
+              compareAtPrice
+              inventoryItem {
+                id
+                unitCost { amount }
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  interface ProductsQuery {
+    products: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: Array<{
+        id: string;
+        title: string;
+        vendor: string;
+        productType: string;
+        tags: string[];
+        collections: { nodes: Array<{ title: string }> };
+        variants: {
+          nodes: Array<{
+            id: string;
+            title: string;
+            sku: string | null;
+            price: string;
+            compareAtPrice: string | null;
+            inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
+          }>;
+        };
+      }>;
+    };
+  }
+
+  const out: ProductVariant[] = [];
+  let cursor: string | null = null;
+
+  do {
+    const data: ProductsQuery = await shopifyGraphql<ProductsQuery>(shop, accessToken, query, { cursor });
+    for (const p of data.products.nodes) {
+      const cols = p.collections.nodes.map((c) => c.title);
+      for (const v of p.variants.nodes) {
+        out.push({
+          id: v.id,
+          productId: p.id,
+          productTitle: p.title,
+          variantTitle: v.title,
+          sku: v.sku ?? '',
+          vendor: p.vendor,
+          productType: p.productType,
+          collections: cols,
+          tags: p.tags,
+          price: Number(v.price),
+          compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
+          unitCost: v.inventoryItem?.unitCost ? Number(v.inventoryItem.unitCost.amount) : null,
+          inventoryItemId: v.inventoryItem?.id,
+        });
+      }
+    }
+    cursor = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
+  } while (cursor);
+
+  return out;
+}
+
+export async function pushShopifyVariantPrices(
+  shop: string,
+  accessToken: string,
+  updates: Array<{ productId: string; variantId: string; price: number; compareAtPrice: number | null }>,
+): Promise<void> {
+  const byProduct = new Map<string, typeof updates>();
+  for (const u of updates) {
+    const arr = byProduct.get(u.productId) ?? [];
+    arr.push(u);
+    byProduct.set(u.productId, arr);
+  }
+
+  const mutation = `
+    mutation BulkUpdateVariants($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+      productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+        userErrors { field message }
+      }
+    }
+  `;
+
+  for (const [productId, items] of byProduct.entries()) {
+    for (let i = 0; i < items.length; i += 100) {
+      const batch = items.slice(i, i + 100).map((item) => ({
+        id: item.variantId,
+        price: item.price.toFixed(2),
+        compareAtPrice: item.compareAtPrice === null ? null : item.compareAtPrice.toFixed(2),
+      }));
+      const res = await shopifyGraphql<{
+        productVariantsBulkUpdate: { userErrors: Array<{ field: string[]; message: string }> };
+      }>(shop, accessToken, mutation, { productId, variants: batch });
+      const errs = res.productVariantsBulkUpdate.userErrors;
+      if (errs.length > 0) {
+        throw new Error(errs.map((e) => e.message).join('; '));
+      }
+    }
+  }
+}
+
+export async function pushShopifyProductTags(
+  shop: string,
+  accessToken: string,
+  productChanges: Array<{ productId: string; add: string[]; remove: string[] }>,
+): Promise<void> {
+  const addMutation = `
+    mutation TagsAdd($id: ID!, $tags: [String!]!) {
+      tagsAdd(id: $id, tags: $tags) { userErrors { message } }
+    }
+  `;
+  const removeMutation = `
+    mutation TagsRemove($id: ID!, $tags: [String!]!) {
+      tagsRemove(id: $id, tags: $tags) { userErrors { message } }
+    }
+  `;
+
+  for (const change of productChanges) {
+    if (change.add.length > 0) {
+      await shopifyGraphql(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
+    }
+    if (change.remove.length > 0) {
+      await shopifyGraphql(shop, accessToken, removeMutation, { id: change.productId, tags: change.remove });
+    }
+  }
+}
+
+export async function createShopifySubscription(
+  shop: string,
+  accessToken: string,
+  tier: BillingTier,
+  returnUrl: string,
+  test: boolean,
+): Promise<{ confirmationUrl: string; subscriptionId: string }> {
+  const plan = BILLING_PLANS[tier];
+  const mutation = `
+    mutation AppSubscriptionCreate(
+      $name: String!
+      $returnUrl: URL!
+      $test: Boolean
+      $lineItems: [AppSubscriptionLineItemInput!]!
+    ) {
+      appSubscriptionCreate(name: $name, returnUrl: $returnUrl, test: $test, lineItems: $lineItems) {
+        userErrors { field message }
+        confirmationUrl
+        appSubscription { id }
+      }
+    }
+  `;
+
+  const res = await shopifyGraphql<{
+    appSubscriptionCreate: {
+      userErrors: Array<{ message: string }>;
+      confirmationUrl: string | null;
+      appSubscription: { id: string } | null;
+    };
+  }>(shop, accessToken, mutation, {
+    name: plan.name,
+    returnUrl,
+    test,
+    lineItems: [
+      {
+        plan: {
+          appRecurringPricingDetails: {
+            price: { amount: plan.price, currencyCode: 'USD' },
+            interval: 'EVERY_30_DAYS',
+          },
+        },
+      },
+    ],
+  });
+
+  const payload = res.appSubscriptionCreate;
+  if (payload.userErrors.length > 0 || !payload.confirmationUrl || !payload.appSubscription) {
+    throw new Error(payload.userErrors.map((e) => e.message).join('; ') || 'Subscription creation failed');
+  }
+  return {
+    confirmationUrl: payload.confirmationUrl,
+    subscriptionId: payload.appSubscription.id,
+  };
+}

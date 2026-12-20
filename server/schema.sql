@@ -1,0 +1,60 @@
+CREATE TABLE IF NOT EXISTS shops (
+  shop TEXT PRIMARY KEY,
+  access_token TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  plan TEXT NOT NULL DEFAULT 'free',
+  installed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS price_jobs (
+  id TEXT PRIMARY KEY,
+  shop TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('price', 'tags', 'flash_sale')),
+  title TEXT NOT NULL,
+  rule_summary TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('applied', 'reverted')),
+  affected_count INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reverted_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_price_jobs_shop_created
+  ON price_jobs (shop, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS price_snapshots (
+  id BIGSERIAL PRIMARY KEY,
+  job_id TEXT NOT NULL REFERENCES price_jobs(id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  variant_id TEXT NOT NULL,
+  product_title TEXT NOT NULL,
+  variant_title TEXT NOT NULL,
+  prev_price DOUBLE PRECISION NOT NULL,
+  new_price DOUBLE PRECISION NOT NULL,
+  prev_compare_at DOUBLE PRECISION,
+  new_compare_at DOUBLE PRECISION,
+  prev_cost DOUBLE PRECISION,
+  new_cost DOUBLE PRECISION,
+  prev_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  new_tags JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+
+CREATE INDEX IF NOT EXISTS idx_price_snapshots_job
+  ON price_snapshots (job_id);
+
+CREATE TABLE IF NOT EXISTS scheduled_sales (
+  id TEXT PRIMARY KEY,
+  shop TEXT NOT NULL,
+  name TEXT NOT NULL,
+  filter_json JSONB NOT NULL,
+  rule_json JSONB NOT NULL,
+  starts_at TIMESTAMPTZ NOT NULL,
+  ends_at TIMESTAMPTZ NOT NULL,
+  auto_revert BOOLEAN NOT NULL DEFAULT TRUE,
+  status TEXT NOT NULL CHECK (status IN ('scheduled', 'active', 'reverted')),
+  job_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_scheduled_sales_due
+  ON scheduled_sales (status, starts_at, ends_at);
