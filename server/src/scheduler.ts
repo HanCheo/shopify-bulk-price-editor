@@ -7,6 +7,13 @@ import {
   summarizeTagRule,
 } from './engine.js';
 import {
+  computeMarketPriceSnapshot,
+  deleteShopifyMarketFixedPrices,
+  fetchShopifyMarkets,
+  pushShopifyMarketFixedPrices,
+  summarizeMarketPriceRule,
+} from './markets.js';
+import {
   PLAN_LIMITS,
   fetchShopifyProducts,
   getValidAccessToken,
@@ -19,6 +26,8 @@ import type { Store } from './store.js';
 import {
   PlanLimitError,
   type FilterSpec,
+  type MarketCatalogInfo,
+  type MarketPriceRule,
   type PlanLimits,
   type PriceJob,
   type PriceRule,
@@ -28,7 +37,7 @@ import {
   type TagRule,
 } from './types.js';
 
-function isPlanEnforced(): boolean {
+export function isPlanEnforced(): boolean {
   return Boolean(process.env.SHOPIFY_API_KEY?.trim());
 }
 
@@ -174,6 +183,16 @@ export async function applyBulkPriceJob(
     skipPrune?: boolean;
   },
 ): Promise<PriceJob> {
+  const limits = await getShopLimits(store, params.shop);
+  if (
+    isPlanEnforced() &&
+    params.rule.unitCostOp &&
+    params.rule.unitCostOp !== 'keep' &&
+    !limits.allowCostEditor
+  ) {
+    throw new PlanLimitError('Unit cost editing requires Takt Scale.');
+  }
+
   const { variants, connected } = await getCatalogForShop(store, params.shop, params.sessionToken);
   const targets = filterVariants(variants, params.filter);
   await enforceJobLimits(store, params.shop, targets.length);
@@ -194,8 +213,6 @@ export async function applyBulkPriceJob(
       await store.saveDemoCatalog(nextCatalog);
     }
   }
-
-  const limits = await getShopLimits(store, params.shop);
   const job: PriceJob = {
     id: `job_${crypto.randomBytes(6).toString('hex')}`,
     shop: params.shop,
@@ -215,6 +232,124 @@ export async function applyBulkPriceJob(
   if (!params.skipPrune) {
     await pruneShopSnapshots(store, params.shop);
   }
+  return job;
+}
+
+export async function getMarketsForShop(
+  store: Store,
+  shop: string,
+  sessionToken?: string,
+): Promise<{
+  markets: MarketCatalogInfo[];
+  connected: boolean;
+}> {
+  if (shop !== 'demo-sandbox.myshopify.com') {
+    const session = await store.getShop(shop);
+    if (session) {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      const markets = await fetchShopifyMarkets(shop, accessToken);
+      return { markets, connected: true };
+    }
+  }
+  return { markets: await store.getDemoMarkets(), connected: false };
+}
+
+export async function applyMarketPriceJob(
+  store: Store,
+  params: {
+    shop: string;
+    title: string;
+    priceListId: string;
+    filter: FilterSpec;
+    rule: MarketPriceRule;
+    sessionToken?: string;
+  },
+): Promise<PriceJob> {
+  const limits = await getShopLimits(store, params.shop);
+  if (isPlanEnforced() && !limits.allowMarketPrices) {
+    throw new PlanLimitError(
+      `${limits.name} does not include Market Price Editor. Upgrade to Takt Scale to edit per-market fixed prices.`,
+    );
+  }
+
+  const [{ variants, connected }, { markets }] = await Promise.all([
+    getCatalogForShop(store, params.shop, params.sessionToken),
+    getMarketsForShop(store, params.shop, params.sessionToken),
+  ]);
+  const market = markets.find((m) => m.priceListId === params.priceListId);
+  if (!market) {
+    throw new Error('Selected market price list was not found');
+  }
+
+  const targets = filterVariants(variants, params.filter);
+  await enforceJobLimits(store, params.shop, targets.length);
+  const snapshots = targets.map((v) => computeMarketPriceSnapshot(v, market, params.rule));
+
+  if (connected && snapshots.length > 0) {
+    const accessToken = await getValidAccessToken(store, params.shop, params.sessionToken);
+    if (params.rule.mode === 'reset') {
+      await deleteShopifyMarketFixedPrices(
+        params.shop,
+        accessToken,
+        market.priceListId,
+        snapshots.map((s) => s.variantId),
+      );
+    } else {
+      await pushShopifyMarketFixedPrices(
+        params.shop,
+        accessToken,
+        market.priceListId,
+        market.currencyCode,
+        snapshots.map((s) => ({
+          variantId: s.variantId,
+          price: s.newPrice,
+          compareAtPrice: s.newCompareAt,
+        })),
+      );
+    }
+  } else if (snapshots.length > 0) {
+    const updatedMarkets = markets.map((m) => {
+      if (m.priceListId !== market.priceListId) return m;
+      const nextFixed = { ...m.fixedPrices };
+      for (const s of snapshots) {
+        if (params.rule.mode === 'reset') {
+          delete nextFixed[s.variantId];
+        } else {
+          nextFixed[s.variantId] = {
+            variantId: s.variantId,
+            price: s.newPrice,
+            compareAtPrice: s.newCompareAt,
+            originType: 'FIXED',
+          };
+        }
+      }
+      return { ...m, fixedPrices: nextFixed };
+    });
+    await store.saveDemoMarkets(updatedMarkets);
+  }
+
+  const job: PriceJob = {
+    id: `job_${crypto.randomBytes(6).toString('hex')}`,
+    shop: params.shop,
+    kind: 'market_price',
+    title: params.title,
+    ruleSummary: summarizeMarketPriceRule(params.rule, market.title, market.currencyCode),
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    marketMeta: {
+      priceListId: market.priceListId,
+      marketTitle: market.title,
+      currencyCode: market.currencyCode,
+    },
+    snapshots,
+  };
+  await store.createJob(job, limits.snapshotRetentionDays);
+  await recordMonthlyUsage(store, params.shop, snapshots.length);
+  await pruneShopSnapshots(store, params.shop);
   return job;
 }
 
@@ -292,45 +427,95 @@ export async function revertJob(
     throw new Error('Rollback snapshot has expired and is no longer available for this job');
   }
 
-  const { variants, connected } = await getCatalogForShop(store, job.shop, sessionToken);
-  if (connected && job.snapshots.length > 0) {
-    const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
-    if (job.kind === 'tags') {
-      const seen = new Set<string>();
-      const changes: Array<{ productId: string; add: string[]; remove: string[] }> = [];
-      for (const s of job.snapshots) {
-        if (seen.has(s.productId)) continue;
-        seen.add(s.productId);
-        const prevSet = new Set(s.prevTags);
-        const newSet = new Set(s.newTags);
-        changes.push({
-          productId: s.productId,
-          add: s.prevTags.filter((t) => !newSet.has(t)),
-          remove: s.newTags.filter((t) => !prevSet.has(t)),
-        });
+  if (job.kind === 'market_price' && job.marketMeta && job.snapshots.length > 0) {
+    const isLive = job.shop !== 'demo-sandbox.myshopify.com' && Boolean(await store.getShop(job.shop));
+    if (isLive) {
+      const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
+      const toRestore = job.snapshots.filter((s) => s.prevMarketFixed);
+      const toDelete = job.snapshots.filter((s) => !s.prevMarketFixed).map((s) => s.variantId);
+      if (toRestore.length > 0) {
+        await pushShopifyMarketFixedPrices(
+          job.shop,
+          accessToken,
+          job.marketMeta.priceListId,
+          job.marketMeta.currencyCode,
+          toRestore.map((s) => ({
+            variantId: s.variantId,
+            price: s.prevPrice,
+            compareAtPrice: s.prevCompareAt,
+          })),
+        );
       }
-      await pushShopifyProductTags(job.shop, accessToken, changes);
+      if (toDelete.length > 0) {
+        await deleteShopifyMarketFixedPrices(
+          job.shop,
+          accessToken,
+          job.marketMeta.priceListId,
+          toDelete,
+        );
+      }
     } else {
-      await applyPriceSnapshotsToTarget(job.shop, accessToken, variants, job.snapshots, 'revert');
-    }
-  } else if (job.snapshots.length > 0) {
-    if (job.kind === 'tags') {
-      const byId = new Map<string, SnapshotItem>(job.snapshots.map((s) => [s.variantId, s]));
-      const nextCatalog = variants.map((v) => {
-        const s = byId.get(v.id);
-        return s ? { ...v, tags: s.prevTags } : v;
+      const demoMarkets = await store.getDemoMarkets();
+      const updatedMarkets = demoMarkets.map((m) => {
+        if (m.priceListId !== job.marketMeta!.priceListId) return m;
+        const nextFixed = { ...m.fixedPrices };
+        for (const s of job.snapshots) {
+          if (s.prevMarketFixed) {
+            nextFixed[s.variantId] = {
+              variantId: s.variantId,
+              price: s.prevPrice,
+              compareAtPrice: s.prevCompareAt,
+              originType: 'FIXED',
+            };
+          } else {
+            delete nextFixed[s.variantId];
+          }
+        }
+        return { ...m, fixedPrices: nextFixed };
       });
-      await store.saveDemoCatalog(nextCatalog);
-    } else {
-      const nextCatalog = await applyPriceSnapshotsToTarget(
-        job.shop,
-        null,
-        variants,
-        job.snapshots,
-        'revert',
-      );
-      if (nextCatalog) {
+      await store.saveDemoMarkets(updatedMarkets);
+    }
+  } else {
+    const { variants, connected } = await getCatalogForShop(store, job.shop, sessionToken);
+    if (connected && job.snapshots.length > 0) {
+      const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
+      if (job.kind === 'tags') {
+        const seen = new Set<string>();
+        const changes: Array<{ productId: string; add: string[]; remove: string[] }> = [];
+        for (const s of job.snapshots) {
+          if (seen.has(s.productId)) continue;
+          seen.add(s.productId);
+          const prevSet = new Set(s.prevTags);
+          const newSet = new Set(s.newTags);
+          changes.push({
+            productId: s.productId,
+            add: s.prevTags.filter((t) => !newSet.has(t)),
+            remove: s.newTags.filter((t) => !prevSet.has(t)),
+          });
+        }
+        await pushShopifyProductTags(job.shop, accessToken, changes);
+      } else {
+        await applyPriceSnapshotsToTarget(job.shop, accessToken, variants, job.snapshots, 'revert');
+      }
+    } else if (job.snapshots.length > 0) {
+      if (job.kind === 'tags') {
+        const byId = new Map<string, SnapshotItem>(job.snapshots.map((s) => [s.variantId, s]));
+        const nextCatalog = variants.map((v) => {
+          const s = byId.get(v.id);
+          return s ? { ...v, tags: s.prevTags } : v;
+        });
         await store.saveDemoCatalog(nextCatalog);
+      } else {
+        const nextCatalog = await applyPriceSnapshotsToTarget(
+          job.shop,
+          null,
+          variants,
+          job.snapshots,
+          'revert',
+        );
+        if (nextCatalog) {
+          await store.saveDemoCatalog(nextCatalog);
+        }
       }
     }
   }

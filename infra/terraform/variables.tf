@@ -58,8 +58,14 @@ variable "max_instances" {
 
 variable "shopify_scopes" {
   type        = string
-  default     = "read_products,write_products"
+  default     = "read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts"
   description = "Comma-separated Shopify OAuth scopes"
+}
+
+variable "shopify_billing_test" {
+  type        = bool
+  default     = true
+  description = "Enable Shopify Billing test mode (set false only for live production charges)"
 }
 
 variable "public_host" {

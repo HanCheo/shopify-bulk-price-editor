@@ -1,6 +1,9 @@
 import type {
   CharmRounding,
+  CreateAutoDiscountInput,
   FilterSpec,
+  MarketCatalogInfo,
+  MarketPriceRule,
   PriceRule,
   ProductVariant,
   SnapshotItem,
@@ -227,8 +230,137 @@ export function calcMarginPct(price: number, unitCost: number | null): number | 
   return ((price - unitCost) / price) * 100;
 }
 
-export function formatMoney(amount: number): string {
+export function formatMoney(amount: number, currencyCode?: string): string {
+  if (currencyCode && currencyCode !== 'USD') {
+    return `${amount.toFixed(2)} ${currencyCode}`;
+  }
   return `$${amount.toFixed(2)}`;
+}
+
+export function computeAutoMarketPrice(basePrice: number, market: MarketCatalogInfo): number {
+  const val = market.adjustmentValue ?? 0;
+  if (market.adjustmentType === 'PERCENTAGE_INCREASE' && val) {
+    return roundMoney(basePrice * (1 + val / 100));
+  }
+  if (market.adjustmentType === 'PERCENTAGE_DECREASE' && val) {
+    return roundMoney(basePrice * (1 - val / 100));
+  }
+  return roundMoney(basePrice);
+}
+
+export function computeMarketPriceSnapshot(
+  variant: ProductVariant,
+  market: MarketCatalogInfo,
+  rule: MarketPriceRule,
+): SnapshotItem {
+  const existing = market.fixedPrices[variant.id];
+  const prevMarketFixed = existing?.originType === 'FIXED';
+  const prevPrice = existing ? existing.price : computeAutoMarketPrice(variant.price, market);
+  const prevCompareAt = existing ? existing.compareAtPrice : null;
+
+  if (rule.mode === 'reset') {
+    const autoPrice = computeAutoMarketPrice(variant.price, market);
+    return {
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice,
+      newPrice: autoPrice,
+      prevCompareAt,
+      newCompareAt: null,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+      prevMarketFixed,
+      newMarketFixed: false,
+    };
+  }
+
+  const val = Number.isFinite(rule.value) ? rule.value : 0;
+  let rawPrice = prevPrice;
+  switch (rule.op) {
+    case 'keep':
+      rawPrice = prevPrice;
+      break;
+    case 'decrease_pct':
+      rawPrice = prevPrice * (1 - val / 100);
+      break;
+    case 'increase_pct':
+      rawPrice = prevPrice * (1 + val / 100);
+      break;
+    case 'decrease_amt':
+      rawPrice = prevPrice - val;
+      break;
+    case 'increase_amt':
+      rawPrice = prevPrice + val;
+      break;
+    case 'fixed':
+      rawPrice = val;
+      break;
+  }
+
+  const newPrice = applyCharmRounding(rawPrice, rule.rounding);
+  let newCompareAt = prevCompareAt;
+  if (rule.compareAtMode === 'move_current') {
+    newCompareAt = prevPrice > newPrice ? prevPrice : prevCompareAt;
+  } else if (rule.compareAtMode === 'clear') {
+    newCompareAt = null;
+  } else if (rule.compareAtMode === 'add_pct') {
+    const pct = Number.isFinite(rule.compareAtPct) ? rule.compareAtPct! : 25;
+    newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding);
+  }
+
+  return {
+    productId: variant.productId,
+    variantId: variant.id,
+    productTitle: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    prevPrice,
+    newPrice,
+    prevCompareAt,
+    newCompareAt,
+    prevCost: variant.unitCost,
+    newCost: variant.unitCost,
+    prevTags: variant.tags,
+    newTags: variant.tags,
+    prevMarketFixed,
+    newMarketFixed: true,
+  };
+}
+
+export function summarizeMarketPriceRule(
+  rule: MarketPriceRule,
+  marketTitle: string,
+  currencyCode: string,
+): string {
+  if (rule.mode === 'reset') {
+    return `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`;
+  }
+  const opMap: Record<MarketPriceRule['op'], string> = {
+    keep: 'Keep price',
+    decrease_pct: `-${rule.value}%`,
+    increase_pct: `+${rule.value}%`,
+    decrease_amt: `-${rule.value.toFixed(2)} ${currencyCode}`,
+    increase_amt: `+${rule.value.toFixed(2)} ${currencyCode}`,
+    fixed: `Set ${rule.value.toFixed(2)} ${currencyCode}`,
+  };
+  const parts = [`${marketTitle} (${currencyCode})`, opMap[rule.op]];
+  if (rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
+  return parts.join(' · ');
+}
+
+export function summarizeAutoDiscount(input: CreateAutoDiscountInput): string {
+  const valueText =
+    input.valueType === 'percentage'
+      ? `${input.value}% off`
+      : `$${Number(input.value).toFixed(2)} off each item`;
+  const scopeText =
+    input.scope === 'all'
+      ? 'all products'
+      : `${Array.from(new Set(input.productIds)).length} product(s)`;
+  return `${valueText} on ${scopeText}`;
 }
 
 export function summarizeFilter(filter: FilterSpec, selectedCount?: number): string {

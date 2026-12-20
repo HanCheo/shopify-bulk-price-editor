@@ -18,7 +18,7 @@ export type MarginFloorMode = 'skip' | 'clamp';
 
 export type TagOp = 'add' | 'remove' | 'replace';
 
-export type BillingTier = 'growth' | 'pro';
+export type BillingTier = 'growth' | 'pro' | 'scale';
 
 export type PlanKey = 'free' | BillingTier;
 
@@ -32,6 +32,11 @@ export interface PlanLimits {
   maxVariantsPerJob: number;
   monthlyVariantLimit: number | null;
   maxActiveSchedules: number;
+  maxAutoDiscounts: number | null;
+  allowWeeklySchedule: boolean;
+  allowNewProductSync: boolean;
+  allowCostEditor: boolean;
+  allowMarketPrices: boolean;
   maxSnapshotJobs: number;
   snapshotRetentionDays: number;
   maxSnapshotRows: number;
@@ -103,6 +108,66 @@ export interface TagRule {
   replaceTo?: string;
 }
 
+export interface MarketFixedPrice {
+  variantId: string;
+  price: number;
+  compareAtPrice: number | null;
+  originType: 'FIXED' | 'RELATIVE';
+}
+
+export interface MarketCatalogInfo {
+  id: string;
+  title: string;
+  priceListId: string;
+  currencyCode: string;
+  adjustmentType?: string;
+  adjustmentValue?: number;
+  fixedPrices: Record<string, MarketFixedPrice>;
+}
+
+export interface MarketPriceRule {
+  mode: 'apply' | 'reset';
+  op: PriceOp;
+  value: number;
+  compareAtMode: CompareAtMode;
+  compareAtPct?: number;
+  rounding: CharmRounding;
+}
+
+export interface AutoDiscount {
+  id: string;
+  title: string;
+  status: 'ACTIVE' | 'SCHEDULED' | 'EXPIRED';
+  valueType: 'percentage' | 'amount';
+  value: number;
+  scope: 'all' | 'products';
+  productIds: string[];
+  productCount: number;
+  startsAt: string;
+  endsAt: string | null;
+  combinesWith: {
+    productDiscounts: boolean;
+    orderDiscounts: boolean;
+    shippingDiscounts: boolean;
+  };
+  summary: string;
+}
+
+export interface CreateAutoDiscountInput {
+  title: string;
+  valueType: 'percentage' | 'amount';
+  value: number;
+  scope: 'all' | 'products';
+  productIds: string[];
+  startsAt: string;
+  endsAt: string | null;
+  combinesWith: {
+    productDiscounts: boolean;
+    orderDiscounts: boolean;
+    shippingDiscounts: boolean;
+  };
+}
+
 export interface SnapshotItem {
   productId: string;
   variantId: string;
@@ -119,12 +184,14 @@ export interface SnapshotItem {
   prevTags: string[];
   newTags: string[];
   inventoryItemId?: string;
+  prevMarketFixed?: boolean;
+  newMarketFixed?: boolean;
 }
 
 export interface PriceJob {
   id: string;
   shop: string;
-  kind: 'price' | 'tags' | 'flash_sale';
+  kind: 'price' | 'tags' | 'flash_sale' | 'market_price';
   title: string;
   ruleSummary: string;
   status: 'applied' | 'reverted';
@@ -133,6 +200,11 @@ export interface PriceJob {
   snapshotCount: number;
   createdAt: string;
   revertedAt: string | null;
+  marketMeta?: {
+    priceListId: string;
+    marketTitle: string;
+    currencyCode: string;
+  };
   snapshots: SnapshotItem[];
 }
 

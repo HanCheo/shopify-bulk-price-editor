@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { isEmbeddedShopify, subscribeToPlan } from '../lib/storeClient';
-import type { BillingInterval, BillingTier } from '../types';
+import type { BillingInterval, BillingTier, PlanKey } from '../types';
 
 interface Props {
   mode: 'live' | 'sandbox';
+  currentPlan?: PlanKey;
 }
 
 interface TierSpec {
@@ -33,6 +34,7 @@ const TIERS: TierSpec[] = [
       'Up to 200 variants per job',
       '200 monthly variant edits',
       'Up to 2 active flash sales',
+      'Up to 2 automatic product discounts',
       '3 rollback snapshots · 7-day retention',
       'Margin floor guardrail & bulk tag editor',
     ],
@@ -50,6 +52,7 @@ const TIERS: TierSpec[] = [
       'Up to 2,000 variants per job',
       'Unlimited monthly variant edits',
       'Up to 10 active flash sales with auto-revert',
+      'Up to 10 automatic product discounts',
       '10 rollback snapshots · 30-day retention',
       'Deterministic quick-command bar & margin guardrail',
     ],
@@ -66,14 +69,32 @@ const TIERS: TierSpec[] = [
     features: [
       'Up to 10,000 variants per job',
       'Unlimited monthly variant edits',
-      'Up to 30 active flash sales with auto-revert',
+      'Up to 20 active flash sales with auto-revert',
+      'Up to 20 automatic product discounts',
+      'Weekly recurring schedules & new-product auto-sync',
       '15 rollback snapshots · 30-day retention',
-      'High-volume GraphQL batching & full job history',
+    ],
+  },
+  {
+    key: 'scale',
+    name: 'Takt Scale',
+    monthlyPrice: '$12.99',
+    annualPrice: '$124',
+    annualEffectiveMonthly: '$10.33/mo billed annually',
+    trialLabel: '7-day free trial',
+    limitSummary: 'Up to 25,000 variants/job · Unlimited monthly',
+    recommended: false,
+    features: [
+      'Up to 25,000 variants per job',
+      'Unlimited automatic product discounts',
+      'Up to 50 active flash sales with auto-revert',
+      'Market Price Editor (multi-currency overrides)',
+      'Unit cost & margin editor · 25 rollback snapshots (30d)',
     ],
   },
 ];
 
-export function PlansDeployView({ mode }: Props) {
+export function PlansDeployView({ mode, currentPlan }: Props) {
   const [interval, setInterval] = useState<BillingInterval>('EVERY_30_DAYS');
   const [upgradingTier, setUpgradingTier] = useState<BillingTier | null>(null);
   const [billingStatus, setBillingStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
@@ -167,6 +188,7 @@ export function PlansDeployView({ mode }: Props) {
               <div className="plan-card-head">
                 <strong style={{ fontSize: 15 }}>{t.name}</strong>
                 <div className="plan-badges">
+                  {currentPlan === t.key && <span className="badge badge-success">Current</span>}
                   {t.recommended && <span className="badge badge-success">Recommended</span>}
                   {t.trialLabel && <span className="badge badge-neutral">{t.trialLabel}</span>}
                 </div>
@@ -227,8 +249,9 @@ export function PlansDeployView({ mode }: Props) {
           <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <li>
               <strong>Create app in Shopify Partners:</strong> set App URL and OAuth redirect
-              `/api/auth/callback`, scopes `read_products,write_products`, and GDPR webhooks from
-              `shopify.app.toml`.
+              `/api/auth/callback`, scopes
+              `read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts`,
+              and webhooks from `shopify.app.toml`.
             </li>
             <li>
               <strong>Deploy with Terraform on Cloud Run + Firestore:</strong> configure

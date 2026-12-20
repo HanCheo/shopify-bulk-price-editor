@@ -1,4 +1,4 @@
-import type { ProductVariant } from './types.js';
+import type { AutoDiscount, MarketCatalogInfo, ProductVariant } from './types.js';
 
 export function createDemoCatalog(): ProductVariant[] {
   const seeds: Array<[string, string, string, string[], string[], number, number | null, number, string[]]> = [
@@ -43,4 +43,104 @@ export function createDemoCatalog(): ProductVariant[] {
     });
   });
   return out;
+}
+
+export function createDemoMarkets(): MarketCatalogInfo[] {
+  return [
+    {
+      id: 'gid://shopify/MarketCatalog/1',
+      title: 'Europe',
+      priceListId: 'gid://shopify/PriceList/1',
+      currencyCode: 'EUR',
+      adjustmentType: 'PERCENTAGE_INCREASE',
+      adjustmentValue: 0,
+      fixedPrices: {
+        'gid://shopify/ProductVariant/5000': {
+          variantId: 'gid://shopify/ProductVariant/5000',
+          price: 119.99,
+          compareAtPrice: null,
+          originType: 'FIXED',
+        },
+        'gid://shopify/ProductVariant/5010': {
+          variantId: 'gid://shopify/ProductVariant/5010',
+          price: 229.99,
+          compareAtPrice: 260,
+          originType: 'FIXED',
+        },
+      },
+    },
+    {
+      id: 'gid://shopify/MarketCatalog/2',
+      title: 'United Kingdom',
+      priceListId: 'gid://shopify/PriceList/2',
+      currencyCode: 'GBP',
+      adjustmentType: 'PERCENTAGE_DECREASE',
+      adjustmentValue: 20,
+      fixedPrices: {},
+    },
+    {
+      id: 'gid://shopify/MarketCatalog/3',
+      title: 'Japan',
+      priceListId: 'gid://shopify/PriceList/3',
+      currencyCode: 'JPY',
+      adjustmentType: 'PERCENTAGE_INCREASE',
+      adjustmentValue: 10,
+      fixedPrices: {},
+    },
+    {
+      id: 'gid://shopify/MarketCatalog/4',
+      title: 'Canada',
+      priceListId: 'gid://shopify/PriceList/4',
+      currencyCode: 'CAD',
+      adjustmentType: 'PERCENTAGE_INCREASE',
+      adjustmentValue: 35,
+      fixedPrices: {},
+    },
+  ];
+}
+
+export function createDemoDiscounts(): AutoDiscount[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'gid://shopify/DiscountAutomaticNode/9001',
+      title: 'Winter Edit 15% Off',
+      status: 'ACTIVE',
+      valueType: 'percentage',
+      value: 15,
+      scope: 'products',
+      productIds: [
+        'gid://shopify/Product/1000',
+        'gid://shopify/Product/1001',
+        'gid://shopify/Product/1008',
+      ],
+      productCount: 3,
+      startsAt: new Date(now - 2 * 86_400_000).toISOString(),
+      endsAt: null,
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: true,
+        shippingDiscounts: true,
+      },
+      summary: '15% off on 3 product(s)',
+    },
+    {
+      id: 'gid://shopify/DiscountAutomaticNode/9002',
+      title: 'Storewide $10 Launch Bonus',
+      status: 'SCHEDULED',
+      valueType: 'amount',
+      value: 10,
+      scope: 'all',
+      productIds: [],
+      productCount: 0,
+      startsAt: new Date(now + 2 * 86_400_000).toISOString(),
+      endsAt: new Date(now + 14 * 86_400_000).toISOString(),
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: false,
+        shippingDiscounts: true,
+      },
+      summary: '$10.00 off each item on all products',
+    },
+  ];
 }

@@ -225,6 +225,11 @@ resource "google_cloud_run_v2_service" "takt" {
         value = var.shopify_api_key
       }
 
+      env {
+        name  = "SHOPIFY_BILLING_TEST"
+        value = var.shopify_billing_test ? "true" : "false"
+      }
+
       dynamic "env" {
         for_each = local.has_database_url ? [] : [
           { name = "STORE_BACKEND", value = "firestore" },
