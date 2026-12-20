@@ -6,21 +6,24 @@ locals {
     "cloudscheduler.googleapis.com",
     "secretmanager.googleapis.com",
     "cloudbuild.googleapis.com",
+    "firestore.googleapis.com",
   ])
 
-  container_image = var.container_image != "" ? var.container_image : "${var.region}-docker.pkg.dev/${var.project_id}/${var.service_name}/${var.service_name}:latest"
+  container_image  = var.container_image != "" ? var.container_image : "${var.region}-docker.pkg.dev/${var.project_id}/${var.service_name}/${var.service_name}:latest"
+  has_database_url = var.database_url != ""
 
-  secret_names = toset([
-    "shopify-api-secret",
-    "database-url",
-    "cron-secret",
-  ])
+  secret_names = toset(concat(
+    ["shopify-api-secret", "cron-secret"],
+    local.has_database_url ? ["database-url"] : [],
+  ))
 
-  secret_values = {
-    "shopify-api-secret" = var.shopify_api_secret
-    "database-url"       = var.database_url
-    "cron-secret"        = var.cron_secret
-  }
+  secret_values = merge(
+    {
+      "shopify-api-secret" = var.shopify_api_secret
+      "cron-secret"        = var.cron_secret
+    },
+    local.has_database_url ? { "database-url" = var.database_url } : {},
+  )
 }
 
 data "google_client_openid_userinfo" "me" {
@@ -117,6 +120,40 @@ resource "google_service_account" "runtime" {
   ]
 }
 
+resource "google_firestore_database" "default" {
+  project                 = var.project_id
+  name                    = "(default)"
+  location_id             = var.region
+  type                    = "FIRESTORE_NATIVE"
+  concurrency_mode        = "OPTIMISTIC"
+  delete_protection_state = "DELETE_PROTECTION_DISABLED"
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["firestore.googleapis.com"],
+  ]
+}
+
+resource "google_firestore_field" "snapshot_ttl" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "job_snapshots"
+  field      = "expiresAt"
+
+  ttl_config {}
+}
+
+resource "google_project_iam_member" "runtime_firestore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+
+  depends_on = [
+    terraform_data.personal_account_guard,
+    google_project_service.apis["firestore.googleapis.com"],
+  ]
+}
+
 resource "google_secret_manager_secret" "secrets" {
   for_each  = local.secret_names
   project   = var.project_id
@@ -198,6 +235,17 @@ resource "google_cloud_run_v2_service" "takt" {
       }
 
       dynamic "env" {
+        for_each = local.has_database_url ? [] : [
+          { name = "STORE_BACKEND", value = "firestore" },
+          { name = "FIRESTORE_PROJECT_ID", value = var.project_id },
+        ]
+        content {
+          name  = env.value.name
+          value = env.value.value
+        }
+      }
+
+      dynamic "env" {
         for_each = var.public_host != "" ? [var.public_host] : []
         content {
           name  = "HOST"
@@ -215,12 +263,15 @@ resource "google_cloud_run_v2_service" "takt" {
         }
       }
 
-      env {
-        name = "DATABASE_URL"
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.secrets["database-url"].secret_id
-            version = "latest"
+      dynamic "env" {
+        for_each = local.has_database_url ? ["database-url"] : []
+        content {
+          name = "DATABASE_URL"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secrets[env.value].secret_id
+              version = "latest"
+            }
           }
         }
       }
@@ -240,6 +291,8 @@ resource "google_cloud_run_v2_service" "takt" {
   depends_on = [
     terraform_data.personal_account_guard,
     google_project_service.apis,
+    google_firestore_database.default,
+    google_project_iam_member.runtime_firestore,
     google_secret_manager_secret_version.versions,
     google_secret_manager_secret_iam_member.accessors,
   ]

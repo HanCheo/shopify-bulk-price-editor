@@ -15,6 +15,7 @@ import { RollbackHistoryView } from './components/RollbackHistoryView';
 import { TagEditorView } from './components/TagEditorView';
 import {
   createScheduledCampaign,
+  fetchJobDetail,
   loadWorkspace,
   resetSandboxState,
   revertHistoryJob,
@@ -254,6 +255,7 @@ export default function App() {
                 jobs={workspace.jobs}
                 busy={busy}
                 onRevert={handleRevertJob}
+                onLoadJobDetail={fetchJobDetail}
               />
             )}
             {tab === 'tags' && (

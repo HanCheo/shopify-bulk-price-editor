@@ -1,6 +1,6 @@
 # Takt Terraform (`us-east4`, Personal GCP Account, `$0/mo` Start)
 
-Flat Terraform stack for deploying Takt (`Takt: Bulk Price & Sale Sync`) to Google Cloud Run (`us-east4`, Tier 1 free tier) with Secret Manager, Artifact Registry (retention capped at 2 recent versions), and Cloud Scheduler (`*/5 * * * *` for Supabase or `*/15 * * * *` for Neon free tier).
+Flat Terraform stack for deploying Takt (`Takt: Bulk Price & Sale Sync`) to Google Cloud Run (`us-east4`, Tier 1 free tier) with **Google Cloud Firestore (`(default)`, Native mode, `us-east4`)** as the default `$0/mo` datastore, Secret Manager, Artifact Registry (retention capped at 2 recent versions), and Cloud Scheduler (`*/5 * * * *`).
 
 ## Credential Isolation (Fail-Closed)
 All commands go through `./tf-personal.sh`, which pins `CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"` so your global `~/.config/gcloud` is never read or modified. Additionally, `terraform_data.personal_account_guard` in `main.tf` verifies `google_client_openid_userinfo.me.email == var.personal_gcp_account` before any resource change.
@@ -8,8 +8,8 @@ All commands go through `./tf-personal.sh`, which pins `CLOUDSDK_CONFIG="$HOME/.
 ## Prerequisites
 - Terraform `>= 1.6.0`
 - Google Cloud CLI (`gcloud`)
-- Personal GCP project with billing enabled (stays within Cloud Run / Secret Manager / Cloud Scheduler free tiers for low-traffic usage)
-- Free PostgreSQL database in `us-east-1` (Supabase or Neon)
+- Personal GCP project with billing enabled (Cloud Run, Firestore free tier: 1 GiB storage / 50K reads / 20K writes / 20K deletes per day, Secret Manager, and Cloud Scheduler stay at `$0/mo` for low-traffic usage)
+- Optional: External PostgreSQL connection string (`database_url`) only if you want PostgreSQL instead of Firestore
 
 ## Step-by-Step Deployment
 
@@ -26,7 +26,7 @@ export GCP_PROJECT="your-personal-gcp-project"
 ```sh
 cp terraform.tfvars.example terraform.tfvars
 ```
-Fill in the 4 required values: `shopify_api_key`, `shopify_api_secret`, `database_url`, and `cron_secret` (`openssl rand -hex 32`). `container_image` is optional and defaults to `:latest`; keep `public_host = ""` so the server resolves its origin dynamically from incoming `Host` headers.
+Fill in only `shopify_api_key`, `shopify_api_secret`, and `cron_secret` (`openssl rand -hex 32`). Leave `database_url` unset to run on the provisioned Firestore `(default)` database (`STORE_BACKEND=firestore` + TTL policy on `job_snapshots.expiresAt`). `container_image` defaults to `:latest`; keep `public_host = ""` so the server resolves its origin dynamically from incoming `Host` headers.
 
 ### 3. Provision the Artifact Registry Repository First
 ```sh
@@ -43,13 +43,16 @@ Fill in the 4 required values: `shopify_api_key`, `shopify_api_secret`, `databas
 ./tf-personal.sh plan && ./tf-personal.sh apply
 ```
 
-### 6. Configure Shopify Partners URLs
+### 6. Configure Shopify Partners & Guardrails
 Use the `service_url` Terraform output:
 - **App URL:** `<service_url>`
 - **Allowed redirection URL(s):** `<service_url>/api/auth/callback`
+- **Shopify 2026 Expiring Offline Tokens:** Takt requests `expiring=1` on OAuth / token exchange and rotates `refresh_token` automatically before expiry.
+- **Shopify 2026 IP Allowlist:** If you enable API IP allowlisting in Shopify Partners, allow Google Cloud's egress ASN (`AS15169` / `AS396982`) or route Cloud Run through a static Cloud NAT IP.
+- **GCP Budget Alert Guardrail:** Create a `$5/mo` (or `$10/mo`) GCP Billing Budget alert on your personal project (`50%`, `90%`, `100%` email notifications) as a pay-as-you-go guardrail for Firestore and Cloud Run usage.
 
 Update `shopify.app.toml` and run `shopify app deploy`.
 
 ## State & Secrets Note
-- By default this stack uses **local state** (`$0/mo`). Because Terraform state stores secret values (`shopify_api_secret`, `database_url`, `cron_secret`) in plaintext, `*.tfstate*` and `*.tfvars` are git-ignored. Never commit them.
+- By default this stack uses **local state** (`$0/mo`). Because Terraform state stores secret values (`shopify_api_secret`, `cron_secret`, and optional `database_url`) in plaintext, `*.tfstate*` and `*.tfvars` are git-ignored. Never commit them.
 - For remote state, uncomment the `backend "gcs"` block in `versions.tf`, point it to a personal GCS bucket with restricted IAM, and re-run `./tf-personal.sh init -migrate-state`.

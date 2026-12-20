@@ -1,92 +1,91 @@
 import { useState } from 'react';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { isEmbeddedShopify, subscribeToPlan } from '../lib/storeClient';
+import type { BillingInterval, BillingTier } from '../types';
 
 interface Props {
   mode: 'live' | 'sandbox';
 }
 
-type PaidTier = 'growth' | 'plus' | 'pro';
+interface TierSpec {
+  key: 'free' | BillingTier;
+  name: string;
+  monthlyPrice: string;
+  annualPrice: string;
+  annualEffectiveMonthly: string | null;
+  trialLabel: string | null;
+  limitSummary: string;
+  recommended: boolean;
+  features: string[];
+}
+
+const TIERS: TierSpec[] = [
+  {
+    key: 'free',
+    name: 'Takt Free',
+    monthlyPrice: '$0',
+    annualPrice: '$0',
+    annualEffectiveMonthly: null,
+    trialLabel: null,
+    limitSummary: 'Up to 200 variants/job · 200 monthly edits',
+    recommended: false,
+    features: [
+      'Up to 200 variants per job',
+      '200 monthly variant edits',
+      'Up to 2 active flash sales',
+      '3 rollback snapshots · 7-day retention',
+      'Margin floor guardrail & bulk tag editor',
+    ],
+  },
+  {
+    key: 'growth',
+    name: 'Takt Growth',
+    monthlyPrice: '$6.99',
+    annualPrice: '$67',
+    annualEffectiveMonthly: '$5.58/mo billed annually',
+    trialLabel: '7-day free trial',
+    limitSummary: 'Up to 2,000 variants/job · Unlimited monthly',
+    recommended: true,
+    features: [
+      'Up to 2,000 variants per job',
+      'Unlimited monthly variant edits',
+      'Up to 10 active flash sales with auto-revert',
+      '10 rollback snapshots · 30-day retention',
+      'Deterministic quick-command bar & margin guardrail',
+    ],
+  },
+  {
+    key: 'pro',
+    name: 'Takt Pro',
+    monthlyPrice: '$9.99',
+    annualPrice: '$95',
+    annualEffectiveMonthly: '$7.92/mo billed annually',
+    trialLabel: '7-day free trial',
+    limitSummary: 'Up to 10,000 variants/job · Unlimited monthly',
+    recommended: false,
+    features: [
+      'Up to 10,000 variants per job',
+      'Unlimited monthly variant edits',
+      'Up to 30 active flash sales with auto-revert',
+      '15 rollback snapshots · 30-day retention',
+      'High-volume GraphQL batching & full job history',
+    ],
+  },
+];
 
 export function PlansDeployView({ mode }: Props) {
-  const [upgradingTier, setUpgradingTier] = useState<PaidTier | null>(null);
+  const [interval, setInterval] = useState<BillingInterval>('EVERY_30_DAYS');
+  const [upgradingTier, setUpgradingTier] = useState<BillingTier | null>(null);
   const [billingStatus, setBillingStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
     null,
   );
   const canUpgrade = mode === 'live' || isEmbeddedShopify();
 
-  const tiers: Array<{
-    key: 'free' | PaidTier;
-    name: string;
-    price: string;
-    period: string;
-    limit: string;
-    recommended: boolean;
-    features: string[];
-  }> = [
-    {
-      key: 'free',
-      name: 'Takt Free',
-      price: '$0',
-      period: '/mo',
-      limit: 'Up to 50 SKUs',
-      recommended: false,
-      features: [
-        'Bulk price & compare-at editor',
-        'Margin floor guardrail',
-        '1-click rollback snapshots',
-        'Bulk tag editor',
-      ],
-    },
-    {
-      key: 'growth',
-      name: 'Takt Growth',
-      price: '$7.99',
-      period: '/mo',
-      limit: 'Up to 500 SKUs',
-      recommended: true,
-      features: [
-        'Everything in Free',
-        'Scheduled flash sales + auto-revert',
-        'Deterministic quick-command bar',
-        'Shopify Managed Billing ready',
-      ],
-    },
-    {
-      key: 'plus',
-      name: 'Takt Plus',
-      price: '$9.99',
-      period: '/mo',
-      limit: 'Up to 2,500 SKUs',
-      recommended: false,
-      features: [
-        'Everything in Growth',
-        'High-volume GraphQL batching',
-        'Full job audit log',
-        'Priority rate-limit retry',
-      ],
-    },
-    {
-      key: 'pro',
-      name: 'Takt Pro',
-      price: '$11.99',
-      period: '/mo',
-      limit: 'Unlimited SKUs',
-      recommended: false,
-      features: [
-        'Everything in Plus',
-        'Unlimited variants & campaigns',
-        'PostgreSQL snapshot persistence',
-        'Self-host or Shopify App Store',
-      ],
-    },
-  ];
-
-  async function handleUpgrade(tier: PaidTier) {
+  async function handleUpgrade(tier: BillingTier) {
     setUpgradingTier(tier);
     setBillingStatus(null);
     try {
-      const { confirmationUrl } = await subscribeToPlan(tier);
+      const { confirmationUrl } = await subscribeToPlan(tier, interval);
       setBillingStatus({
         kind: 'ok',
         text: 'Opening Shopify billing approval in your store admin…',
@@ -107,23 +106,43 @@ export function PlansDeployView({ mode }: Props) {
         <div className="panel-header">
           <div>
             <h2 className="panel-title">
-              3-in-1 Shopify Operations Suite + Margin Floor Guardrail
+              All-in-One Shopify Operations Suite + Margin Floor Guardrail
             </h2>
             <p className="panel-subtitle">
-              Replaces separate Bulk Price, Scheduled Flash Sale, and Bulk Tag apps in one embedded
-              console with automated margin protection
+              Bulk price editing, scheduled flash sales, 1-click rollback snapshots, and bulk tag
+              updates in one embedded console
             </p>
           </div>
-          <span className="badge badge-success">
-            <ShieldCheck size={12} aria-hidden="true" />
-            Shopify Managed Billing
-          </span>
+          <div className="plans-header-controls">
+            <div className="interval-toggle" role="group" aria-label="Billing interval">
+              <button
+                type="button"
+                className={`interval-btn ${interval === 'EVERY_30_DAYS' ? 'active' : ''}`}
+                aria-pressed={interval === 'EVERY_30_DAYS'}
+                onClick={() => setInterval('EVERY_30_DAYS')}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                className={`interval-btn ${interval === 'ANNUAL' ? 'active' : ''}`}
+                aria-pressed={interval === 'ANNUAL'}
+                onClick={() => setInterval('ANNUAL')}
+              >
+                Annual (Save 20%)
+              </button>
+            </div>
+            <span className="badge badge-success">
+              <ShieldCheck size={12} aria-hidden="true" />
+              Shopify Managed Billing
+            </span>
+          </div>
         </div>
         {!canUpgrade && (
           <div className="panel-body" style={{ paddingTop: 10, paddingBottom: 10 }}>
             <p className="product-meta" style={{ margin: 0 }}>
-              Interactive sandbox mode: install Takt in a Shopify store to activate live Shopify
-              Billing upgrades.
+              Interactive sandbox mode: install Takt in a Shopify store to start a 7-day free trial
+              via Shopify Billing.
             </p>
           </div>
         )}
@@ -139,46 +158,59 @@ export function PlansDeployView({ mode }: Props) {
       )}
 
       <div className="plans-grid">
-        {tiers.map((t) => (
-          <div className={`plan-card ${t.recommended ? 'recommended' : ''}`} key={t.name}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <strong style={{ fontSize: 15 }}>{t.name}</strong>
-              {t.recommended && <span className="badge badge-success">Most Popular</span>}
+        {TIERS.map((t) => {
+          const isAnnual = interval === 'ANNUAL';
+          const displayPrice = isAnnual ? t.annualPrice : t.monthlyPrice;
+          const displayPeriod = t.key === 'free' ? '/mo' : isAnnual ? '/yr' : '/mo';
+          return (
+            <div className={`plan-card ${t.recommended ? 'recommended' : ''}`} key={t.key}>
+              <div className="plan-card-head">
+                <strong style={{ fontSize: 15 }}>{t.name}</strong>
+                <div className="plan-badges">
+                  {t.recommended && <span className="badge badge-success">Recommended</span>}
+                  {t.trialLabel && <span className="badge badge-neutral">{t.trialLabel}</span>}
+                </div>
+              </div>
+              <div className="tabular">
+                <span className="plan-price">{displayPrice}</span>
+                <span className="product-meta">{displayPeriod}</span>
+                {isAnnual && t.annualEffectiveMonthly && (
+                  <div className="product-meta" style={{ marginTop: 2 }}>
+                    {t.annualEffectiveMonthly}
+                  </div>
+                )}
+              </div>
+              <div className="product-meta">
+                <strong>{t.limitSummary}</strong>
+              </div>
+              <ul className="plan-features">
+                {t.features.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+              <div className="plan-action">
+                {t.key === 'free' ? (
+                  <span className="product-meta">
+                    {canUpgrade ? 'Included free tier' : 'Active in sandbox'}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className={`btn ${t.recommended ? 'btn-primary' : ''}`}
+                    style={{ width: '100%' }}
+                    disabled={!canUpgrade || upgradingTier !== null}
+                    onClick={() => void handleUpgrade(t.key as BillingTier)}
+                  >
+                    {upgradingTier === t.key
+                      ? 'Redirecting to Shopify…'
+                      : `Start 7-day trial · ${t.name}`}
+                    {upgradingTier !== t.key && <ArrowUpRight size={14} aria-hidden="true" />}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="tabular">
-              <span className="plan-price">{t.price}</span>
-              <span className="product-meta">{t.period}</span>
-            </div>
-            <div className="product-meta">
-              <strong>{t.limit}</strong>
-            </div>
-            <ul className="plan-features">
-              {t.features.map((f) => (
-                <li key={f}>{f}</li>
-              ))}
-            </ul>
-            <div className="plan-action">
-              {t.key === 'free' ? (
-                <span className="product-meta">
-                  {canUpgrade ? 'Included free tier' : 'Active in sandbox'}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  className={`btn ${t.recommended ? 'btn-primary' : ''}`}
-                  style={{ width: '100%' }}
-                  disabled={!canUpgrade || upgradingTier !== null}
-                  onClick={() => void handleUpgrade(t.key as PaidTier)}
-                >
-                  {upgradingTier === t.key
-                    ? 'Redirecting to Shopify…'
-                    : `Upgrade to ${t.name}`}
-                  {upgradingTier !== t.key && <ArrowUpRight size={14} aria-hidden="true" />}
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <section className="panel">
@@ -186,8 +218,8 @@ export function PlansDeployView({ mode }: Props) {
           <div>
             <h2 className="panel-title">Self-Host &amp; Shopify Partners Deployment (3 Steps)</h2>
             <p className="panel-subtitle">
-              Pre-configured with `shopify.app.toml`, `Dockerfile`, `fly.toml`, `render.yaml`, and
-              `server/schema.sql`
+              Pre-configured for Google Cloud Run + Firestore ($0/mo free tier default) or optional
+              PostgreSQL fallback
             </p>
           </div>
         </div>
@@ -199,13 +231,13 @@ export function PlansDeployView({ mode }: Props) {
               `shopify.app.toml`.
             </li>
             <li>
-              <strong>Deploy backend + PostgreSQL:</strong> run `fly launch` (via `fly.toml`) or
-              connect `render.yaml` on Render with `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `HOST`,
-              and `DATABASE_URL`.
+              <strong>Deploy with Terraform on Cloud Run + Firestore:</strong> configure
+              `shopify_api_key`, `shopify_api_secret`, and `cron_secret` in `infra/terraform/` (or
+              optionally pass `DATABASE_URL` for PostgreSQL).
             </li>
             <li>
               <strong>Install on dev store &amp; verify billing:</strong> visit
-              `/api/auth?shop=your-store.myshopify.com`, test `productVariantsBulkUpdate` and
+              `/api/auth?shop=your-store.myshopify.com`, verify expiring offline token rotation and
               `appSubscriptionCreate` (`test: true`), then submit to Shopify App Store.
             </li>
           </ol>

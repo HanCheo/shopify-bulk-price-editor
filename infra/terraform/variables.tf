@@ -27,8 +27,9 @@ variable "shopify_api_secret" {
 
 variable "database_url" {
   type        = string
+  default     = ""
   sensitive   = true
-  description = "PostgreSQL connection string (Supabase or Neon in us-east-1)"
+  description = "Optional PostgreSQL connection string (leave empty to use Google Cloud Firestore default)"
 }
 
 variable "cron_secret" {
@@ -70,5 +71,5 @@ variable "public_host" {
 variable "scheduler_cron" {
   type        = string
   default     = "*/5 * * * *"
-  description = "Cloud Scheduler cron (use \"*/15 * * * *\" for Neon free tier compute-hour auto-suspend)"
+  description = "Cloud Scheduler cron (defaults to every 5 minutes on Firestore; use \"*/15 * * * *\" for Neon free tier)"
 }

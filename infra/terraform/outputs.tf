@@ -17,3 +17,8 @@ output "runtime_service_account" {
   value       = google_service_account.runtime.email
   description = "Least-privilege Cloud Run runtime service account email"
 }
+
+output "firestore_database" {
+  value       = google_firestore_database.default.name
+  description = "Google Cloud Firestore Native database name"
+}

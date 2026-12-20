@@ -7,6 +7,8 @@ import {
   summarizeTagRule,
 } from './priceEngine';
 import type {
+  BillingInterval,
+  BillingTier,
   FilterSpec,
   PriceJob,
   PriceRule,
@@ -72,6 +74,21 @@ async function apiFetch(path: string, init: RequestInit = {}, retried = false): 
   return res;
 }
 
+async function readApiError(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  return body.error || `API error (${res.status})`;
+}
+
+function normalizeJob(job: PriceJob): PriceJob {
+  const snapshots = Array.isArray(job.snapshots) ? job.snapshots : [];
+  return {
+    ...job,
+    hasSnapshot: job.hasSnapshot ?? snapshots.length > 0,
+    snapshotCount: job.snapshotCount ?? (snapshots.length > 0 ? snapshots.length : job.affectedCount),
+    snapshots,
+  };
+}
+
 function getShopParam(): string {
   const params = new URLSearchParams(window.location.search);
   return params.get('shop') || 'demo-sandbox.myshopify.com';
@@ -81,7 +98,11 @@ function loadSandbox(): SandboxState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return JSON.parse(raw) as SandboxState;
+      const parsed = JSON.parse(raw) as SandboxState;
+      return {
+        ...parsed,
+        jobs: (parsed.jobs ?? []).map(normalizeJob),
+      };
     }
   } catch {
     // ignore corrupted local storage and re-seed cleanly
@@ -127,13 +148,12 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
           mode: prodData.connected ? 'live' : 'sandbox',
           shop: prodData.shop || shop,
           variants: prodData.variants,
-          jobs: jobsData.jobs,
+          jobs: jobsData.jobs.map(normalizeJob),
           schedules: schedData.schedules,
         };
       }
       if (isEmbeddedShopify()) {
-        const errBody = (await prodRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errBody.error || `API error (${prodRes.status})`);
+        throw new Error(await readApiError(prodRes));
       }
       backendAvailable = false;
     } catch (err) {
@@ -150,6 +170,26 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
     jobs: sb.jobs,
     schedules: sb.schedules,
   };
+}
+
+export async function fetchJobDetail(jobId: string, limit = 25): Promise<PriceJob | null> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch(
+      `/api/jobs/${encodeURIComponent(jobId)}?shop=${encodeURIComponent(shop)}&limit=${limit}`,
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(await readApiError(res));
+    const data = (await res.json()) as { job: PriceJob };
+    return normalizeJob(data.job);
+  }
+
+  const sb = loadSandbox();
+  const job = sb.jobs.find((j) => j.id === jobId);
+  if (!job) return null;
+  const normalized = normalizeJob(job);
+  return { ...normalized, snapshots: normalized.snapshots.slice(0, limit) };
 }
 
 export function resetSandboxState(): WorkspaceSnapshot {
@@ -186,7 +226,7 @@ export async function runBulkPriceEdit(params: {
         rule: params.rule,
       }),
     });
-    if (!res.ok) throw new Error(`API error (${res.status})`);
+    if (!res.ok) throw new Error(await readApiError(res));
     return loadWorkspace();
   }
 
@@ -204,6 +244,8 @@ export async function runBulkPriceEdit(params: {
     ruleSummary: summarizePriceRule(params.rule),
     status: 'applied',
     affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
     createdAt: new Date().toISOString(),
     revertedAt: null,
     snapshots,
@@ -240,7 +282,7 @@ export async function runBulkTagEdit(params: {
         },
       }),
     });
-    if (!res.ok) throw new Error(`API error (${res.status})`);
+    if (!res.ok) throw new Error(await readApiError(res));
     return loadWorkspace();
   }
 
@@ -258,6 +300,8 @@ export async function runBulkTagEdit(params: {
     ruleSummary: summarizeTagRule(params.rule),
     status: 'applied',
     affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
     createdAt: new Date().toISOString(),
     revertedAt: null,
     snapshots,
@@ -268,17 +312,19 @@ export async function runBulkTagEdit(params: {
 }
 
 export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
   if (shouldUseBackend()) {
-    const res = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/revert`, {
-      method: 'POST',
-    });
-    if (!res.ok) throw new Error(`API error (${res.status})`);
+    const res = await apiFetch(
+      `/api/jobs/${encodeURIComponent(jobId)}/revert?shop=${encodeURIComponent(shop)}`,
+      { method: 'POST' },
+    );
+    if (!res.ok) throw new Error(await readApiError(res));
     return loadWorkspace();
   }
 
   const sb = loadSandbox();
   const job = sb.jobs.find((j) => j.id === jobId);
-  if (job && job.status === 'applied') {
+  if (job && job.status === 'applied' && job.hasSnapshot) {
     const byId = new Map(job.snapshots.map((s) => [s.variantId, s]));
     sb.variants = sb.variants.map((v) => {
       const s = byId.get(v.id);
@@ -319,7 +365,7 @@ export async function createScheduledCampaign(params: {
         autoRevert: params.autoRevert,
       }),
     });
-    if (!res.ok) throw new Error(`API error (${res.status})`);
+    if (!res.ok) throw new Error(await readApiError(res));
     return loadWorkspace();
   }
 
@@ -347,13 +393,17 @@ export async function triggerScheduleAction(
   scheduleId: string,
   action: 'start' | 'revert' | 'delete',
 ): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
   if (shouldUseBackend()) {
-    const res = await apiFetch(`/api/schedules/${encodeURIComponent(scheduleId)}/action`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action }),
-    });
-    if (!res.ok) throw new Error(`API error (${res.status})`);
+    const res = await apiFetch(
+      `/api/schedules/${encodeURIComponent(scheduleId)}/action?shop=${encodeURIComponent(shop)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      },
+    );
+    if (!res.ok) throw new Error(await readApiError(res));
     return loadWorkspace();
   }
 
@@ -389,6 +439,8 @@ export async function triggerScheduleAction(
       ruleSummary: summarizePriceRule(sale.rule),
       status: 'applied',
       affectedCount: snapshots.length,
+      hasSnapshot: snapshots.length > 0,
+      snapshotCount: snapshots.length,
       createdAt: new Date().toISOString(),
       revertedAt: null,
       snapshots,
@@ -418,10 +470,11 @@ export async function triggerScheduleAction(
 }
 
 export async function subscribeToPlan(
-  tier: 'growth' | 'plus' | 'pro',
+  tier: BillingTier,
+  interval: BillingInterval = 'EVERY_30_DAYS',
   test?: boolean,
 ): Promise<{ confirmationUrl: string; subscriptionId: string }> {
-  const body: Record<string, unknown> = { shop: getShopParam(), tier };
+  const body: Record<string, unknown> = { shop: getShopParam(), tier, interval };
   if (test !== undefined) body.test = test;
   const res = await apiFetch('/api/billing/subscribe', {
     method: 'POST',

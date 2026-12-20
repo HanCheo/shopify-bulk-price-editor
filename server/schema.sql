@@ -3,9 +3,20 @@ CREATE TABLE IF NOT EXISTS shops (
   access_token TEXT NOT NULL,
   scope TEXT NOT NULL,
   plan TEXT NOT NULL DEFAULT 'free',
+  refresh_token TEXT,
+  token_expires_at TIMESTAMPTZ,
+  refresh_token_expires_at TIMESTAMPTZ,
+  monthly_variant_count INTEGER NOT NULL DEFAULT 0,
+  usage_month TEXT,
   installed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS refresh_token TEXT;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS refresh_token_expires_at TIMESTAMPTZ;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS monthly_variant_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS usage_month TEXT;
 
 CREATE TABLE IF NOT EXISTS price_jobs (
   id TEXT PRIMARY KEY,
@@ -15,9 +26,14 @@ CREATE TABLE IF NOT EXISTS price_jobs (
   rule_summary TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('applied', 'reverted')),
   affected_count INTEGER NOT NULL DEFAULT 0,
+  has_snapshot BOOLEAN NOT NULL DEFAULT TRUE,
+  snapshot_count INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   reverted_at TIMESTAMPTZ
 );
+
+ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS snapshot_count INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_price_jobs_shop_created
   ON price_jobs (shop, created_at DESC);

@@ -14,16 +14,29 @@ import {
 } from './scheduler.js';
 import {
   BILLING_PLANS,
+  PLAN_LIMITS,
   createShopifySubscription,
   exchangeAccessToken,
   exchangeSessionTokenForOfflineAccessToken,
+  fetchActiveSubscriptionPlan,
+  getValidAccessToken,
   isValidShopDomain,
+  normalizePlan,
   verifyQueryHmac,
   verifySessionToken,
   verifyWebhookHmac,
 } from './shopify.js';
 import { createStore } from './store.js';
-import type { BillingTier, FilterSpec, PriceRule, ScheduledSale, TagRule } from './types.js';
+import {
+  PlanLimitError,
+  type BillingInterval,
+  type BillingTier,
+  type FilterSpec,
+  type PlanKey,
+  type PriceRule,
+  type ScheduledSale,
+  type TagRule,
+} from './types.js';
 
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
 const SCOPES = process.env.SCOPES || 'read_products,write_products';
@@ -35,6 +48,11 @@ function resolveHost(req: express.Request): string {
   const host = req.get('host');
   return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
 }
+
+function errorStatus(err: unknown): number {
+  return err instanceof PlanLimitError ? err.statusCode : 500;
+}
+
 const useExternalScheduler =
   Boolean(process.env.K_SERVICE) || process.env.DISABLE_LOCAL_SCHEDULER === 'true';
 
@@ -101,13 +119,13 @@ const PRIVACY_HTML = `<!doctype html>
       <p>Takt is a Shopify embedded merchant operations app for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
       <h2>Data We Store</h2>
       <ul>
-        <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and offline access token required to call the Shopify Admin API on your behalf.</li>
+        <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens required to call the Shopify Admin API on your behalf.</li>
         <li>Merchant-initiated bulk price job logs, pre-change rollback snapshots, tag edit logs, and scheduled flash sale rules.</li>
       </ul>
       <h2>Customer Personal Data</h2>
       <p>Takt does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
       <h2>Retention &amp; Deletion</h2>
-      <p>All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
+      <p>Rollback snapshots are retained for 7–30 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
     </main>
   </body>
 </html>`;
@@ -124,6 +142,7 @@ async function requireEmbeddedSession(
     const queryShop = typeof req.query.shop === 'string' ? req.query.shop.trim() : '';
     const bodyShop = typeof req.body?.shop === 'string' ? req.body.shop.trim() : '';
     res.locals.shop = queryShop || bodyShop || DEFAULT_SHOP;
+    res.locals.sessionToken = undefined;
     next();
     return;
   }
@@ -140,17 +159,23 @@ async function requireEmbeddedSession(
   }
 
   res.locals.shop = verified.shop;
+  res.locals.sessionToken = token;
 
   try {
     const existing = await store.getShop(verified.shop);
     if (!existing) {
-      const { accessToken, scope } = await exchangeSessionTokenForOfflineAccessToken(verified.shop, token);
+      const exchanged = await exchangeSessionTokenForOfflineAccessToken(verified.shop, token);
       const now = new Date().toISOString();
       await store.upsertShop({
         shop: verified.shop,
-        accessToken,
-        scope,
+        accessToken: exchanged.accessToken,
+        scope: exchanged.scope,
+        refreshToken: exchanged.refreshToken,
+        tokenExpiresAt: exchanged.tokenExpiresAt,
+        refreshTokenExpiresAt: exchanged.refreshTokenExpiresAt,
         plan: 'free',
+        monthlyVariantCount: 0,
+        usageMonth: null,
         installedAt: now,
         updatedAt: now,
       });
@@ -226,14 +251,20 @@ app.get('/api/auth/callback', async (req, res) => {
   }
 
   try {
-    const { accessToken, scope } = await exchangeAccessToken(shop, code);
+    const tokenResult = await exchangeAccessToken(shop, code);
+    const existing = await store.getShop(shop);
     const now = new Date().toISOString();
     await store.upsertShop({
       shop,
-      accessToken,
-      scope,
-      plan: 'free',
-      installedAt: now,
+      accessToken: tokenResult.accessToken,
+      scope: tokenResult.scope,
+      refreshToken: tokenResult.refreshToken,
+      tokenExpiresAt: tokenResult.tokenExpiresAt,
+      refreshTokenExpiresAt: tokenResult.refreshTokenExpiresAt,
+      plan: existing ? normalizePlan(existing.plan) : 'free',
+      monthlyVariantCount: existing?.monthlyVariantCount ?? 0,
+      usageMonth: existing?.usageMonth ?? null,
+      installedAt: existing?.installedAt ?? now,
       updatedAt: now,
     });
     res.redirect(`/?shop=${encodeURIComponent(shop)}`);
@@ -263,8 +294,9 @@ app.post('/api/webhooks/:topic', async (req, res) => {
 
 app.get('/api/products', requireEmbeddedSession, async (_req, res) => {
   const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
   try {
-    const data = await getCatalogForShop(store, shop);
+    const data = await getCatalogForShop(store, shop, sessionToken);
     res.json({ shop, ...data });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -277,8 +309,22 @@ app.get('/api/jobs', requireEmbeddedSession, async (_req, res) => {
   res.json({ jobs });
 });
 
+app.get('/api/jobs/:id', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const jobId = String(req.params.id ?? '');
+  const job = await store.getJob(shop, jobId);
+  if (!job || job.shop !== shop) {
+    res.status(404).json({ error: 'Job not found' });
+    return;
+  }
+  const rawLimit = Number(req.query.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 25;
+  res.json({ job: { ...job, snapshots: job.snapshots.slice(0, limit) } });
+});
+
 app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
   const { title, filter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
@@ -291,15 +337,17 @@ app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
       kind: 'price',
       filter: filter ?? {},
       rule,
+      sessionToken,
     });
     res.json({ job });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
 });
 
 app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
   const { title, filter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
@@ -311,30 +359,32 @@ app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
       title: title?.trim() || 'Bulk Tag Update',
       filter: filter ?? {},
       rule,
+      sessionToken,
     });
     res.json({ job });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
 });
 
 app.post('/api/jobs/:id/revert', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
   try {
     const jobId = String(req.params.id ?? '');
-    const existing = await store.getJob(jobId);
+    const existing = await store.getJob(shop, jobId);
     if (!existing || existing.shop !== shop) {
       res.status(404).json({ error: 'Job not found' });
       return;
     }
-    const job = await revertJob(store, existing.id);
+    const job = await revertJob(store, shop, existing.id, sessionToken);
     if (!job) {
       res.status(404).json({ error: 'Job not found' });
       return;
     }
     res.json({ job });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
 });
 
@@ -358,6 +408,20 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     res.status(400).json({ error: 'name, startsAt, and endsAt are required' });
     return;
   }
+
+  if (process.env.SHOPIFY_API_KEY?.trim()) {
+    const session = await store.getShop(shop);
+    const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+    const existingSchedules = await store.listSchedules(shop);
+    const activeCount = existingSchedules.filter((s) => s.status !== 'reverted').length;
+    if (activeCount >= limits.maxActiveSchedules) {
+      res.status(402).json({
+        error: `${limits.name} supports up to ${limits.maxActiveSchedules} active or scheduled flash sales. Upgrade your plan or delete an existing schedule.`,
+      });
+      return;
+    }
+  }
+
   const sale: ScheduledSale = {
     id: `sale_${crypto.randomBytes(6).toString('hex')}`,
     shop,
@@ -377,6 +441,7 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
 
 app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
   const { action } = req.body as { action: 'start' | 'revert' | 'delete' };
   const scheduleId = String(req.params.id ?? '');
   const sale = await store.getSchedule(scheduleId);
@@ -386,12 +451,12 @@ app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) =
   }
   try {
     if (action === 'start') {
-      const updated = await activateScheduledSale(store, sale);
+      const updated = await activateScheduledSale(store, sale, sessionToken);
       res.json({ schedule: updated });
       return;
     }
     if (action === 'revert') {
-      const updated = await revertScheduledSale(store, sale);
+      const updated = await revertScheduledSale(store, sale, sessionToken);
       res.json({ schedule: updated });
       return;
     }
@@ -402,22 +467,64 @@ app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) =
     }
     res.status(400).json({ error: 'Unsupported action' });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
 });
 
 app.get('/api/billing/plans', (_req, res) => {
-  res.json({ plans: BILLING_PLANS });
+  res.json({ plans: BILLING_PLANS, limits: PLAN_LIMITS });
+});
+
+app.get('/api/billing/status', requireEmbeddedSession, async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const session = await store.getShop(shop);
+  let plan: PlanKey = normalizePlan(session?.plan);
+
+  if (session) {
+    try {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      const livePlan = await fetchActiveSubscriptionPlan(shop, accessToken);
+      if (livePlan !== plan) {
+        plan = livePlan;
+        const latest = (await store.getShop(shop)) ?? session;
+        await store.upsertShop({ ...latest, plan, updatedAt: new Date().toISOString() });
+      }
+    } catch {
+      // Fall back gracefully to stored plan when Shopify Billing API is unreachable
+    }
+  }
+
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const monthlyVariantCount =
+    session && session.usageMonth === currentMonth ? (session.monthlyVariantCount ?? 0) : 0;
+
+  res.json({
+    plan,
+    limits: PLAN_LIMITS[plan],
+    monthlyVariantCount,
+    usageMonth: currentMonth,
+  });
 });
 
 app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
-  const { tier, test = true } = req.body as {
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const {
+    tier,
+    interval = 'EVERY_30_DAYS',
+    test = true,
+  } = req.body as {
     tier: BillingTier;
+    interval?: BillingInterval;
     test?: boolean;
   };
-  if (!BILLING_PLANS[tier]) {
+  if (tier !== 'growth' && tier !== 'pro') {
     res.status(400).json({ error: 'Invalid billing tier' });
+    return;
+  }
+  if (interval !== 'EVERY_30_DAYS' && interval !== 'ANNUAL') {
+    res.status(400).json({ error: 'Invalid billing interval' });
     return;
   }
   const session = await store.getShop(shop);
@@ -428,8 +535,9 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
     return;
   }
   try {
+    const accessToken = await getValidAccessToken(store, shop, sessionToken);
     const returnUrl = `${resolveHost(req)}/?shop=${encodeURIComponent(shop)}&plan=${tier}`;
-    const result = await createShopifySubscription(shop, session.accessToken, tier, returnUrl, test);
+    const result = await createShopifySubscription(shop, accessToken, tier, interval, returnUrl, test);
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

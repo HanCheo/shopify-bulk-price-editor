@@ -17,6 +17,10 @@ export type MarginFloorMode = 'skip' | 'clamp';
 
 export type TagOp = 'add' | 'remove' | 'replace';
 
+export type BillingTier = 'growth' | 'pro';
+
+export type BillingInterval = 'EVERY_30_DAYS' | 'ANNUAL';
+
 export interface ProductVariant {
   id: string;
   productId: string;
@@ -84,6 +88,8 @@ export interface PriceJob {
   ruleSummary: string;
   status: 'applied' | 'reverted';
   affectedCount: number;
+  hasSnapshot: boolean;
+  snapshotCount: number;
   createdAt: string;
   revertedAt: string | null;
   snapshots: SnapshotItem[];

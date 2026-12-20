@@ -1,22 +1,74 @@
 import crypto from 'node:crypto';
-import type { BillingTier, ProductVariant } from './types.js';
+import type { Store } from './store.js';
+import type {
+  BillingInterval,
+  BillingTier,
+  PlanKey,
+  PlanLimits,
+  ProductVariant,
+} from './types.js';
 
 const API_VERSION = '2026-01';
+const TOKEN_REFRESH_BUFFER_MS = 60_000;
 
-export const BILLING_PLANS: Record<
-  BillingTier,
-  { name: string; price: number; skuLimit: number | null }
-> = {
-  growth: { name: 'Takt Growth', price: 7.99, skuLimit: 500 },
-  plus: { name: 'Takt Plus', price: 9.99, skuLimit: 2500 },
-  pro: { name: 'Takt Pro', price: 11.99, skuLimit: null },
+export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
+  free: {
+    name: 'Takt Free',
+    monthlyPrice: 0,
+    annualPrice: 0,
+    trialDays: 0,
+    maxVariantsPerJob: 200,
+    monthlyVariantLimit: 200,
+    maxActiveSchedules: 2,
+    maxSnapshotJobs: 3,
+    snapshotRetentionDays: 7,
+    maxSnapshotRows: 600,
+  },
+  growth: {
+    name: 'Takt Growth',
+    monthlyPrice: 6.99,
+    annualPrice: 67,
+    trialDays: 7,
+    maxVariantsPerJob: 2000,
+    monthlyVariantLimit: null,
+    maxActiveSchedules: 10,
+    maxSnapshotJobs: 10,
+    snapshotRetentionDays: 30,
+    maxSnapshotRows: 20000,
+  },
+  pro: {
+    name: 'Takt Pro',
+    monthlyPrice: 9.99,
+    annualPrice: 95,
+    trialDays: 7,
+    maxVariantsPerJob: 10000,
+    monthlyVariantLimit: null,
+    maxActiveSchedules: 30,
+    maxSnapshotJobs: 15,
+    snapshotRetentionDays: 30,
+    maxSnapshotRows: 100000,
+  },
 };
+
+export const BILLING_PLANS: Record<BillingTier, PlanLimits & { price: number }> = {
+  growth: { ...PLAN_LIMITS.growth, price: PLAN_LIMITS.growth.monthlyPrice },
+  pro: { ...PLAN_LIMITS.pro, price: PLAN_LIMITS.pro.monthlyPrice },
+};
+
+export function normalizePlan(plan?: string | null): PlanKey {
+  if (plan === 'pro') return 'pro';
+  if (plan === 'growth') return 'growth';
+  return 'free';
+}
 
 export function isValidShopDomain(shop: string): boolean {
   return /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(shop);
 }
 
-export function verifyQueryHmac(query: Record<string, string | string[] | undefined>, secret: string): boolean {
+export function verifyQueryHmac(
+  query: Record<string, string | string[] | undefined>,
+  secret: string,
+): boolean {
   const hmac = typeof query.hmac === 'string' ? query.hmac : '';
   if (!hmac || !secret) return false;
 
@@ -36,7 +88,11 @@ export function verifyQueryHmac(query: Record<string, string | string[] | undefi
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function verifyWebhookHmac(rawBody: Buffer, hmacHeader: string | undefined, secret: string): boolean {
+export function verifyWebhookHmac(
+  rawBody: Buffer,
+  hmacHeader: string | undefined,
+  secret: string,
+): boolean {
   if (!hmacHeader || !secret) return false;
   const digest = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
   const a = Buffer.from(digest, 'utf8');
@@ -113,44 +169,170 @@ export function verifySessionToken(
   return { shop, sub, dest, exp: payload.exp };
 }
 
+export interface OfflineTokenResult {
+  accessToken: string;
+  scope: string;
+  refreshToken: string | null;
+  tokenExpiresAt: string | null;
+  refreshTokenExpiresAt: string | null;
+}
+
+class TokenHttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+interface RawTokenResponse {
+  access_token: string;
+  scope?: string;
+  expires_in?: number;
+  refresh_token?: string;
+  refresh_token_expires_in?: number;
+}
+
+function parseOfflineTokenResponse(data: RawTokenResponse): OfflineTokenResult {
+  const now = Date.now();
+  return {
+    accessToken: data.access_token,
+    scope: data.scope ?? '',
+    refreshToken: data.refresh_token ?? null,
+    tokenExpiresAt:
+      typeof data.expires_in === 'number' && data.expires_in > 0
+        ? new Date(now + data.expires_in * 1000).toISOString()
+        : null,
+    refreshTokenExpiresAt:
+      typeof data.refresh_token_expires_in === 'number' && data.refresh_token_expires_in > 0
+        ? new Date(now + data.refresh_token_expires_in * 1000).toISOString()
+        : null,
+  };
+}
+
+async function postTokenForm(shop: string, params: URLSearchParams, label: string): Promise<OfflineTokenResult> {
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params.toString(),
+  });
+  if (!res.ok) {
+    throw new TokenHttpError(`Shopify ${label} failed (${res.status})`, res.status);
+  }
+  const data = (await res.json()) as RawTokenResponse;
+  return parseOfflineTokenResponse(data);
+}
+
 export async function exchangeSessionTokenForOfflineAccessToken(
   shop: string,
   sessionToken: string,
-): Promise<{ accessToken: string; scope: string }> {
+): Promise<OfflineTokenResult> {
   const clientId = process.env.SHOPIFY_API_KEY ?? '';
   const clientSecret = process.env.SHOPIFY_API_SECRET ?? '';
-  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
-      subject_token: sessionToken,
-      subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
-      requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
-    }),
+  const params = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+    subject_token: sessionToken,
+    subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
+    requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+    expiring: '1',
   });
-  if (!res.ok) {
-    throw new Error(`Shopify token exchange failed (${res.status})`);
-  }
-  const data = (await res.json()) as { access_token: string; scope?: string };
-  return { accessToken: data.access_token, scope: data.scope ?? '' };
+  return postTokenForm(shop, params, 'token exchange');
 }
 
-export async function exchangeAccessToken(shop: string, code: string): Promise<{ accessToken: string; scope: string }> {
+export async function exchangeAccessToken(shop: string, code: string): Promise<OfflineTokenResult> {
   const clientId = process.env.SHOPIFY_API_KEY ?? '';
   const clientSecret = process.env.SHOPIFY_API_SECRET ?? '';
-  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
+  const params = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    code,
+    expiring: '1',
   });
-  if (!res.ok) {
-    throw new Error(`Shopify token exchange failed (${res.status})`);
+  return postTokenForm(shop, params, 'token exchange');
+}
+
+export async function refreshOfflineAccessToken(
+  shop: string,
+  refreshToken: string,
+): Promise<OfflineTokenResult> {
+  const clientId = process.env.SHOPIFY_API_KEY ?? '';
+  const clientSecret = process.env.SHOPIFY_API_SECRET ?? '';
+  const params = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+  });
+  return postTokenForm(shop, params, 'token refresh');
+}
+
+// Per-shop mutex avoids racing concurrent refresh_token rotations in-process
+const tokenRefreshLocks = new Map<string, Promise<string>>();
+
+function isExpiringSoon(tokenExpiresAt?: string | null): boolean {
+  if (!tokenExpiresAt) return false;
+  const expiresMs = new Date(tokenExpiresAt).getTime();
+  return Number.isFinite(expiresMs) && expiresMs - Date.now() <= TOKEN_REFRESH_BUFFER_MS;
+}
+
+export async function getValidAccessToken(
+  store: Store,
+  shop: string,
+  sessionToken?: string,
+): Promise<string> {
+  const session = await store.getShop(shop);
+  if (!session) {
+    throw new Error(`Shop session not found for ${shop}`);
   }
-  const data = (await res.json()) as { access_token: string; scope: string };
-  return { accessToken: data.access_token, scope: data.scope };
+  if (!session.refreshToken || !isExpiringSoon(session.tokenExpiresAt)) {
+    return session.accessToken;
+  }
+
+  const inflight = tokenRefreshLocks.get(shop);
+  if (inflight) return inflight;
+
+  const refreshPromise = (async () => {
+    const latest = await store.getShop(shop);
+    if (!latest) throw new Error(`Shop session not found for ${shop}`);
+    if (!latest.refreshToken || !isExpiringSoon(latest.tokenExpiresAt)) {
+      return latest.accessToken;
+    }
+
+    let rotated: OfflineTokenResult;
+    try {
+      rotated = await refreshOfflineAccessToken(shop, latest.refreshToken);
+    } catch (err) {
+      if (err instanceof TokenHttpError && err.status === 401) {
+        if (!sessionToken) {
+          throw new Error(
+            `Shopify offline refresh token rejected (401) for ${shop}; re-open Takt in Shopify Admin to re-authenticate`,
+          );
+        }
+        rotated = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
+      } else {
+        throw err;
+      }
+    }
+
+    await store.upsertShop({
+      ...latest,
+      accessToken: rotated.accessToken,
+      scope: rotated.scope || latest.scope,
+      refreshToken: rotated.refreshToken,
+      tokenExpiresAt: rotated.tokenExpiresAt,
+      refreshTokenExpiresAt: rotated.refreshTokenExpiresAt,
+      updatedAt: new Date().toISOString(),
+    });
+    return rotated.accessToken;
+  })().finally(() => {
+    tokenRefreshLocks.delete(shop);
+  });
+
+  tokenRefreshLocks.set(shop, refreshPromise);
+  return refreshPromise;
 }
 
 interface GraphqlResponse<T> {
@@ -361,18 +543,27 @@ export async function createShopifySubscription(
   shop: string,
   accessToken: string,
   tier: BillingTier,
+  interval: BillingInterval,
   returnUrl: string,
   test: boolean,
 ): Promise<{ confirmationUrl: string; subscriptionId: string }> {
-  const plan = BILLING_PLANS[tier];
+  const plan = PLAN_LIMITS[tier];
+  const amount = interval === 'ANNUAL' ? plan.annualPrice : plan.monthlyPrice;
   const mutation = `
     mutation AppSubscriptionCreate(
       $name: String!
       $returnUrl: URL!
       $test: Boolean
+      $trialDays: Int
       $lineItems: [AppSubscriptionLineItemInput!]!
     ) {
-      appSubscriptionCreate(name: $name, returnUrl: $returnUrl, test: $test, lineItems: $lineItems) {
+      appSubscriptionCreate(
+        name: $name
+        returnUrl: $returnUrl
+        test: $test
+        trialDays: $trialDays
+        lineItems: $lineItems
+      ) {
         userErrors { field message }
         confirmationUrl
         appSubscription { id }
@@ -390,12 +581,13 @@ export async function createShopifySubscription(
     name: plan.name,
     returnUrl,
     test,
+    trialDays: plan.trialDays,
     lineItems: [
       {
         plan: {
           appRecurringPricingDetails: {
-            price: { amount: plan.price, currencyCode: 'USD' },
-            interval: 'EVERY_30_DAYS',
+            price: { amount, currencyCode: 'USD' },
+            interval,
           },
         },
       },
@@ -410,4 +602,32 @@ export async function createShopifySubscription(
     confirmationUrl: payload.confirmationUrl,
     subscriptionId: payload.appSubscription.id,
   };
+}
+
+export async function fetchActiveSubscriptionPlan(
+  shop: string,
+  accessToken: string,
+): Promise<PlanKey> {
+  const query = `
+    query ActiveSubscriptions {
+      currentAppInstallation {
+        activeSubscriptions {
+          name
+          status
+        }
+      }
+    }
+  `;
+  const data = await shopifyGraphql<{
+    currentAppInstallation: {
+      activeSubscriptions: Array<{ name: string; status?: string }>;
+    } | null;
+  }>(shop, accessToken, query);
+
+  const subs = (data.currentAppInstallation?.activeSubscriptions ?? []).filter(
+    (s) => !s.status || s.status === 'ACTIVE',
+  );
+  if (subs.some((s) => s.name === PLAN_LIMITS.pro.name)) return 'pro';
+  if (subs.some((s) => s.name === PLAN_LIMITS.growth.name)) return 'growth';
+  return 'free';
 }

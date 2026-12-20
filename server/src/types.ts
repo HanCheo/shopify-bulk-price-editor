@@ -17,6 +17,34 @@ export type MarginFloorMode = 'skip' | 'clamp';
 
 export type TagOp = 'add' | 'remove' | 'replace';
 
+export type BillingTier = 'growth' | 'pro';
+
+export type PlanKey = 'free' | BillingTier;
+
+export type BillingInterval = 'EVERY_30_DAYS' | 'ANNUAL';
+
+export interface PlanLimits {
+  name: string;
+  monthlyPrice: number;
+  annualPrice: number;
+  trialDays: number;
+  maxVariantsPerJob: number;
+  monthlyVariantLimit: number | null;
+  maxActiveSchedules: number;
+  maxSnapshotJobs: number;
+  snapshotRetentionDays: number;
+  maxSnapshotRows: number;
+}
+
+export class PlanLimitError extends Error {
+  readonly statusCode = 402;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'PlanLimitError';
+  }
+}
+
 export interface ProductVariant {
   id: string;
   productId: string;
@@ -87,6 +115,8 @@ export interface PriceJob {
   ruleSummary: string;
   status: 'applied' | 'reverted';
   affectedCount: number;
+  hasSnapshot: boolean;
+  snapshotCount: number;
   createdAt: string;
   revertedAt: string | null;
   snapshots: SnapshotItem[];
@@ -110,9 +140,12 @@ export interface ShopSession {
   shop: string;
   accessToken: string;
   scope: string;
-  plan: string;
+  plan: PlanKey;
   installedAt: string;
   updatedAt: string;
+  refreshToken?: string | null;
+  tokenExpiresAt?: string | null;
+  refreshTokenExpiresAt?: string | null;
+  monthlyVariantCount?: number;
+  usageMonth?: string | null;
 }
-
-export type BillingTier = 'growth' | 'plus' | 'pro';
