@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
+  <defs>
+    <linearGradient id="bg-base" x1="0" y1="0" x2="1200" y2="1200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5046E5" />
+      <stop offset="48%" stop-color="#4338CA" />
+      <stop offset="100%" stop-color="#2E1065" />
+    </linearGradient>
+
+    <radialGradient id="bg-bloom-ul" cx="28%" cy="22%" r="58%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.60" />
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bg-bloom-lr" cx="78%" cy="82%" r="54%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#A855F7" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="bg-silk" x1="0" y1="0" x2="680" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12" />
+      <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="mark-white" x1="180" y1="280" x2="600" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="62%" stop-color="#F7F8FF" />
+      <stop offset="100%" stop-color="#E7EBFF" />
+    </linearGradient>
+
+    <filter id="mark-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#170942" flood-opacity="0.50" />
+    </filter>
+  </defs>
+
+  <rect width="1200" height="1200" fill="url(#bg-base)" />
+  <rect width="1200" height="1200" fill="url(#bg-bloom-ul)" />
+  <rect width="1200" height="1200" fill="url(#bg-bloom-lr)" />
+  <polygon points="0,0 820,0 260,1200 0,1200" fill="url(#bg-silk)" />
+
+  <g filter="url(#mark-shadow)">
+    <path d="M 638.19 567.27 A 26.00 26.00 0 0 1 663.30 548.00 L 865.09 548.00 A 26.00 26.00 0 0 1 890.20 580.73 L 866.09 670.73 A 26.00 26.00 0 0 1 840.97 690.00 L 639.18 690.00 A 26.00 26.00 0 0 1 614.07 657.27 Z" fill="#FFFFFF" fill-opacity="0.52" stroke="#FFFFFF" stroke-opacity="0.68" stroke-width="2.5" />
+    <path d="M 588.21 753.79 A 24.00 24.00 0 0 1 611.39 736.00 L 715.70 736.00 A 24.00 24.00 0 0 1 738.88 766.21 L 719.05 840.21 A 24.00 24.00 0 0 1 695.87 858.00 L 591.56 858.00 A 24.00 24.00 0 0 1 568.38 827.79 Z" fill="#FFFFFF" fill-opacity="0.28" stroke="#FFFFFF" stroke-opacity="0.52" stroke-width="2.5" />
+    <path d="M 260.44 288.75 A 28.00 28.00 0 0 1 287.49 268.00 L 937.51 268.00 A 28.00 28.00 0 0 1 964.56 303.25 L 940.98 391.25 A 28.00 28.00 0 0 1 913.93 412.00 L 263.91 412.00 A 28.00 28.00 0 0 1 236.86 376.75 Z" fill="url(#mark-white)" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="2" />
+    <path d="M 462.44 476.75 A 28.00 28.00 0 0 1 489.49 456.00 L 587.51 456.00 A 28.00 28.00 0 0 1 614.56 491.25 L 497.73 927.25 A 28.00 28.00 0 0 1 470.68 948.00 L 372.66 948.00 A 28.00 28.00 0 0 1 345.61 912.75 Z" fill="url(#mark-white)" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="2" />
+  </g>
+</svg>
