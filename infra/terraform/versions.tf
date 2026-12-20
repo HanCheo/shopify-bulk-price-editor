@@ -22,3 +22,10 @@ provider "google" {
   user_project_override = true
   billing_project       = var.project_id
 }
+
+provider "google" {
+  alias                 = "identity"
+  project               = var.project_id
+  region                = var.region
+  user_project_override = false
+}

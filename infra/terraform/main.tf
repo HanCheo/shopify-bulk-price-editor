@@ -23,12 +23,14 @@ locals {
   }
 }
 
-data "google_client_openid_userinfo" "me" {}
+data "google_client_openid_userinfo" "me" {
+  provider = google.identity
+}
 
 resource "terraform_data" "personal_account_guard" {
   lifecycle {
     precondition {
-      condition     = lower(data.google_client_openid_userinfo.me.email) == lower(var.personal_gcp_account)
+      condition     = lower(coalesce(data.google_client_openid_userinfo.me.email, "")) == lower(var.personal_gcp_account)
       error_message = "Active GCP credentials do not match var.personal_gcp_account. Aborting to prevent deploying into the wrong account."
     }
   }
