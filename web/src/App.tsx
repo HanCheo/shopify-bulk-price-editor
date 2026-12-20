@@ -7,7 +7,6 @@ import {
   Layers,
   Percent,
   RotateCcw,
-  ShieldCheck,
   Tag,
 } from 'lucide-react';
 import { AutoDiscountsView } from './components/AutoDiscountsView';
@@ -183,7 +182,26 @@ export default function App() {
         <div className="topbar-inner">
           <div className="brand-group">
             <div className="brand-mark" aria-hidden="true">
-              <ShieldCheck size={18} strokeWidth={2} />
+              <svg viewBox="200 208 800 800" width="20" height="20" aria-hidden="true">
+                <path
+                  d="M 638.19 567.27 A 26.00 26.00 0 0 1 663.30 548.00 L 865.09 548.00 A 26.00 26.00 0 0 1 890.20 580.73 L 866.09 670.73 A 26.00 26.00 0 0 1 840.97 690.00 L 639.18 690.00 A 26.00 26.00 0 0 1 614.07 657.27 Z"
+                  fill="#FFFFFF"
+                  fillOpacity="0.62"
+                />
+                <path
+                  d="M 588.21 753.79 A 24.00 24.00 0 0 1 611.39 736.00 L 715.70 736.00 A 24.00 24.00 0 0 1 738.88 766.21 L 719.05 840.21 A 24.00 24.00 0 0 1 695.87 858.00 L 591.56 858.00 A 24.00 24.00 0 0 1 568.38 827.79 Z"
+                  fill="#FFFFFF"
+                  fillOpacity="0.36"
+                />
+                <path
+                  d="M 260.44 288.75 A 28.00 28.00 0 0 1 287.49 268.00 L 937.51 268.00 A 28.00 28.00 0 0 1 964.56 303.25 L 940.98 391.25 A 28.00 28.00 0 0 1 913.93 412.00 L 263.91 412.00 A 28.00 28.00 0 0 1 236.86 376.75 Z"
+                  fill="#FFFFFF"
+                />
+                <path
+                  d="M 462.44 476.75 A 28.00 28.00 0 0 1 489.49 456.00 L 587.51 456.00 A 28.00 28.00 0 0 1 614.56 491.25 L 497.73 927.25 A 28.00 28.00 0 0 1 470.68 948.00 L 372.66 948.00 A 28.00 28.00 0 0 1 345.61 912.75 Z"
+                  fill="#FFFFFF"
+                />
+              </svg>
             </div>
             <div>
               <h1 className="brand-title">Takt</h1>

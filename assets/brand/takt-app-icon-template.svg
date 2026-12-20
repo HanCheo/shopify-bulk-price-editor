@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
+  <!--
+    Takt Studio B-Style App Icon Template (Hyper Studio)
+    Replace #badge-grad stops and place product glyph paths inside #app-badge-slot.
+
+    Product badge palettes:
+      Price: #10B981 -> #059669
+      Tag:   #0EA5E9 -> #2563EB
+      COD:   #F59E0B -> #EA580C
+      Stock: #F43F5E -> #DB2777
+  -->
+  <defs>
+    <linearGradient id="bg-base" x1="0" y1="0" x2="1200" y2="1200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5046E5" />
+      <stop offset="48%" stop-color="#4338CA" />
+      <stop offset="100%" stop-color="#2E1065" />
+    </linearGradient>
+
+    <radialGradient id="bg-bloom-ul" cx="28%" cy="22%" r="58%">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.60" />
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="bg-bloom-lr" cx="78%" cy="82%" r="54%">
+      <stop offset="0%" stop-color="#A855F7" stop-opacity="0.44" />
+      <stop offset="100%" stop-color="#A855F7" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="bg-silk" x1="0" y1="0" x2="680" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12" />
+      <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="mark-white" x1="180" y1="280" x2="600" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="62%" stop-color="#F7F8FF" />
+      <stop offset="100%" stop-color="#E7EBFF" />
+    </linearGradient>
+
+    <filter id="mark-shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#170942" flood-opacity="0.50" />
+    </filter>
+
+    <filter id="badge-shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#14073B" flood-opacity="0.52" />
+    </filter>
+
+    <linearGradient id="badge-grad" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="1200" fill="url(#bg-base)" />
+  <rect width="1200" height="1200" fill="url(#bg-bloom-ul)" />
+  <rect width="1200" height="1200" fill="url(#bg-bloom-lr)" />
+  <polygon points="0,0 820,0 260,1200 0,1200" fill="url(#bg-silk)" />
+
+  <g filter="url(#mark-shadow)">
+    <path d="M 590.39 586.67 A 28.00 28.00 0 0 1 617.41 566.00 L 819.39 566.00 A 28.00 28.00 0 0 1 846.41 601.33 L 823.61 685.33 A 28.00 28.00 0 0 1 796.59 706.00 L 594.61 706.00 A 28.00 28.00 0 0 1 567.59 670.67 Z" fill="#FFFFFF" fill-opacity="0.40" stroke="#FFFFFF" stroke-opacity="0.58" stroke-width="2.5" />
+    <path d="M 561.25 771.82 A 24.00 24.00 0 0 1 584.44 754.00 L 678.76 754.00 A 24.00 24.00 0 0 1 701.95 784.18 L 682.75 856.18 A 24.00 24.00 0 0 1 659.56 874.00 L 565.24 874.00 A 24.00 24.00 0 0 1 542.05 843.82 Z" fill="#FFFFFF" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="2.5" />
+    <path d="M 200.39 314.67 A 28.00 28.00 0 0 1 227.41 294.00 L 639.39 294.00 A 28.00 28.00 0 0 1 666.41 329.33 L 643.61 413.33 A 28.00 28.00 0 0 1 616.59 434.00 L 204.61 434.00 A 28.00 28.00 0 0 1 177.59 398.67 Z" fill="url(#mark-white)" stroke="#FFFFFF" stroke-opacity="0.90" stroke-width="2" />
+    <path d="M 424.44 494.76 A 28.00 28.00 0 0 1 451.49 474.00 L 545.52 474.00 A 28.00 28.00 0 0 1 572.57 509.24 L 458.56 935.24 A 28.00 28.00 0 0 1 431.51 956.00 L 337.48 956.00 A 28.00 28.00 0 0 1 310.43 920.76 Z" fill="url(#mark-white)" stroke="#FFFFFF" stroke-opacity="0.90" stroke-width="2" />
+  </g>
+
+  <g id="app-badge-slot" transform="translate(876, 336)">
+    <circle r="140" fill="url(#badge-grad)" stroke="#FFFFFF" stroke-opacity="0.96" stroke-width="7" filter="url(#badge-shadow)" />
+    <circle r="131" fill="none" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="2" />
+    <!-- Insert product glyph centered at (0, 0) within r <= 72 -->
+  </g>
+</svg>
