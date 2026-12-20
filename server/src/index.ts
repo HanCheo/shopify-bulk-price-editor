@@ -3,10 +3,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import {
+  activateShopifyAutoDiscount,
+  createShopifyAutoDiscount,
+  deactivateShopifyAutoDiscount,
+  deleteShopifyAutoDiscount,
+  fetchShopifyAutoDiscounts,
+  summarizeAutoDiscount,
+} from './discounts.js';
+import {
   activateScheduledSale,
   applyBulkPriceJob,
   applyBulkTagJob,
+  applyMarketPriceJob,
   getCatalogForShop,
+  getMarketsForShop,
+  isPlanEnforced,
   revertJob,
   revertScheduledSale,
   runSchedulerTick,
@@ -30,9 +41,12 @@ import {
 import { createStore } from './store.js';
 import {
   PlanLimitError,
+  type AutoDiscount,
   type BillingInterval,
   type BillingTier,
+  type CreateAutoDiscountInput,
   type FilterSpec,
+  type MarketPriceRule,
   type PlanKey,
   type PriceRule,
   type ScheduledSale,
@@ -40,7 +54,9 @@ import {
 } from './types.js';
 
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
-const SCOPES = process.env.SCOPES || 'read_products,write_products';
+const SCOPES =
+  process.env.SCOPES ||
+  'read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts';
 const PORT = Number(process.env.PORT) || 8080;
 
 function resolveHost(req: express.Request): string {
@@ -482,17 +498,18 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     return;
   }
 
-  if (process.env.SHOPIFY_API_KEY?.trim()) {
+  if (isPlanEnforced()) {
     const session = await store.getShop(shop);
-    const plan = normalizePlan(session?.plan);
-    const limits = PLAN_LIMITS[plan];
-    const allowWeekly =
-      'allowWeeklySchedule' in limits && typeof limits.allowWeeklySchedule === 'boolean'
-        ? limits.allowWeeklySchedule
-        : plan === 'pro' || String(plan) === 'scale';
-    if (scheduleType === 'weekly' && !allowWeekly) {
+    const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+    if (scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
       res.status(402).json({
         error: `${limits.name} does not include recurring weekly schedules. Upgrade to Takt Pro or Scale.`,
+      });
+      return;
+    }
+    if (Boolean(syncNewProducts) && !limits.allowNewProductSync) {
+      res.status(402).json({
+        error: `${limits.name} does not include auto-sync for new products. Upgrade to Takt Pro or Scale.`,
       });
       return;
     }
@@ -528,6 +545,173 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
   };
   await store.upsertSchedule(sale);
   res.json({ schedule: sale });
+});
+
+app.get('/api/markets', requireEmbeddedSession, async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const data = await getMarketsForShop(store, shop, sessionToken);
+    res.json({ shop, ...data });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/jobs/market-price', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const { title, priceListId, filter, rule } = req.body as {
+    title?: string;
+    priceListId: string;
+    filter: FilterSpec;
+    rule: MarketPriceRule;
+  };
+  if (!priceListId || !rule) {
+    res.status(400).json({ error: 'priceListId and rule are required' });
+    return;
+  }
+  try {
+    const job = await applyMarketPriceJob(store, {
+      shop,
+      title: title?.trim() || 'Market Price Update',
+      priceListId,
+      filter: filter ?? {},
+      rule,
+      sessionToken,
+    });
+    res.json({ job });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+});
+
+app.get('/api/discounts', requireEmbeddedSession, async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    if (shop !== DEFAULT_SHOP) {
+      const session = await store.getShop(shop);
+      if (session) {
+        const accessToken = await getValidAccessToken(store, shop, sessionToken);
+        const discounts = await fetchShopifyAutoDiscounts(shop, accessToken);
+        res.json({ discounts, connected: true });
+        return;
+      }
+    }
+    const discounts = await store.getDemoDiscounts();
+    res.json({ discounts, connected: false });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const input = req.body as CreateAutoDiscountInput;
+  if (!input?.title?.trim() || !input.startsAt || !Number.isFinite(Number(input.value)) || Number(input.value) <= 0) {
+    res.status(400).json({ error: 'title, startsAt, and positive value are required' });
+    return;
+  }
+
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
+    const isLive = Boolean(session);
+    const accessToken = isLive ? await getValidAccessToken(store, shop, sessionToken) : '';
+
+    if (isPlanEnforced()) {
+      const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+      if (limits.maxAutoDiscounts !== null) {
+        const existing = isLive
+          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          : await store.getDemoDiscounts();
+        const activeCount = existing.filter((d) => d.status !== 'EXPIRED').length;
+        if (activeCount >= limits.maxAutoDiscounts) {
+          res.status(402).json({
+            error: `${limits.name} supports up to ${limits.maxAutoDiscounts} active or scheduled automatic discounts. Upgrade your plan for higher limits.`,
+          });
+          return;
+        }
+      }
+    }
+
+    if (isLive) {
+      const discount = await createShopifyAutoDiscount(shop, accessToken, input);
+      res.json({ discount });
+      return;
+    }
+
+    const existingDemo = await store.getDemoDiscounts();
+    const productIds =
+      input.scope === 'all' ? [] : Array.from(new Set(input.productIds ?? [])).slice(0, 250);
+    if (input.scope === 'products' && productIds.length === 0) {
+      res.status(400).json({
+        error: 'Select at least one product when discount scope is specific products',
+      });
+      return;
+    }
+    const discount: AutoDiscount = {
+      id: `gid://shopify/DiscountAutomaticNode/${crypto.randomBytes(4).toString('hex')}`,
+      title: input.title.trim(),
+      status: new Date(input.startsAt).getTime() > Date.now() ? 'SCHEDULED' : 'ACTIVE',
+      valueType: input.valueType,
+      value: Number(input.value),
+      scope: input.scope,
+      productIds,
+      productCount: productIds.length,
+      startsAt: new Date(input.startsAt).toISOString(),
+      endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
+      combinesWith: input.combinesWith,
+      summary: summarizeAutoDiscount(input),
+    };
+    await store.saveDemoDiscounts([discount, ...existingDemo]);
+    res.json({ discount });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+});
+
+app.post('/api/discounts/:id/action', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const id = String(req.params.id ?? '');
+  const { action } = req.body as { action: 'activate' | 'deactivate' | 'delete' };
+  if (action !== 'activate' && action !== 'deactivate' && action !== 'delete') {
+    res.status(400).json({ error: 'Unsupported action' });
+    return;
+  }
+
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
+    if (session) {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      if (action === 'activate') await activateShopifyAutoDiscount(shop, accessToken, id);
+      else if (action === 'deactivate') await deactivateShopifyAutoDiscount(shop, accessToken, id);
+      else await deleteShopifyAutoDiscount(shop, accessToken, id);
+      res.json({ ok: true });
+      return;
+    }
+
+    const existing = await store.getDemoDiscounts();
+    const found = existing.some((d) => d.id === id);
+    if (!found) {
+      res.status(404).json({ error: 'Automatic discount not found' });
+      return;
+    }
+    const next =
+      action === 'delete'
+        ? existing.filter((d) => d.id !== id)
+        : existing.map((d) =>
+            d.id === id
+              ? { ...d, status: action === 'activate' ? ('ACTIVE' as const) : ('EXPIRED' as const) }
+              : d,
+          );
+    await store.saveDemoDiscounts(next);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
 });
 
 app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) => {
@@ -601,16 +785,17 @@ app.get('/api/billing/status', requireEmbeddedSession, async (_req, res) => {
 app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
+  const defaultTest = process.env.SHOPIFY_BILLING_TEST === 'true';
   const {
     tier,
     interval = 'EVERY_30_DAYS',
-    test = true,
+    test = defaultTest,
   } = req.body as {
     tier: BillingTier;
     interval?: BillingInterval;
     test?: boolean;
   };
-  if (tier !== 'growth' && tier !== 'pro') {
+  if (tier !== 'growth' && tier !== 'pro' && tier !== 'scale') {
     res.status(400).json({ error: 'Invalid billing tier' });
     return;
   }

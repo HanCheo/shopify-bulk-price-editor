@@ -2,18 +2,23 @@ import { useEffect, useState } from 'react';
 import {
   CalendarClock,
   CreditCard,
+  Globe,
   History,
   Layers,
+  Percent,
   RotateCcw,
   ShieldCheck,
   Tag,
 } from 'lucide-react';
+import { AutoDiscountsView } from './components/AutoDiscountsView';
 import { FlashSalesView } from './components/FlashSalesView';
+import { MarketPriceEditorView } from './components/MarketPriceEditorView';
 import { PlansDeployView } from './components/PlansDeployView';
 import { PriceEditorView } from './components/PriceEditorView';
 import { RollbackHistoryView } from './components/RollbackHistoryView';
 import { TagEditorView } from './components/TagEditorView';
 import {
+  createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
   loadWorkspace,
@@ -21,10 +26,20 @@ import {
   revertHistoryJob,
   runBulkPriceEdit,
   runBulkTagEdit,
+  runMarketPriceEdit,
+  triggerAutoDiscountAction,
   triggerScheduleAction,
   type WorkspaceSnapshot,
 } from './lib/storeClient';
-import type { ConsoleTab, FilterSpec, PriceRule, ProductVariant, TagRule } from './types';
+import type {
+  ConsoleTab,
+  CreateAutoDiscountInput,
+  FilterSpec,
+  MarketPriceRule,
+  PriceRule,
+  ProductVariant,
+  TagRule,
+} from './types';
 
 export default function App() {
   const [tab, setTab] = useState<ConsoleTab>('price');
@@ -110,6 +125,38 @@ export default function App() {
     await withAction(() => triggerScheduleAction(id, action), label);
   }
 
+  async function handleMarketPriceApply(params: {
+    title: string;
+    priceListId: string;
+    targets: ProductVariant[];
+    rule: MarketPriceRule;
+  }) {
+    await withAction(
+      () => runMarketPriceEdit(params),
+      `Updated market prices for ${params.targets.length} variants and recorded rollback snapshot.`,
+    );
+  }
+
+  async function handleCreateDiscount(input: CreateAutoDiscountInput) {
+    await withAction(
+      () => createAutoDiscount(input),
+      `Created automatic discount "${input.title}".`,
+    );
+  }
+
+  async function handleDiscountAction(
+    id: string,
+    action: 'activate' | 'deactivate' | 'delete',
+  ) {
+    const label =
+      action === 'activate'
+        ? 'Automatic discount activated.'
+        : action === 'deactivate'
+          ? 'Automatic discount deactivated.'
+          : 'Automatic discount deleted.';
+    await withAction(() => triggerAutoDiscountAction(id, action), label);
+  }
+
   async function handleRevertJob(jobId: string) {
     await withAction(
       () => revertHistoryJob(jobId),
@@ -125,6 +172,8 @@ export default function App() {
 
   const activeSalesCount =
     workspace?.schedules.filter((s) => s.status === 'active' || s.status === 'scheduled').length ?? 0;
+  const activeDiscountsCount =
+    workspace?.discounts.filter((d) => d.status !== 'EXPIRED').length ?? 0;
   const appliedJobsCount =
     workspace?.jobs.filter((j) => j.status === 'applied').length ?? 0;
 
@@ -194,6 +243,26 @@ export default function App() {
 
           <button
             type="button"
+            className={`tab-btn ${tab === 'markets' ? 'active' : ''}`}
+            onClick={() => setTab('markets')}
+          >
+            <Globe size={15} aria-hidden="true" />
+            Markets
+            <span className="tab-count tabular">{workspace?.markets.length ?? 0}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`tab-btn ${tab === 'discounts' ? 'active' : ''}`}
+            onClick={() => setTab('discounts')}
+          >
+            <Percent size={15} aria-hidden="true" />
+            Auto Discounts
+            <span className="tab-count tabular">{activeDiscountsCount}</span>
+          </button>
+
+          <button
+            type="button"
             className={`tab-btn ${tab === 'history' ? 'active' : ''}`}
             onClick={() => setTab('history')}
           >
@@ -257,6 +326,23 @@ export default function App() {
                 onAction={handleScheduleAction}
               />
             )}
+            {tab === 'markets' && (
+              <MarketPriceEditorView
+                variants={workspace.variants}
+                markets={workspace.markets}
+                busy={busy}
+                onApply={handleMarketPriceApply}
+              />
+            )}
+            {tab === 'discounts' && (
+              <AutoDiscountsView
+                variants={workspace.variants}
+                discounts={workspace.discounts}
+                busy={busy}
+                onCreate={handleCreateDiscount}
+                onAction={handleDiscountAction}
+              />
+            )}
             {tab === 'history' && (
               <RollbackHistoryView
                 jobs={workspace.jobs}
@@ -272,7 +358,9 @@ export default function App() {
                 onApply={handleTagApply}
               />
             )}
-            {tab === 'plans' && <PlansDeployView mode={workspace.mode} />}
+            {tab === 'plans' && (
+              <PlansDeployView mode={workspace.mode} currentPlan={workspace.plan} />
+            )}
           </>
         )}
       </main>

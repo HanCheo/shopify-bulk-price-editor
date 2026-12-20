@@ -20,6 +20,11 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxVariantsPerJob: 200,
     monthlyVariantLimit: 200,
     maxActiveSchedules: 2,
+    maxAutoDiscounts: 2,
+    allowWeeklySchedule: false,
+    allowNewProductSync: false,
+    allowCostEditor: false,
+    allowMarketPrices: false,
     maxSnapshotJobs: 3,
     snapshotRetentionDays: 7,
     maxSnapshotRows: 600,
@@ -32,6 +37,11 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxVariantsPerJob: 2000,
     monthlyVariantLimit: null,
     maxActiveSchedules: 10,
+    maxAutoDiscounts: 10,
+    allowWeeklySchedule: false,
+    allowNewProductSync: false,
+    allowCostEditor: false,
+    allowMarketPrices: false,
     maxSnapshotJobs: 10,
     snapshotRetentionDays: 30,
     maxSnapshotRows: 20000,
@@ -43,19 +53,43 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     trialDays: 7,
     maxVariantsPerJob: 10000,
     monthlyVariantLimit: null,
-    maxActiveSchedules: 30,
+    maxActiveSchedules: 20,
+    maxAutoDiscounts: 20,
+    allowWeeklySchedule: true,
+    allowNewProductSync: true,
+    allowCostEditor: false,
+    allowMarketPrices: false,
     maxSnapshotJobs: 15,
     snapshotRetentionDays: 30,
     maxSnapshotRows: 100000,
+  },
+  scale: {
+    name: 'Takt Scale',
+    monthlyPrice: 12.99,
+    annualPrice: 124,
+    trialDays: 7,
+    maxVariantsPerJob: 25000,
+    monthlyVariantLimit: null,
+    maxActiveSchedules: 50,
+    maxAutoDiscounts: null,
+    allowWeeklySchedule: true,
+    allowNewProductSync: true,
+    allowCostEditor: true,
+    allowMarketPrices: true,
+    maxSnapshotJobs: 25,
+    snapshotRetentionDays: 30,
+    maxSnapshotRows: 250000,
   },
 };
 
 export const BILLING_PLANS: Record<BillingTier, PlanLimits & { price: number }> = {
   growth: { ...PLAN_LIMITS.growth, price: PLAN_LIMITS.growth.monthlyPrice },
   pro: { ...PLAN_LIMITS.pro, price: PLAN_LIMITS.pro.monthlyPrice },
+  scale: { ...PLAN_LIMITS.scale, price: PLAN_LIMITS.scale.monthlyPrice },
 };
 
 export function normalizePlan(plan?: string | null): PlanKey {
+  if (plan === 'scale') return 'scale';
   if (plan === 'pro') return 'pro';
   if (plan === 'growth') return 'growth';
   return 'free';
@@ -345,7 +379,7 @@ interface GraphqlResponse<T> {
   };
 }
 
-async function shopifyGraphql<T>(
+export async function shopifyGraphql<T>(
   shop: string,
   accessToken: string,
   query: string,
@@ -662,6 +696,7 @@ export async function fetchActiveSubscriptionPlan(
   const subs = (data.currentAppInstallation?.activeSubscriptions ?? []).filter(
     (s) => !s.status || s.status === 'ACTIVE',
   );
+  if (subs.some((s) => s.name === PLAN_LIMITS.scale.name)) return 'scale';
   if (subs.some((s) => s.name === PLAN_LIMITS.pro.name)) return 'pro';
   if (subs.some((s) => s.name === PLAN_LIMITS.growth.name)) return 'growth';
   return 'free';

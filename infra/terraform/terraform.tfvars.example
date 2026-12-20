@@ -23,3 +23,6 @@ scheduler_cron = "*/5 * * * *"
 
 # Leave empty to resolve redirect/return URLs dynamically from incoming request Host.
 public_host = ""
+
+# Set to false only when charging real stores in production.
+shopify_billing_test = true

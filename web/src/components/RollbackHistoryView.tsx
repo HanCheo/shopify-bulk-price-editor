@@ -99,7 +99,9 @@ export function RollbackHistoryView({ jobs, busy, onRevert, onLoadJobDetail }: P
                             ? 'Flash sale'
                             : job.kind === 'tags'
                               ? 'Bulk tags'
-                              : 'Bulk price'}
+                              : job.kind === 'market_price'
+                                ? 'Market prices'
+                                : 'Bulk price'}
                         </span>
                         {job.status === 'applied' ? (
                           <span className="badge badge-success">Applied</span>
@@ -193,60 +195,74 @@ export function RollbackHistoryView({ jobs, busy, onRevert, onLoadJobDetail }: P
                                       <th className="num-col">Applied Price</th>
                                       <th className="num-col">Prev Compare-At</th>
                                       <th className="num-col">Applied Compare-At</th>
+                                      {job.kind === 'market_price' && <th>Mode</th>}
                                     </>
                                   )}
                                 </tr>
                               </thead>
                               <tbody>
-                                {previewSnapshots.slice(0, 25).map((s) => (
-                                  <tr key={s.variantId}>
-                                    <td>
-                                      <span className="product-name">{s.productTitle}</span>{' '}
-                                      <span className="product-meta">({s.variantTitle})</span>
-                                    </td>
-                                    {job.kind === 'tags' ? (
-                                      <>
-                                        <td>
-                                          <div className="tag-list">
-                                            {s.prevTags.map((t) => (
-                                              <span className="tag-chip" key={t}>
-                                                {t}
+                                {previewSnapshots.slice(0, 25).map((s) => {
+                                  const currency = job.marketMeta?.currencyCode;
+                                  return (
+                                    <tr key={s.variantId}>
+                                      <td>
+                                        <span className="product-name">{s.productTitle}</span>{' '}
+                                        <span className="product-meta">({s.variantTitle})</span>
+                                      </td>
+                                      {job.kind === 'tags' ? (
+                                        <>
+                                          <td>
+                                            <div className="tag-list">
+                                              {s.prevTags.map((t) => (
+                                                <span className="tag-chip" key={t}>
+                                                  {t}
+                                                </span>
+                                              ))}
+                                            </div>
+                                          </td>
+                                          <td>
+                                            <div className="tag-list">
+                                              {s.newTags.map((t) => (
+                                                <span className="tag-chip" key={t}>
+                                                  {t}
+                                                </span>
+                                              ))}
+                                            </div>
+                                          </td>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <td className="num-col tabular">
+                                            {formatMoney(s.prevPrice, currency)}
+                                          </td>
+                                          <td className="num-col tabular">
+                                            <strong>{formatMoney(s.newPrice, currency)}</strong>
+                                          </td>
+                                          <td className="num-col tabular">
+                                            {s.prevCompareAt !== null
+                                              ? formatMoney(s.prevCompareAt, currency)
+                                              : '—'}
+                                          </td>
+                                          <td className="num-col tabular">
+                                            {s.newCompareAt !== null
+                                              ? formatMoney(s.newCompareAt, currency)
+                                              : '—'}
+                                          </td>
+                                          {job.kind === 'market_price' && (
+                                            <td>
+                                              <span
+                                                className={`badge ${s.newMarketFixed ? 'badge-success' : 'badge-neutral'}`}
+                                              >
+                                                {s.prevMarketFixed ? 'Fixed' : 'Auto rate'} →{' '}
+                                                {s.newMarketFixed ? 'Fixed' : 'Auto rate'}
                                               </span>
-                                            ))}
-                                          </div>
-                                        </td>
-                                        <td>
-                                          <div className="tag-list">
-                                            {s.newTags.map((t) => (
-                                              <span className="tag-chip" key={t}>
-                                                {t}
-                                              </span>
-                                            ))}
-                                          </div>
-                                        </td>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <td className="num-col tabular">
-                                          {formatMoney(s.prevPrice)}
-                                        </td>
-                                        <td className="num-col tabular">
-                                          <strong>{formatMoney(s.newPrice)}</strong>
-                                        </td>
-                                        <td className="num-col tabular">
-                                          {s.prevCompareAt !== null
-                                            ? formatMoney(s.prevCompareAt)
-                                            : '—'}
-                                        </td>
-                                        <td className="num-col tabular">
-                                          {s.newCompareAt !== null
-                                            ? formatMoney(s.newCompareAt)
-                                            : '—'}
-                                        </td>
-                                      </>
-                                    )}
-                                  </tr>
-                                ))}
+                                            </td>
+                                          )}
+                                        </>
+                                      )}
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>

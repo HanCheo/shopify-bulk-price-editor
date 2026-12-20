@@ -3,9 +3,11 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { Firestore, Timestamp, type DocumentReference } from '@google-cloud/firestore';
 import { Pool, type PoolClient } from 'pg';
-import { createDemoCatalog } from './demoCatalog.js';
+import { createDemoCatalog, createDemoDiscounts, createDemoMarkets } from './demoCatalog.js';
 import { normalizePlan } from './shopify.js';
 import type {
+  AutoDiscount,
+  MarketCatalogInfo,
   PlanLimits,
   PriceJob,
   ProductVariant,
@@ -26,6 +28,8 @@ interface JsonDb {
   jobs: PriceJob[];
   schedules: ScheduledSale[];
   demoCatalog: ProductVariant[];
+  demoMarkets?: MarketCatalogInfo[];
+  demoDiscounts?: AutoDiscount[];
 }
 
 export interface Store {
@@ -37,6 +41,10 @@ export interface Store {
   deleteShop(shop: string): Promise<void>;
   getDemoCatalog(): Promise<ProductVariant[]>;
   saveDemoCatalog(variants: ProductVariant[]): Promise<void>;
+  getDemoMarkets(): Promise<MarketCatalogInfo[]>;
+  saveDemoMarkets(markets: MarketCatalogInfo[]): Promise<void>;
+  getDemoDiscounts(): Promise<AutoDiscount[]>;
+  saveDemoDiscounts(discounts: AutoDiscount[]): Promise<void>;
   listJobs(shop: string): Promise<PriceJob[]>;
   getJob(shop: string, id: string): Promise<PriceJob | null>;
   createJob(job: PriceJob, retentionDays?: number): Promise<void>;
@@ -120,6 +128,8 @@ function createJsonStore(filePath: string): Store {
         jobs: [],
         schedules: [],
         demoCatalog: createDemoCatalog(),
+        demoMarkets: createDemoMarkets(),
+        demoDiscounts: createDemoDiscounts(),
       };
       await save(cache);
       return cache;
@@ -161,6 +171,32 @@ function createJsonStore(filePath: string): Store {
     async saveDemoCatalog(variants) {
       const db = await load();
       db.demoCatalog = variants;
+      await save(db);
+    },
+    async getDemoMarkets() {
+      const db = await load();
+      if (!db.demoMarkets) {
+        db.demoMarkets = createDemoMarkets();
+        await save(db);
+      }
+      return db.demoMarkets;
+    },
+    async saveDemoMarkets(markets) {
+      const db = await load();
+      db.demoMarkets = markets;
+      await save(db);
+    },
+    async getDemoDiscounts() {
+      const db = await load();
+      if (!db.demoDiscounts) {
+        db.demoDiscounts = createDemoDiscounts();
+        await save(db);
+      }
+      return db.demoDiscounts;
+    },
+    async saveDemoDiscounts(discounts) {
+      const db = await load();
+      db.demoDiscounts = discounts;
       await save(db);
     },
     async listJobs(shop) {
@@ -269,6 +305,8 @@ function createFirestoreStore(): Store {
   const db = new Firestore(projectId ? { projectId } : undefined);
   // shortcut: local demo catalog stays in memory when Firestore runs without a Shopify store
   let demoCatalog = createDemoCatalog();
+  let demoMarkets = createDemoMarkets();
+  let demoDiscounts = createDemoDiscounts();
 
   async function commitDeletes(refs: DocumentReference[]): Promise<void> {
     for (let i = 0; i < refs.length; i += FIRESTORE_BATCH_LIMIT) {
@@ -442,6 +480,18 @@ function createFirestoreStore(): Store {
     async saveDemoCatalog(variants) {
       demoCatalog = variants;
     },
+    async getDemoMarkets() {
+      return demoMarkets;
+    },
+    async saveDemoMarkets(markets) {
+      demoMarkets = markets;
+    },
+    async getDemoDiscounts() {
+      return demoDiscounts;
+    },
+    async saveDemoDiscounts(discounts) {
+      demoDiscounts = discounts;
+    },
     async listJobs(shop) {
       const snap = await db
         .collection('shops')
@@ -464,6 +514,7 @@ function createFirestoreStore(): Store {
           snapshotCount: Number(d.snapshotCount ?? d.affectedCount ?? 0),
           createdAt: String(d.createdAt ?? ''),
           revertedAt: d.revertedAt ? String(d.revertedAt) : null,
+          ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
           snapshots: [],
         };
       });
@@ -484,6 +535,7 @@ function createFirestoreStore(): Store {
         snapshotCount: Number(d.snapshotCount ?? d.affectedCount ?? 0),
         createdAt: String(d.createdAt ?? ''),
         revertedAt: d.revertedAt ? String(d.revertedAt) : null,
+        ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
         snapshots: [],
       };
       if (!base.hasSnapshot) return base;
@@ -506,6 +558,7 @@ function createFirestoreStore(): Store {
         affectedCount: job.affectedCount,
         hasSnapshot,
         snapshotCount,
+        ...(job.marketMeta ? { marketMeta: job.marketMeta } : {}),
         createdAt: job.createdAt,
         revertedAt: job.revertedAt,
       });
@@ -612,6 +665,8 @@ function createPgStore(connectionString: string): Store {
   });
   // shortcut: local demo catalog stays in memory when DB runs without a Shopify store
   let demoCatalog = createDemoCatalog();
+  let demoMarkets = createDemoMarkets();
+  let demoDiscounts = createDemoDiscounts();
 
   async function loadSnapshots(jobIds: string[]): Promise<Map<string, SnapshotItem[]>> {
     const map = new Map<string, SnapshotItem[]>();
@@ -619,7 +674,8 @@ function createPgStore(connectionString: string): Store {
     const res = await pool.query(
       `SELECT job_id, product_id, variant_id, product_title, variant_title,
               prev_price, new_price, prev_compare_at, new_compare_at,
-              prev_cost, new_cost, prev_tags, new_tags, inventory_item_id
+              prev_cost, new_cost, prev_tags, new_tags, inventory_item_id,
+              prev_market_fixed, new_market_fixed
        FROM price_snapshots WHERE job_id = ANY($1::text[])`,
       [jobIds],
     );
@@ -639,6 +695,12 @@ function createPgStore(connectionString: string): Store {
         prevTags: row.prev_tags ?? [],
         newTags: row.new_tags ?? [],
         inventoryItemId: row.inventory_item_id ?? undefined,
+        ...(row.prev_market_fixed !== null && row.prev_market_fixed !== undefined
+          ? { prevMarketFixed: Boolean(row.prev_market_fixed) }
+          : {}),
+        ...(row.new_market_fixed !== null && row.new_market_fixed !== undefined
+          ? { newMarketFixed: Boolean(row.new_market_fixed) }
+          : {}),
       });
       map.set(row.job_id, list);
     }
@@ -655,9 +717,9 @@ function createPgStore(connectionString: string): Store {
       const values: unknown[] = [];
       const placeholders: string[] = [];
       chunk.forEach((s, idx) => {
-        const base = idx * 14;
+        const base = idx * 16;
         placeholders.push(
-          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14})`,
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16})`,
         );
         values.push(
           jobId,
@@ -674,13 +736,16 @@ function createPgStore(connectionString: string): Store {
           JSON.stringify(s.prevTags),
           JSON.stringify(s.newTags),
           s.inventoryItemId ?? null,
+          s.prevMarketFixed ?? null,
+          s.newMarketFixed ?? null,
         );
       });
       await client.query(
         `INSERT INTO price_snapshots (
            job_id, product_id, variant_id, product_title, variant_title,
            prev_price, new_price, prev_compare_at, new_compare_at,
-           prev_cost, new_cost, prev_tags, new_tags, inventory_item_id
+           prev_cost, new_cost, prev_tags, new_tags, inventory_item_id,
+           prev_market_fixed, new_market_fixed
          ) VALUES ${placeholders.join(',')}`,
         values,
       );
@@ -784,6 +849,18 @@ function createPgStore(connectionString: string): Store {
     async saveDemoCatalog(variants) {
       demoCatalog = variants;
     },
+    async getDemoMarkets() {
+      return demoMarkets;
+    },
+    async saveDemoMarkets(markets) {
+      demoMarkets = markets;
+    },
+    async getDemoDiscounts() {
+      return demoDiscounts;
+    },
+    async saveDemoDiscounts(discounts) {
+      demoDiscounts = discounts;
+    },
     async listJobs(shop) {
       const res = await pool.query(
         'SELECT * FROM price_jobs WHERE shop = $1 ORDER BY created_at DESC LIMIT $2',
@@ -801,6 +878,7 @@ function createPgStore(connectionString: string): Store {
         snapshotCount: Number(r.snapshot_count ?? r.affected_count ?? 0),
         createdAt: new Date(r.created_at).toISOString(),
         revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
+        ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
         snapshots: [],
       }));
     },
@@ -822,6 +900,7 @@ function createPgStore(connectionString: string): Store {
         snapshotCount: Number(r.snapshot_count ?? r.affected_count ?? snapshots.length),
         createdAt: new Date(r.created_at).toISOString(),
         revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
+        ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
         snapshots,
       };
     },
@@ -834,8 +913,8 @@ function createPgStore(connectionString: string): Store {
         await client.query(
           `INSERT INTO price_jobs (
              id, shop, kind, title, rule_summary, status, affected_count,
-             has_snapshot, snapshot_count, created_at, reverted_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+             has_snapshot, snapshot_count, market_meta, created_at, reverted_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
           [
             job.id,
             job.shop,
@@ -846,6 +925,7 @@ function createPgStore(connectionString: string): Store {
             job.affectedCount,
             hasSnapshot,
             snapshotCount,
+            job.marketMeta ? JSON.stringify(job.marketMeta) : null,
             job.createdAt,
             job.revertedAt,
           ],

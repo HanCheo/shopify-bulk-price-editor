@@ -1,0 +1,364 @@
+import { applyCharmRounding, roundMoney } from './engine.js';
+import { shopifyGraphql } from './shopify.js';
+import type {
+  MarketCatalogInfo,
+  MarketFixedPrice,
+  MarketPriceRule,
+  ProductVariant,
+  SnapshotItem,
+} from './types.js';
+
+interface RawPriceNode {
+  originType: 'FIXED' | 'RELATIVE';
+  variant: { id: string } | null;
+  price: { amount: string; currencyCode: string };
+  compareAtPrice: { amount: string; currencyCode: string } | null;
+}
+
+interface RawPriceList {
+  id: string;
+  name: string;
+  currency: string;
+  parent: {
+    adjustment: {
+      type: string;
+      value: number;
+    } | null;
+  } | null;
+  prices: {
+    pageInfo: { hasNextPage: boolean; endCursor: string | null };
+    nodes: RawPriceNode[];
+  };
+}
+
+const PRICE_LIST_FIELDS = `
+  id
+  name
+  currency
+  parent {
+    adjustment {
+      type
+      value
+    }
+  }
+  prices(first: 250) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      originType
+      variant { id }
+      price { amount currencyCode }
+      compareAtPrice { amount currencyCode }
+    }
+  }
+`;
+
+function collectFixedPrices(
+  nodes: RawPriceNode[],
+  target: Record<string, MarketFixedPrice>,
+): void {
+  for (const node of nodes) {
+    const variantId = node.variant?.id;
+    if (!variantId) continue;
+    target[variantId] = {
+      variantId,
+      price: Number(node.price.amount),
+      compareAtPrice: node.compareAtPrice ? Number(node.compareAtPrice.amount) : null,
+      originType: node.originType === 'FIXED' ? 'FIXED' : 'RELATIVE',
+    };
+  }
+}
+
+async function hydratePriceList(
+  shop: string,
+  accessToken: string,
+  raw: RawPriceList,
+  catalogId: string,
+  title: string,
+): Promise<MarketCatalogInfo> {
+  const fixedPrices: Record<string, MarketFixedPrice> = {};
+  collectFixedPrices(raw.prices.nodes, fixedPrices);
+
+  let hasNext = raw.prices.pageInfo.hasNextPage;
+  let cursor = raw.prices.pageInfo.endCursor;
+
+  const pageQuery = `
+    query FetchPriceListPrices($id: ID!, $cursor: String) {
+      priceList(id: $id) {
+        prices(first: 250, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            originType
+            variant { id }
+            price { amount currencyCode }
+            compareAtPrice { amount currencyCode }
+          }
+        }
+      }
+    }
+  `;
+
+  while (hasNext && cursor) {
+    const pageData = await shopifyGraphql<{
+      priceList: {
+        prices: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: RawPriceNode[];
+        };
+      } | null;
+    }>(shop, accessToken, pageQuery, { id: raw.id, cursor });
+    const pagePrices = pageData.priceList?.prices;
+    if (!pagePrices) break;
+    collectFixedPrices(pagePrices.nodes, fixedPrices);
+    hasNext = pagePrices.pageInfo.hasNextPage;
+    cursor = pagePrices.pageInfo.endCursor;
+  }
+
+  return {
+    id: catalogId,
+    title,
+    priceListId: raw.id,
+    currencyCode: raw.currency,
+    adjustmentType: raw.parent?.adjustment?.type,
+    adjustmentValue: raw.parent?.adjustment?.value,
+    fixedPrices,
+  };
+}
+
+export async function fetchShopifyMarkets(
+  shop: string,
+  accessToken: string,
+): Promise<MarketCatalogInfo[]> {
+  const catalogsQuery = `
+    query FetchMarketCatalogs {
+      catalogs(first: 25, type: MARKET) {
+        nodes {
+          id
+          title
+          priceList {
+            ${PRICE_LIST_FIELDS}
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await shopifyGraphql<{
+      catalogs: {
+        nodes: Array<{ id: string; title: string; priceList: RawPriceList | null }>;
+      };
+    }>(shop, accessToken, catalogsQuery);
+    const out: MarketCatalogInfo[] = [];
+    for (const c of data.catalogs.nodes) {
+      if (!c.priceList) continue;
+      out.push(await hydratePriceList(shop, accessToken, c.priceList, c.id, c.title));
+    }
+    if (out.length > 0) return out;
+  } catch {
+    // Missing market scope or catalog error falls back to priceLists query
+  }
+
+  const priceListsQuery = `
+    query FetchPriceLists {
+      priceLists(first: 25) {
+        nodes {
+          ${PRICE_LIST_FIELDS}
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await shopifyGraphql<{
+      priceLists: { nodes: RawPriceList[] };
+    }>(shop, accessToken, priceListsQuery);
+    const out: MarketCatalogInfo[] = [];
+    for (const pl of data.priceLists.nodes) {
+      out.push(await hydratePriceList(shop, accessToken, pl, pl.id, pl.name));
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function pushShopifyMarketFixedPrices(
+  shop: string,
+  accessToken: string,
+  priceListId: string,
+  currencyCode: string,
+  updates: Array<{ variantId: string; price: number; compareAtPrice: number | null }>,
+): Promise<void> {
+  const mutation = `
+    mutation PriceListFixedPricesAdd($priceListId: ID!, $prices: [PriceListPriceInput!]!) {
+      priceListFixedPricesAdd(priceListId: $priceListId, prices: $prices) {
+        prices {
+          variant { id }
+          originType
+        }
+        userErrors { field message }
+      }
+    }
+  `;
+
+  for (let i = 0; i < updates.length; i += 100) {
+    const prices = updates.slice(i, i + 100).map((u) => ({
+      variantId: u.variantId,
+      price: { amount: u.price.toFixed(2), currencyCode },
+      compareAtPrice:
+        u.compareAtPrice === null
+          ? null
+          : { amount: u.compareAtPrice.toFixed(2), currencyCode },
+    }));
+    const res = await shopifyGraphql<{
+      priceListFixedPricesAdd: {
+        userErrors: Array<{ field: string[]; message: string }>;
+      };
+    }>(shop, accessToken, mutation, { priceListId, prices });
+    const errs = res.priceListFixedPricesAdd.userErrors;
+    if (errs.length > 0) {
+      throw new Error(errs.map((e) => e.message).join('; '));
+    }
+  }
+}
+
+export async function deleteShopifyMarketFixedPrices(
+  shop: string,
+  accessToken: string,
+  priceListId: string,
+  variantIds: string[],
+): Promise<void> {
+  const mutation = `
+    mutation PriceListFixedPricesDelete($priceListId: ID!, $variantIds: [ID!]!) {
+      priceListFixedPricesDelete(priceListId: $priceListId, variantIds: $variantIds) {
+        deletedFixedPriceVariantIds
+        userErrors { field message }
+      }
+    }
+  `;
+
+  for (let i = 0; i < variantIds.length; i += 100) {
+    const batch = variantIds.slice(i, i + 100);
+    const res = await shopifyGraphql<{
+      priceListFixedPricesDelete: {
+        userErrors: Array<{ field: string[]; message: string }>;
+      };
+    }>(shop, accessToken, mutation, { priceListId, variantIds: batch });
+    const errs = res.priceListFixedPricesDelete.userErrors;
+    if (errs.length > 0) {
+      throw new Error(errs.map((e) => e.message).join('; '));
+    }
+  }
+}
+
+export function computeAutoMarketPrice(basePrice: number, market: MarketCatalogInfo): number {
+  const val = market.adjustmentValue ?? 0;
+  if (market.adjustmentType === 'PERCENTAGE_INCREASE' && val) {
+    return roundMoney(basePrice * (1 + val / 100));
+  }
+  if (market.adjustmentType === 'PERCENTAGE_DECREASE' && val) {
+    return roundMoney(basePrice * (1 - val / 100));
+  }
+  return roundMoney(basePrice);
+}
+
+export function computeMarketPriceSnapshot(
+  variant: ProductVariant,
+  market: MarketCatalogInfo,
+  rule: MarketPriceRule,
+): SnapshotItem {
+  const existing = market.fixedPrices[variant.id];
+  const prevMarketFixed = existing?.originType === 'FIXED';
+  const prevPrice = existing ? existing.price : computeAutoMarketPrice(variant.price, market);
+  const prevCompareAt = existing ? existing.compareAtPrice : null;
+
+  if (rule.mode === 'reset') {
+    const autoPrice = computeAutoMarketPrice(variant.price, market);
+    return {
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice,
+      newPrice: autoPrice,
+      prevCompareAt,
+      newCompareAt: null,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+      prevMarketFixed,
+      newMarketFixed: false,
+    };
+  }
+
+  let rawPrice = prevPrice;
+  switch (rule.op) {
+    case 'keep':
+      rawPrice = prevPrice;
+      break;
+    case 'decrease_pct':
+      rawPrice = prevPrice * (1 - rule.value / 100);
+      break;
+    case 'increase_pct':
+      rawPrice = prevPrice * (1 + rule.value / 100);
+      break;
+    case 'decrease_amt':
+      rawPrice = prevPrice - rule.value;
+      break;
+    case 'increase_amt':
+      rawPrice = prevPrice + rule.value;
+      break;
+    case 'fixed':
+      rawPrice = rule.value;
+      break;
+  }
+
+  const newPrice = applyCharmRounding(rawPrice, rule.rounding);
+  let newCompareAt = prevCompareAt;
+  if (rule.compareAtMode === 'move_current') {
+    newCompareAt = prevPrice > newPrice ? prevPrice : prevCompareAt;
+  } else if (rule.compareAtMode === 'clear') {
+    newCompareAt = null;
+  } else if (rule.compareAtMode === 'add_pct') {
+    newCompareAt = applyCharmRounding(newPrice * (1 + (rule.compareAtPct ?? 25) / 100), rule.rounding);
+  }
+
+  return {
+    productId: variant.productId,
+    variantId: variant.id,
+    productTitle: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    prevPrice,
+    newPrice,
+    prevCompareAt,
+    newCompareAt,
+    prevCost: variant.unitCost,
+    newCost: variant.unitCost,
+    prevTags: variant.tags,
+    newTags: variant.tags,
+    prevMarketFixed,
+    newMarketFixed: true,
+  };
+}
+
+export function summarizeMarketPriceRule(
+  rule: MarketPriceRule,
+  marketTitle: string,
+  currencyCode: string,
+): string {
+  if (rule.mode === 'reset') {
+    return `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`;
+  }
+  const opMap: Record<MarketPriceRule['op'], string> = {
+    keep: 'Keep price',
+    decrease_pct: `-${rule.value}%`,
+    increase_pct: `+${rule.value}%`,
+    decrease_amt: `-${rule.value.toFixed(2)} ${currencyCode}`,
+    increase_amt: `+${rule.value.toFixed(2)} ${currencyCode}`,
+    fixed: `Set ${rule.value.toFixed(2)} ${currencyCode}`,
+  };
+  const parts = [`${marketTitle} (${currencyCode})`, opMap[rule.op]];
+  if (rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
+  return parts.join(' · ');
+}

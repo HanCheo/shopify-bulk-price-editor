@@ -1,16 +1,30 @@
-import { createSandboxCatalog, createSeedSchedules } from '../data/sandboxCatalog';
 import {
+  createSandboxCatalog,
+  createSeedDiscounts,
+  createSeedMarkets,
+  createSeedSchedules,
+} from '../data/sandboxCatalog';
+import {
+  computeMarketPriceSnapshot,
   computePriceChange,
   computeTagChange,
   filterVariants,
+  summarizeAutoDiscount,
   summarizeFilter,
+  summarizeMarketPriceRule,
   summarizePriceRule,
   summarizeTagRule,
 } from './priceEngine';
 import type {
+  AutoDiscount,
   BillingInterval,
   BillingTier,
+  CreateAutoDiscountInput,
   FilterSpec,
+  MarketCatalogInfo,
+  MarketPriceRule,
+  PlanKey,
+  PlanLimits,
   PriceJob,
   PriceRule,
   ProductVariant,
@@ -20,10 +34,30 @@ import type {
 
 const STORAGE_KEY = 'takt_sandbox_v1';
 
+const DEFAULT_FREE_LIMITS: PlanLimits = {
+  name: 'Takt Free',
+  monthlyPrice: 0,
+  annualPrice: 0,
+  trialDays: 0,
+  maxVariantsPerJob: 200,
+  monthlyVariantLimit: 200,
+  maxActiveSchedules: 2,
+  maxAutoDiscounts: 2,
+  allowWeeklySchedule: false,
+  allowNewProductSync: false,
+  allowCostEditor: false,
+  allowMarketPrices: false,
+  maxSnapshotJobs: 3,
+  snapshotRetentionDays: 7,
+  maxSnapshotRows: 600,
+};
+
 interface SandboxState {
   variants: ProductVariant[];
   jobs: PriceJob[];
   schedules: ScheduledSale[];
+  markets?: MarketCatalogInfo[];
+  discounts?: AutoDiscount[];
 }
 
 export interface WorkspaceSnapshot {
@@ -32,6 +66,11 @@ export interface WorkspaceSnapshot {
   variants: ProductVariant[];
   jobs: PriceJob[];
   schedules: ScheduledSale[];
+  markets: MarketCatalogInfo[];
+  discounts: AutoDiscount[];
+  plan: PlanKey;
+  limits: PlanLimits;
+  monthlyVariantCount: number;
 }
 
 let backendAvailable = true;
@@ -103,6 +142,8 @@ function loadSandbox(): SandboxState {
       return {
         ...parsed,
         jobs: (parsed.jobs ?? []).map(normalizeJob),
+        markets: parsed.markets ?? createSeedMarkets(),
+        discounts: parsed.discounts ?? createSeedDiscounts(),
       };
     }
   } catch {
@@ -112,6 +153,8 @@ function loadSandbox(): SandboxState {
     variants: createSandboxCatalog(),
     jobs: [],
     schedules: createSeedSchedules(),
+    markets: createSeedMarkets(),
+    discounts: createSeedDiscounts(),
   };
   saveSandbox(initial);
   return initial;
@@ -130,10 +173,13 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
 
   if (canUseBackend()) {
     try {
-      const [prodRes, jobsRes, schedRes] = await Promise.all([
+      const [prodRes, jobsRes, schedRes, marketsRes, discountsRes, billingRes] = await Promise.all([
         apiFetch(`/api/products?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/jobs?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/schedules?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/markets?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/discounts?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/billing/status?shop=${encodeURIComponent(shop)}`),
       ]);
       const isJson = (prodRes.headers.get('content-type') ?? '').includes('application/json');
       if (prodRes.ok && jobsRes.ok && schedRes.ok && isJson) {
@@ -145,12 +191,31 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
         };
         const jobsData = (await jobsRes.json()) as { jobs: PriceJob[] };
         const schedData = (await schedRes.json()) as { schedules: ScheduledSale[] };
+        const marketsData = marketsRes.ok
+          ? ((await marketsRes.json()) as { markets: MarketCatalogInfo[] })
+          : { markets: [] };
+        const discountsData = discountsRes.ok
+          ? ((await discountsRes.json()) as { discounts: AutoDiscount[] })
+          : { discounts: [] };
+        const billingData = billingRes.ok
+          ? ((await billingRes.json()) as {
+              plan: PlanKey;
+              limits: PlanLimits;
+              monthlyVariantCount: number;
+            })
+          : { plan: 'free' as const, limits: DEFAULT_FREE_LIMITS, monthlyVariantCount: 0 };
+
         return {
           mode: prodData.connected ? 'live' : 'sandbox',
           shop: prodData.shop || shop,
           variants: prodData.variants,
           jobs: jobsData.jobs.map(normalizeJob),
           schedules: schedData.schedules,
+          markets: marketsData.markets,
+          discounts: discountsData.discounts,
+          plan: billingData.plan,
+          limits: billingData.limits,
+          monthlyVariantCount: billingData.monthlyVariantCount,
         };
       }
       if (isEmbeddedShopify()) {
@@ -170,6 +235,11 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
     variants: sb.variants,
     jobs: sb.jobs,
     schedules: sb.schedules,
+    markets: sb.markets ?? createSeedMarkets(),
+    discounts: sb.discounts ?? createSeedDiscounts(),
+    plan: 'free',
+    limits: DEFAULT_FREE_LIMITS,
+    monthlyVariantCount: 0,
   };
 }
 
@@ -198,6 +268,8 @@ export function resetSandboxState(): WorkspaceSnapshot {
     variants: createSandboxCatalog(),
     jobs: [],
     schedules: createSeedSchedules(),
+    markets: createSeedMarkets(),
+    discounts: createSeedDiscounts(),
   };
   saveSandbox(fresh);
   return {
@@ -206,6 +278,11 @@ export function resetSandboxState(): WorkspaceSnapshot {
     variants: fresh.variants,
     jobs: fresh.jobs,
     schedules: fresh.schedules,
+    markets: fresh.markets ?? [],
+    discounts: fresh.discounts ?? [],
+    plan: 'free',
+    limits: DEFAULT_FREE_LIMITS,
+    monthlyVariantCount: 0,
   };
 }
 
@@ -326,18 +403,183 @@ export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot
   const sb = loadSandbox();
   const job = sb.jobs.find((j) => j.id === jobId);
   if (job && job.status === 'applied' && job.hasSnapshot) {
-    const byId = new Map(job.snapshots.map((s) => [s.variantId, s]));
-    sb.variants = sb.variants.map((v) => {
-      const s = byId.get(v.id);
-      if (!s) return v;
-      return job.kind === 'tags'
-        ? { ...v, tags: s.prevTags }
-        : { ...v, price: s.prevPrice, compareAtPrice: s.prevCompareAt, unitCost: s.prevCost };
-    });
+    if (job.kind === 'market_price' && job.marketMeta) {
+      const markets = sb.markets ?? createSeedMarkets();
+      sb.markets = markets.map((m) => {
+        if (m.priceListId !== job.marketMeta!.priceListId) return m;
+        const nextFixed = { ...m.fixedPrices };
+        for (const s of job.snapshots) {
+          if (s.prevMarketFixed) {
+            nextFixed[s.variantId] = {
+              variantId: s.variantId,
+              price: s.prevPrice,
+              compareAtPrice: s.prevCompareAt,
+              originType: 'FIXED',
+            };
+          } else {
+            delete nextFixed[s.variantId];
+          }
+        }
+        return { ...m, fixedPrices: nextFixed };
+      });
+    } else {
+      const byId = new Map(job.snapshots.map((s) => [s.variantId, s]));
+      sb.variants = sb.variants.map((v) => {
+        const s = byId.get(v.id);
+        if (!s) return v;
+        return job.kind === 'tags'
+          ? { ...v, tags: s.prevTags }
+          : { ...v, price: s.prevPrice, compareAtPrice: s.prevCompareAt, unitCost: s.prevCost };
+      });
+    }
     job.status = 'reverted';
     job.revertedAt = new Date().toISOString();
     saveSandbox(sb);
   }
+  return loadWorkspace();
+}
+
+export async function runMarketPriceEdit(params: {
+  title: string;
+  priceListId: string;
+  targets: ProductVariant[];
+  rule: MarketPriceRule;
+}): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/jobs/market-price', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shop,
+        title: params.title,
+        priceListId: params.priceListId,
+        filter: { variantIds: params.targets.map((v) => v.id) },
+        rule: params.rule,
+      }),
+    });
+    if (!res.ok) throw new Error(await readApiError(res));
+    return loadWorkspace();
+  }
+
+  const sb = loadSandbox();
+  const markets = sb.markets ?? createSeedMarkets();
+  const market = markets.find((m) => m.priceListId === params.priceListId);
+  if (!market) throw new Error('Selected market price list was not found');
+
+  const snapshots = params.targets.map((v) => computeMarketPriceSnapshot(v, market, params.rule));
+  sb.markets = markets.map((m) => {
+    if (m.priceListId !== market.priceListId) return m;
+    const nextFixed = { ...m.fixedPrices };
+    for (const s of snapshots) {
+      if (params.rule.mode === 'reset') {
+        delete nextFixed[s.variantId];
+      } else {
+        nextFixed[s.variantId] = {
+          variantId: s.variantId,
+          price: s.newPrice,
+          compareAtPrice: s.newCompareAt,
+          originType: 'FIXED',
+        };
+      }
+    }
+    return { ...m, fixedPrices: nextFixed };
+  });
+
+  const job: PriceJob = {
+    id: `job_${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'market_price',
+    title: params.title || 'Market Price Update',
+    ruleSummary: summarizeMarketPriceRule(params.rule, market.title, market.currencyCode),
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    marketMeta: {
+      priceListId: market.priceListId,
+      marketTitle: market.title,
+      currencyCode: market.currencyCode,
+    },
+    snapshots,
+  };
+  sb.jobs.unshift(job);
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function createAutoDiscount(
+  input: CreateAutoDiscountInput,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/discounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, ...input }),
+    });
+    if (!res.ok) throw new Error(await readApiError(res));
+    return loadWorkspace();
+  }
+
+  const sb = loadSandbox();
+  const productIds =
+    input.scope === 'all' ? [] : Array.from(new Set(input.productIds)).slice(0, 250);
+  if (input.scope === 'products' && productIds.length === 0) {
+    throw new Error('Select at least one product when discount scope is specific products');
+  }
+  const discount: AutoDiscount = {
+    id: `gid://shopify/DiscountAutomaticNode/${Math.random().toString(36).slice(2, 10)}`,
+    title: input.title.trim(),
+    status: new Date(input.startsAt).getTime() > Date.now() ? 'SCHEDULED' : 'ACTIVE',
+    valueType: input.valueType,
+    value: Number(input.value),
+    scope: input.scope,
+    productIds,
+    productCount: productIds.length,
+    startsAt: new Date(input.startsAt).toISOString(),
+    endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
+    combinesWith: input.combinesWith,
+    summary: summarizeAutoDiscount(input),
+  };
+  sb.discounts = [discount, ...(sb.discounts ?? createSeedDiscounts())];
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function triggerAutoDiscountAction(
+  id: string,
+  action: 'activate' | 'deactivate' | 'delete',
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch(
+      `/api/discounts/${encodeURIComponent(id)}/action?shop=${encodeURIComponent(shop)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      },
+    );
+    if (!res.ok) throw new Error(await readApiError(res));
+    return loadWorkspace();
+  }
+
+  const sb = loadSandbox();
+  const existing = sb.discounts ?? createSeedDiscounts();
+  sb.discounts =
+    action === 'delete'
+      ? existing.filter((d) => d.id !== id)
+      : existing.map((d) =>
+          d.id === id
+            ? { ...d, status: action === 'activate' ? ('ACTIVE' as const) : ('EXPIRED' as const) }
+            : d,
+        );
+  saveSandbox(sb);
   return loadWorkspace();
 }
 
