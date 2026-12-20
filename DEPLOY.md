@@ -14,19 +14,25 @@ PricePulse ships with `shopify.app.toml`, `Dockerfile`, `fly.toml`, `render.yaml
 Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-instances=0` and a free PostgreSQL database in `us-east-1` (Supabase or Neon) to minimize cross-region latency.
 
 1. Create a free PostgreSQL database in `us-east-1` (Supabase Transaction/Session pooler or Neon pooled connection string with `sslmode=require`).
-2. Generate a random `CRON_SECRET` (`openssl rand -hex 32`) and enable the required GCP APIs once:
+2. Isolate your personal Google Cloud credentials so deployments never target an unintended default account or project—either pass explicit `GCP_ACCOUNT` and `GCP_PROJECT` environment variables per command (enforced by `./scripts/deploy-cloudrun.sh`) or create a dedicated `gcloud` named configuration (`gcloud config configurations create personal && gcloud auth login`).
+3. Enable the required GCP APIs once on your personal project:
    ```sh
-   gcloud services enable run.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com
+   export GCP_ACCOUNT="you@gmail.com"
+   export GCP_PROJECT="your-personal-gcp-project"
+   gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" \
+     services enable run.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com
    ```
-3. Deploy Cloud Run and configure the `pricepulse-sale-tick` Cloud Scheduler job:
+4. Deploy Cloud Run and configure the `pricepulse-sale-tick` Cloud Scheduler job:
    ```sh
+   export GCP_ACCOUNT="you@gmail.com"
+   export GCP_PROJECT="your-personal-gcp-project"
    export SHOPIFY_API_KEY=...
    export SHOPIFY_API_SECRET=...
    export DATABASE_URL="postgres://..."
    export CRON_SECRET="$(openssl rand -hex 32)"
    ./scripts/deploy-cloudrun.sh
    ```
-4. **Free-tier scheduler cadence tip (`Supabase` vs `Neon`):**
+5. **Free-tier scheduler cadence tip (`Supabase` vs `Neon`):**
    - **Supabase (default `*/5 * * * *`):** Free databases stay always-on, so polling `POST /api/cron/tick` every 5 minutes keeps flash-sale start/revert responsive while staying inside Cloud Scheduler's 3 free jobs/account and Cloud Run's free tier.
    - **Neon (`SCHEDULER_CRON="*/15 * * * *"`):** Free Neon computes auto-suspend after 5 minutes of inactivity and have a monthly compute-hour budget. Set `SCHEDULER_CRON="*/15 * * * *"` (or pause the job when no sales are scheduled) so cron pings do not keep Neon compute awake continuously.
 

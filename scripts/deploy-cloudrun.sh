@@ -7,17 +7,29 @@ SCOPES="${SCOPES:-read_products,write_products}"
 # For Neon free tier (compute-hour auto-suspend), set SCHEDULER_CRON="*/15 * * * *".
 SCHEDULER_CRON="${SCHEDULER_CRON:-*/5 * * * *}"
 
+: "${GCP_ACCOUNT:?Set GCP_ACCOUNT (personal Google account email, e.g. you@gmail.com)}"
+: "${GCP_PROJECT:?Set GCP_PROJECT (personal GCP project ID)}"
 : "${SHOPIFY_API_KEY:?Set SHOPIFY_API_KEY}"
 : "${SHOPIFY_API_SECRET:?Set SHOPIFY_API_SECRET}"
 : "${DATABASE_URL:?Set DATABASE_URL (Supabase or Neon us-east-1 connection string)}"
 : "${CRON_SECRET:?Set CRON_SECRET}"
+
+# Always pass explicit account/project flags so gcloud never uses global defaults.
+GCLOUD_ARGS=(--account="$GCP_ACCOUNT" --project="$GCP_PROJECT")
+
+echo "=== Deploying PricePulse to GCP Cloud Run ==="
+echo "  GCP Account : ${GCP_ACCOUNT}"
+echo "  GCP Project : ${GCP_PROJECT}"
+echo "  Region      : ${REGION}"
+echo "  Cron        : ${SCHEDULER_CRON}"
+echo "=============================================="
 
 ENV_VARS="^@^NODE_ENV=production@SCOPES=${SCOPES}@DISABLE_LOCAL_SCHEDULER=true@SHOPIFY_API_KEY=${SHOPIFY_API_KEY}@SHOPIFY_API_SECRET=${SHOPIFY_API_SECRET}@DATABASE_URL=${DATABASE_URL}@CRON_SECRET=${CRON_SECRET}"
 if [[ -n "${HOST:-}" ]]; then
   ENV_VARS="${ENV_VARS}@HOST=${HOST}"
 fi
 
-gcloud run deploy pricepulse \
+gcloud "${GCLOUD_ARGS[@]}" run deploy pricepulse \
   --source . \
   --region "$REGION" \
   --min-instances=0 \
@@ -27,26 +39,26 @@ gcloud run deploy pricepulse \
   --allow-unauthenticated \
   --set-env-vars "$ENV_VARS"
 
-SERVICE_URL="$(gcloud run services describe pricepulse --region "$REGION" --format='value(status.url)')"
+SERVICE_URL="$(gcloud "${GCLOUD_ARGS[@]}" run services describe pricepulse --region "$REGION" --format='value(status.url)')"
 
 if [[ -z "${HOST:-}" ]]; then
-  gcloud run services update pricepulse \
+  gcloud "${GCLOUD_ARGS[@]}" run services update pricepulse \
     --region "$REGION" \
     --update-env-vars "HOST=${SERVICE_URL}"
 fi
 
 echo "Scheduler command:"
-echo "  gcloud scheduler jobs create http pricepulse-sale-tick --location=\"$REGION\" --schedule=\"$SCHEDULER_CRON\" --uri=\"${SERVICE_URL}/api/cron/tick\" --http-method=POST --headers=\"X-Cron-Secret=\\\$CRON_SECRET\""
+echo "  gcloud --account=\"$GCP_ACCOUNT\" --project=\"$GCP_PROJECT\" scheduler jobs create http pricepulse-sale-tick --location=\"$REGION\" --schedule=\"$SCHEDULER_CRON\" --uri=\"${SERVICE_URL}/api/cron/tick\" --http-method=POST --headers=\"X-Cron-Secret=\\\$CRON_SECRET\""
 
-if gcloud scheduler jobs describe pricepulse-sale-tick --location="$REGION" >/dev/null 2>&1; then
-  gcloud scheduler jobs update http pricepulse-sale-tick \
+if gcloud "${GCLOUD_ARGS[@]}" scheduler jobs describe pricepulse-sale-tick --location="$REGION" >/dev/null 2>&1; then
+  gcloud "${GCLOUD_ARGS[@]}" scheduler jobs update http pricepulse-sale-tick \
     --location="$REGION" \
     --schedule="$SCHEDULER_CRON" \
     --uri="${SERVICE_URL}/api/cron/tick" \
     --http-method=POST \
     --update-headers="X-Cron-Secret=${CRON_SECRET}"
 else
-  gcloud scheduler jobs create http pricepulse-sale-tick \
+  gcloud "${GCLOUD_ARGS[@]}" scheduler jobs create http pricepulse-sale-tick \
     --location="$REGION" \
     --schedule="$SCHEDULER_CRON" \
     --uri="${SERVICE_URL}/api/cron/tick" \
