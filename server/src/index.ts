@@ -11,6 +11,7 @@ import {
   revertScheduledSale,
   runSchedulerTick,
   startScheduler,
+  syncActiveSchedulesForShop,
 } from './scheduler.js';
 import {
   BILLING_PLANS,
@@ -51,6 +52,23 @@ function resolveHost(req: express.Request): string {
 
 function errorStatus(err: unknown): number {
   return err instanceof PlanLimitError ? err.statusCode : 500;
+}
+
+function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isValidHhmm(value: string): boolean {
+  const m = /^(\d{2}):(\d{2})$/.exec(value);
+  if (!m) return false;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h >= 0 && h <= 23 && min >= 0 && min <= 59;
 }
 
 const useExternalScheduler =
@@ -288,6 +306,10 @@ app.post('/api/webhooks/:topic', async (req, res) => {
   const topic = req.params.topic;
   if ((topic === 'uninstalled' || topic === 'shop-redact') && shop) {
     await store.deleteShop(shop);
+  } else if ((topic === 'products-create' || topic === 'products-update') && shop) {
+    void syncActiveSchedulesForShop(store, shop).catch((err) => {
+      console.error(`[webhook:${topic}] schedule sync failed for ${shop}:`, err);
+    });
   }
   res.status(200).json({ ok: true });
 });
@@ -396,22 +418,84 @@ app.get('/api/schedules', requireEmbeddedSession, async (_req, res) => {
 
 app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
-  const { name, filter, rule, startsAt, endsAt, autoRevert = true } = req.body as {
+  const {
+    name,
+    filter,
+    rule,
+    scheduleType = 'once',
+    timezone,
+    weeklyDays,
+    weeklyStartTime,
+    weeklyEndTime,
+    syncNewProducts = false,
+    startsAt = '',
+    endsAt = '',
+    autoRevert = true,
+  } = req.body as {
     name: string;
     filter: FilterSpec;
     rule: PriceRule;
-    startsAt: string;
-    endsAt: string;
+    scheduleType?: 'once' | 'weekly';
+    timezone?: string;
+    weeklyDays?: number[];
+    weeklyStartTime?: string;
+    weeklyEndTime?: string;
+    syncNewProducts?: boolean;
+    startsAt?: string;
+    endsAt?: string;
     autoRevert?: boolean;
   };
-  if (!name?.trim() || !startsAt || !endsAt) {
-    res.status(400).json({ error: 'name, startsAt, and endsAt are required' });
+  if (!name?.trim()) {
+    res.status(400).json({ error: 'name is required' });
+    return;
+  }
+  const resolvedTz = timezone?.trim() || 'UTC';
+  if (scheduleType === 'weekly') {
+    if (
+      !Array.isArray(weeklyDays) ||
+      weeklyDays.length === 0 ||
+      weeklyDays.some((d) => !Number.isInteger(d) || d < 0 || d > 6) ||
+      !weeklyStartTime ||
+      !weeklyEndTime ||
+      !isValidHhmm(weeklyStartTime) ||
+      !isValidHhmm(weeklyEndTime) ||
+      weeklyStartTime === weeklyEndTime
+    ) {
+      res.status(400).json({
+        error:
+          'weeklyDays (0-6), valid HH:mm weeklyStartTime, and distinct weeklyEndTime are required for weekly schedules',
+      });
+      return;
+    }
+    if (!isValidTimeZone(resolvedTz)) {
+      res.status(400).json({ error: `Invalid timezone: ${resolvedTz}` });
+      return;
+    }
+  } else if (
+    !startsAt ||
+    !endsAt ||
+    Number.isNaN(new Date(startsAt).getTime()) ||
+    Number.isNaN(new Date(endsAt).getTime()) ||
+    new Date(endsAt).getTime() <= new Date(startsAt).getTime()
+  ) {
+    res.status(400).json({ error: 'Valid startsAt and endsAt timestamps (endsAt > startsAt) are required' });
     return;
   }
 
   if (process.env.SHOPIFY_API_KEY?.trim()) {
     const session = await store.getShop(shop);
-    const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+    const plan = normalizePlan(session?.plan);
+    const limits = PLAN_LIMITS[plan];
+    const allowWeekly =
+      'allowWeeklySchedule' in limits && typeof limits.allowWeeklySchedule === 'boolean'
+        ? limits.allowWeeklySchedule
+        : plan === 'pro' || String(plan) === 'scale';
+    if (scheduleType === 'weekly' && !allowWeekly) {
+      res.status(402).json({
+        error: `${limits.name} does not include recurring weekly schedules. Upgrade to Takt Pro or Scale.`,
+      });
+      return;
+    }
     const existingSchedules = await store.listSchedules(shop);
     const activeCount = existingSchedules.filter((s) => s.status !== 'reverted').length;
     if (activeCount >= limits.maxActiveSchedules) {
@@ -428,6 +512,13 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     name: name.trim(),
     filter: filter ?? {},
     rule,
+    scheduleType,
+    timezone: scheduleType === 'weekly' ? resolvedTz : timezone,
+    weeklyDays: scheduleType === 'weekly' ? Array.from(new Set(weeklyDays)).sort() : undefined,
+    weeklyStartTime: scheduleType === 'weekly' ? weeklyStartTime : undefined,
+    weeklyEndTime: scheduleType === 'weekly' ? weeklyEndTime : undefined,
+    lastTriggeredWindowKey: null,
+    syncNewProducts: Boolean(syncNewProducts),
     startsAt,
     endsAt,
     autoRevert,

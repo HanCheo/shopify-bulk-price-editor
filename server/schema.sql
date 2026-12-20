@@ -52,8 +52,11 @@ CREATE TABLE IF NOT EXISTS price_snapshots (
   prev_cost DOUBLE PRECISION,
   new_cost DOUBLE PRECISION,
   prev_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
-  new_tags JSONB NOT NULL DEFAULT '[]'::jsonb
+  new_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  inventory_item_id TEXT
 );
+
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS inventory_item_id TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_price_snapshots_job
   ON price_snapshots (job_id);
@@ -64,13 +67,30 @@ CREATE TABLE IF NOT EXISTS scheduled_sales (
   name TEXT NOT NULL,
   filter_json JSONB NOT NULL,
   rule_json JSONB NOT NULL,
-  starts_at TIMESTAMPTZ NOT NULL,
-  ends_at TIMESTAMPTZ NOT NULL,
+  schedule_type TEXT NOT NULL DEFAULT 'once',
+  timezone TEXT,
+  weekly_days JSONB,
+  weekly_start_time TEXT,
+  weekly_end_time TEXT,
+  last_triggered_window_key TEXT,
+  sync_new_products BOOLEAN NOT NULL DEFAULT FALSE,
+  starts_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
   auto_revert BOOLEAN NOT NULL DEFAULT TRUE,
   status TEXT NOT NULL CHECK (status IN ('scheduled', 'active', 'reverted')),
   job_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS schedule_type TEXT NOT NULL DEFAULT 'once';
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS timezone TEXT;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS weekly_days JSONB;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS weekly_start_time TEXT;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS weekly_end_time TEXT;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS last_triggered_window_key TEXT;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS sync_new_products BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE scheduled_sales ALTER COLUMN starts_at DROP NOT NULL;
+ALTER TABLE scheduled_sales ALTER COLUMN ends_at DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_sales_due
   ON scheduled_sales (status, starts_at, ends_at);

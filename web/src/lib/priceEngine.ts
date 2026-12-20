@@ -23,21 +23,67 @@ export function applyCharmRounding(price: number, rounding: CharmRounding): numb
   return roundMoney(Math.max(1, Math.round(price)));
 }
 
-export function filterVariants(variants: ProductVariant[], filter: FilterSpec): ProductVariant[] {
-  const q = filter.search.trim().toLowerCase();
-  const minP = filter.minPrice.trim() !== '' ? Number(filter.minPrice) : null;
-  const maxP = filter.maxPrice.trim() !== '' ? Number(filter.maxPrice) : null;
+function parseOptNum(value: number | string | undefined): number | null {
+  if (value === undefined || value === null || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(String(value).trim());
+  return Number.isFinite(num) ? num : null;
+}
+
+export function filterVariants(
+  variants: ProductVariant[],
+  filter: FilterSpec & { variantIds?: string[] },
+): ProductVariant[] {
+  const q = (filter.search ?? '').trim().toLowerCase();
+  const minP = parseOptNum(filter.minPrice);
+  const maxP = parseOptNum(filter.maxPrice);
+  const minInv = parseOptNum(filter.minInventory);
+  const maxInv = parseOptNum(filter.maxInventory);
+  const minMargin = parseOptNum(filter.minMarginPct);
+  const maxMargin = parseOptNum(filter.maxMarginPct);
+  const multiTags = (filter.tags ?? []).map((t) => t.trim()).filter(Boolean);
+  const excludeTag = (filter.excludeTag ?? '').trim();
 
   return variants.filter((v) => {
+    if (filter.variantIds && filter.variantIds.length > 0 && !filter.variantIds.includes(v.id)) {
+      return false;
+    }
     if (q) {
       const hay = `${v.productTitle} ${v.variantTitle} ${v.sku} ${v.vendor} ${v.tags.join(' ')}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     if (filter.collection && !v.collections.includes(filter.collection)) return false;
     if (filter.vendor && v.vendor !== filter.vendor) return false;
+    if (filter.productType && v.productType !== filter.productType) return false;
+    if (filter.status && v.status !== filter.status) return false;
     if (filter.tag && !v.tags.includes(filter.tag)) return false;
-    if (minP !== null && !Number.isNaN(minP) && v.price < minP) return false;
-    if (maxP !== null && !Number.isNaN(maxP) && v.price > maxP) return false;
+    if (multiTags.length > 0) {
+      const match =
+        filter.tagMatchMode === 'all'
+          ? multiTags.every((t) => v.tags.includes(t))
+          : multiTags.some((t) => v.tags.includes(t));
+      if (!match) return false;
+    }
+    if (excludeTag && v.tags.includes(excludeTag)) return false;
+    if (minP !== null && v.price < minP) return false;
+    if (maxP !== null && v.price > maxP) return false;
+    if (minInv !== null && (v.inventoryQuantity === undefined || v.inventoryQuantity < minInv)) {
+      return false;
+    }
+    if (maxInv !== null && (v.inventoryQuantity === undefined || v.inventoryQuantity > maxInv)) {
+      return false;
+    }
+    if (minMargin !== null || maxMargin !== null) {
+      const marginPct = calcMarginPct(v.price, v.unitCost);
+      if (marginPct === null) return false;
+      if (minMargin !== null && marginPct < minMargin) return false;
+      if (maxMargin !== null && marginPct > maxMargin) return false;
+    }
+    if (filter.hasCompareAt === 'yes' && (v.compareAtPrice === null || v.compareAtPrice <= 0)) {
+      return false;
+    }
+    if (filter.hasCompareAt === 'no' && v.compareAtPrice !== null && v.compareAtPrice > 0) {
+      return false;
+    }
     return true;
   });
 }
@@ -53,6 +99,9 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
   const val = Number.isFinite(rule.value) ? rule.value : 0;
   let rawPrice = variant.price;
   switch (rule.op) {
+    case 'keep':
+      rawPrice = variant.price;
+      break;
     case 'decrease_pct':
       rawPrice = variant.price * (1 - val / 100);
       break;
@@ -70,13 +119,14 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
       break;
   }
 
-  const unclampedPrice = applyCharmRounding(rawPrice, rule.rounding);
+  const unclampedPrice =
+    rule.op === 'keep' ? roundMoney(variant.price) : applyCharmRounding(rawPrice, rule.rounding);
   let newPrice = unclampedPrice;
   let guardrail: 'none' | 'skipped' | 'clamped' = 'none';
 
   let newCost = variant.unitCost;
   const costVal = Number.isFinite(rule.unitCostValue) ? rule.unitCostValue : 0;
-  if (rule.unitCostOp === 'set' && costVal > 0) {
+  if (rule.unitCostOp === 'set' && costVal >= 0) {
     newCost = roundMoney(costVal);
   } else if (rule.unitCostOp === 'adjust_pct' && variant.unitCost !== null) {
     newCost = roundMoney(variant.unitCost * (1 + costVal / 100));
@@ -185,17 +235,31 @@ export function summarizeFilter(filter: FilterSpec, selectedCount?: number): str
   const parts: string[] = [];
   if (filter.collection) parts.push(`Collection: ${filter.collection}`);
   if (filter.vendor) parts.push(`Vendor: ${filter.vendor}`);
+  if (filter.productType) parts.push(`Type: ${filter.productType}`);
+  if (filter.status) parts.push(`Status: ${filter.status}`);
   if (filter.tag) parts.push(`Tag: ${filter.tag}`);
+  if (filter.tags && filter.tags.length > 0) {
+    parts.push(`Tags (${filter.tagMatchMode ?? 'any'}): ${filter.tags.join(', ')}`);
+  }
+  if (filter.excludeTag) parts.push(`Exclude: ${filter.excludeTag}`);
   if (filter.search) parts.push(`Query: "${filter.search}"`);
   if (filter.minPrice || filter.maxPrice) {
     parts.push(`$${filter.minPrice || '0'}-$${filter.maxPrice || '∞'}`);
   }
+  if (filter.minInventory || filter.maxInventory) {
+    parts.push(`Inv: ${filter.minInventory || '0'}-${filter.maxInventory || '∞'}`);
+  }
+  if (filter.minMarginPct || filter.maxMarginPct) {
+    parts.push(`Margin: ${filter.minMarginPct || '-∞'}%-${filter.maxMarginPct || '∞'}%`);
+  }
+  if (filter.hasCompareAt) parts.push(`Compare-at: ${filter.hasCompareAt}`);
   if (selectedCount !== undefined) parts.push(`${selectedCount} variants`);
   return parts.length > 0 ? parts.join(' · ') : 'All catalog variants';
 }
 
 export function summarizePriceRule(rule: PriceRule): string {
   const opMap: Record<PriceRule['op'], string> = {
+    keep: 'Keep price',
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
     decrease_amt: `-$${rule.value.toFixed(2)}`,
@@ -203,12 +267,17 @@ export function summarizePriceRule(rule: PriceRule): string {
     fixed: `Set $${rule.value.toFixed(2)}`,
   };
   const parts = [opMap[rule.op]];
-  if (rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
+  if (rule.op !== 'keep' && rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
   if (rule.compareAtMode === 'move_current') parts.push('compare-at <- current');
   if (rule.compareAtMode === 'clear') parts.push('clear compare-at');
   if (rule.compareAtMode === 'add_pct') parts.push(`compare-at +${rule.compareAtPct}%`);
   if (rule.marginFloorPct && rule.marginFloorPct > 0) {
     parts.push(`min ${rule.marginFloorPct}% margin (${rule.marginFloorMode})`);
+  }
+  if (rule.unitCostOp === 'set') {
+    parts.push(`cost $${rule.unitCostValue.toFixed(2)}`);
+  } else if (rule.unitCostOp === 'adjust_pct') {
+    parts.push(`cost ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`);
   }
   return parts.join(' · ');
 }

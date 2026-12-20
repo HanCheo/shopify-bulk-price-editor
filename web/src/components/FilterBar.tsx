@@ -1,4 +1,5 @@
-import { RotateCcw, Search } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import type { FilterSpec, ProductVariant } from '../types';
 
 interface Props {
@@ -15,9 +16,19 @@ export const EMPTY_FILTER: FilterSpec = {
   search: '',
   collection: '',
   vendor: '',
+  productType: '',
+  status: '',
   tag: '',
+  tags: [],
+  tagMatchMode: 'any',
+  excludeTag: '',
   minPrice: '',
   maxPrice: '',
+  minInventory: '',
+  maxInventory: '',
+  minMarginPct: '',
+  maxMarginPct: '',
+  hasCompareAt: '',
 };
 
 export function FilterBar({
@@ -29,17 +40,34 @@ export function FilterBar({
   onSelectAllFiltered,
   onClearSelection,
 }: Props) {
+  const [showMore, setShowMore] = useState(false);
+
   const collections = Array.from(new Set(variants.flatMap((v) => v.collections))).sort();
   const vendors = Array.from(new Set(variants.map((v) => v.vendor))).sort();
+  const productTypes = Array.from(
+    new Set(variants.map((v) => v.productType).filter(Boolean)),
+  ).sort();
   const tags = Array.from(new Set(variants.flatMap((v) => v.tags))).sort();
 
-  const hasFilters =
+  const advancedCount = [
+    filter.productType,
+    filter.status,
+    filter.hasCompareAt,
+    filter.minInventory || filter.maxInventory,
+    filter.minMarginPct || filter.maxMarginPct,
+    filter.tags.length > 0 ? '1' : '',
+    filter.excludeTag,
+  ].filter(Boolean).length;
+
+  const hasFilters = Boolean(
     filter.search ||
-    filter.collection ||
-    filter.vendor ||
-    filter.tag ||
-    filter.minPrice ||
-    filter.maxPrice;
+      filter.collection ||
+      filter.vendor ||
+      filter.tag ||
+      filter.minPrice ||
+      filter.maxPrice ||
+      advancedCount > 0,
+  );
 
   return (
     <div className="filter-bar">
@@ -160,6 +188,217 @@ export function FilterBar({
         </button>
       </div>
 
+      {showMore && (
+        <div className="filter-advanced">
+          <div className="filter-advanced-grid">
+            <div className="field">
+              <label className="field-label" htmlFor="filter-type">
+                Product type
+              </label>
+              <select
+                id="filter-type"
+                className="select"
+                value={filter.productType}
+                onChange={(e) => onChange({ ...filter, productType: e.target.value })}
+              >
+                <option value="">All types</option>
+                {productTypes.map((pt) => (
+                  <option key={pt} value={pt}>
+                    {pt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-status">
+                Status
+              </label>
+              <select
+                id="filter-status"
+                className="select"
+                value={filter.status}
+                onChange={(e) =>
+                  onChange({ ...filter, status: e.target.value as FilterSpec['status'] })
+                }
+              >
+                <option value="">All statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="DRAFT">Draft</option>
+                <option value="ARCHIVED">Archived</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-compare-at">
+                Compare-at
+              </label>
+              <select
+                id="filter-compare-at"
+                className="select"
+                value={filter.hasCompareAt}
+                onChange={(e) =>
+                  onChange({
+                    ...filter,
+                    hasCompareAt: e.target.value as FilterSpec['hasCompareAt'],
+                  })
+                }
+              >
+                <option value="">Any</option>
+                <option value="yes">Has compare-at</option>
+                <option value="no">No compare-at</option>
+              </select>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-exclude-tag">
+                Exclude tag (NOT)
+              </label>
+              <select
+                id="filter-exclude-tag"
+                className="select"
+                value={filter.excludeTag}
+                onChange={(e) => onChange({ ...filter, excludeTag: e.target.value })}
+              >
+                <option value="">None</option>
+                {tags.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-min-inv">
+                Min inv
+              </label>
+              <input
+                id="filter-min-inv"
+                className="input tabular"
+                type="number"
+                min="0"
+                placeholder="0"
+                value={filter.minInventory}
+                onChange={(e) => onChange({ ...filter, minInventory: e.target.value })}
+              />
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-max-inv">
+                Max inv
+              </label>
+              <input
+                id="filter-max-inv"
+                className="input tabular"
+                type="number"
+                min="0"
+                placeholder="999"
+                value={filter.maxInventory}
+                onChange={(e) => onChange({ ...filter, maxInventory: e.target.value })}
+              />
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-min-margin">
+                Min margin %
+              </label>
+              <input
+                id="filter-min-margin"
+                className="input tabular"
+                type="number"
+                placeholder="0"
+                value={filter.minMarginPct}
+                onChange={(e) => onChange({ ...filter, minMarginPct: e.target.value })}
+              />
+            </div>
+
+            <div className="field">
+              <label className="field-label" htmlFor="filter-max-margin">
+                Max margin %
+              </label>
+              <input
+                id="filter-max-margin"
+                className="input tabular"
+                type="number"
+                placeholder="100"
+                value={filter.maxMarginPct}
+                onChange={(e) => onChange({ ...filter, maxMarginPct: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="filter-tag-row">
+            <div className="field" style={{ minWidth: 190 }}>
+              <label className="field-label" htmlFor="filter-multi-tag">
+                Multi-tag filter
+              </label>
+              <select
+                id="filter-multi-tag"
+                className="select"
+                value=""
+                onChange={(e) => {
+                  const tag = e.target.value;
+                  if (tag && !filter.tags.includes(tag)) {
+                    onChange({ ...filter, tags: [...filter.tags, tag] });
+                  }
+                }}
+              >
+                <option value="">Add tag...</option>
+                {tags
+                  .filter((t) => !filter.tags.includes(t))
+                  .map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Tag match</span>
+              <div className="interval-toggle" role="group" aria-label="Tag match mode">
+                <button
+                  type="button"
+                  className={`interval-btn ${filter.tagMatchMode === 'any' ? 'active' : ''}`}
+                  aria-pressed={filter.tagMatchMode === 'any'}
+                  onClick={() => onChange({ ...filter, tagMatchMode: 'any' })}
+                >
+                  ANY
+                </button>
+                <button
+                  type="button"
+                  className={`interval-btn ${filter.tagMatchMode === 'all' ? 'active' : ''}`}
+                  aria-pressed={filter.tagMatchMode === 'all'}
+                  onClick={() => onChange({ ...filter, tagMatchMode: 'all' })}
+                >
+                  ALL
+                </button>
+              </div>
+            </div>
+
+            {filter.tags.length > 0 && (
+              <div className="tag-list" style={{ alignSelf: 'end', paddingBottom: 4 }}>
+                {filter.tags.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className="tag-chip tag-chip-removable"
+                    aria-label={`Remove tag ${t}`}
+                    onClick={() =>
+                      onChange({ ...filter, tags: filter.tags.filter((item) => item !== t) })
+                    }
+                  >
+                    {t}
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="filter-meta">
         <div className="summary-strip tabular">
           <span>
@@ -170,6 +409,16 @@ export function FilterBar({
           </span>
         </div>
         <div className="row-card-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((prev) => !prev)}
+          >
+            <SlidersHorizontal size={12} aria-hidden="true" />
+            More filters{advancedCount > 0 ? ` (${advancedCount})` : ''}
+            {showMore ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
+          </button>
           <button type="button" className="btn btn-sm" onClick={onSelectAllFiltered}>
             Select all matched ({filtered.length})
           </button>

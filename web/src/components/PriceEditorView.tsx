@@ -133,6 +133,7 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                 value={rule.op}
                 onChange={(e) => setRule({ ...rule, op: e.target.value as PriceRule['op'] })}
               >
+                <option value="keep">Keep current price</option>
                 <option value="decrease_pct">Decrease by %</option>
                 <option value="increase_pct">Increase by %</option>
                 <option value="decrease_amt">Decrease by $</option>
@@ -141,20 +142,22 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
               </select>
             </div>
 
-            <div className="field">
-              <label className="field-label" htmlFor="rule-val">
-                {rule.op.endsWith('_pct') ? 'Percentage (%)' : 'Amount ($)'}
-              </label>
-              <input
-                id="rule-val"
-                className="input tabular"
-                type="number"
-                min="0"
-                step="0.01"
-                value={rule.value}
-                onChange={(e) => setRule({ ...rule, value: Number(e.target.value) })}
-              />
-            </div>
+            {rule.op !== 'keep' && (
+              <div className="field">
+                <label className="field-label" htmlFor="rule-val">
+                  {rule.op.endsWith('_pct') ? 'Percentage (%)' : 'Amount ($)'}
+                </label>
+                <input
+                  id="rule-val"
+                  className="input tabular"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={rule.value}
+                  onChange={(e) => setRule({ ...rule, value: Number(e.target.value) })}
+                />
+              </div>
+            )}
 
             <div className="field">
               <label className="field-label" htmlFor="rule-compare">
@@ -198,6 +201,7 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
               <select
                 id="rule-round"
                 className="select"
+                disabled={rule.op === 'keep'}
                 value={rule.rounding}
                 onChange={(e) => setRule({ ...rule, rounding: e.target.value as PriceRule['rounding'] })}
               >
@@ -423,12 +427,19 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                           )}
                         </td>
                         <td className="num-col tabular">
-                          {mBefore !== null && mAfter !== null ? (
+                          {mAfter !== null ? (
                             <span className={isNeg ? 'delta-down' : isBelowFloor ? 'badge badge-warning' : ''}>
-                              {mBefore.toFixed(1)}% → <strong>{mAfter.toFixed(1)}%</strong>
+                              {mBefore !== null ? `${mBefore.toFixed(1)}%` : '—'} →{' '}
+                              <strong>{mAfter.toFixed(1)}%</strong>
                             </span>
                           ) : (
                             <span className="product-meta">—</span>
+                          )}
+                          {diff.newCost !== diff.prevCost && diff.newCost !== null && (
+                            <div className="product-meta">
+                              Cost {diff.prevCost !== null ? formatMoney(diff.prevCost) : '—'} →{' '}
+                              {formatMoney(diff.newCost)}
+                            </div>
                           )}
                         </td>
                         <td>
