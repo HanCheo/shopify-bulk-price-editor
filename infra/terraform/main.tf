@@ -10,7 +10,7 @@ locals {
   ])
 
   container_image  = var.container_image != "" ? var.container_image : "${var.region}-docker.pkg.dev/${var.project_id}/${var.service_name}/${var.service_name}:latest"
-  has_database_url = var.database_url != ""
+  has_database_url = nonsensitive(var.database_url != "")
 
   secret_names = toset(concat(
     ["shopify-api-secret", "cron-secret"],
