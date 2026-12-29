@@ -56,8 +56,29 @@ import {
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
 const SCOPES =
   process.env.SCOPES ||
-  'read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts';
+  'read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts';
 const PORT = Number(process.env.PORT) || 8080;
+const WEBHOOK_SYNC_TIMEOUT_MS = 3500;
+const tokenExchangeLocks = new Map<string, Promise<void>>();
+
+function parseSubscriptionWebhookPlan(rawBody: Buffer): PlanKey | null {
+  try {
+    const parsed = JSON.parse(rawBody.toString('utf8')) as {
+      app_subscription?: { name?: string; status?: string };
+    };
+    const sub = parsed.app_subscription;
+    if (!sub) return null;
+    const status = String(sub.status ?? '').toUpperCase();
+    if (status && status !== 'ACTIVE') return 'free';
+    const name = String(sub.name ?? '');
+    if (name === PLAN_LIMITS.scale.name || name.endsWith(' Scale')) return 'scale';
+    if (name === PLAN_LIMITS.pro.name || name.endsWith(' Pro')) return 'pro';
+    if (name === PLAN_LIMITS.growth.name || name.endsWith(' Growth')) return 'growth';
+    return 'free';
+  } catch {
+    return null;
+  }
+}
 
 function resolveHost(req: express.Request): string {
   const configured = process.env.HOST?.trim();
@@ -175,6 +196,10 @@ async function requireEmbeddedSession(
   const apiSecret = process.env.SHOPIFY_API_SECRET?.trim() ?? '';
 
   if (!apiKey || !apiSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      res.status(503).json({ error: 'Shopify API credentials are not configured' });
+      return;
+    }
     const queryShop = typeof req.query.shop === 'string' ? req.query.shop.trim() : '';
     const bodyShop = typeof req.body?.shop === 'string' ? req.body.shop.trim() : '';
     res.locals.shop = queryShop || bodyShop || DEFAULT_SHOP;
@@ -200,21 +225,32 @@ async function requireEmbeddedSession(
   try {
     const existing = await store.getShop(verified.shop);
     if (!existing) {
-      const exchanged = await exchangeSessionTokenForOfflineAccessToken(verified.shop, token);
-      const now = new Date().toISOString();
-      await store.upsertShop({
-        shop: verified.shop,
-        accessToken: exchanged.accessToken,
-        scope: exchanged.scope,
-        refreshToken: exchanged.refreshToken,
-        tokenExpiresAt: exchanged.tokenExpiresAt,
-        refreshTokenExpiresAt: exchanged.refreshTokenExpiresAt,
-        plan: 'free',
-        monthlyVariantCount: 0,
-        usageMonth: null,
-        installedAt: now,
-        updatedAt: now,
-      });
+      let inflight = tokenExchangeLocks.get(verified.shop);
+      if (!inflight) {
+        inflight = (async () => {
+          const latest = await store.getShop(verified.shop);
+          if (latest) return;
+          const exchanged = await exchangeSessionTokenForOfflineAccessToken(verified.shop, token);
+          const now = new Date().toISOString();
+          await store.upsertShop({
+            shop: verified.shop,
+            accessToken: exchanged.accessToken,
+            scope: exchanged.scope,
+            refreshToken: exchanged.refreshToken,
+            tokenExpiresAt: exchanged.tokenExpiresAt,
+            refreshTokenExpiresAt: exchanged.refreshTokenExpiresAt,
+            plan: 'free',
+            monthlyVariantCount: 0,
+            usageMonth: null,
+            installedAt: now,
+            updatedAt: now,
+          });
+        })().finally(() => {
+          tokenExchangeLocks.delete(verified.shop);
+        });
+        tokenExchangeLocks.set(verified.shop, inflight);
+      }
+      await inflight;
     }
     next();
   } catch {
@@ -324,10 +360,48 @@ app.post('/api/webhooks/:topic', async (req, res) => {
   const topic = req.params.topic;
   if ((topic === 'uninstalled' || topic === 'shop-redact') && shop) {
     await store.deleteShop(shop);
+  } else if (topic === 'app-subscriptions-update' && shop) {
+    try {
+      const existing = await store.getShop(shop);
+      if (existing) {
+        let nextPlan: PlanKey | null = null;
+        try {
+          const accessToken = await getValidAccessToken(store, shop);
+          nextPlan = await fetchActiveSubscriptionPlan(shop, accessToken);
+        } catch (err) {
+          console.error(
+            `[webhook:${topic}] live plan query failed for ${shop}; using payload fallback:`,
+            err,
+          );
+          nextPlan = parseSubscriptionWebhookPlan(rawBody);
+        }
+        if (nextPlan && nextPlan !== normalizePlan(existing.plan)) {
+          const latest = (await store.getShop(shop)) ?? existing;
+          await store.upsertShop({
+            ...latest,
+            plan: nextPlan,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+    } catch (err) {
+      console.error(`[webhook:${topic}] subscription sync failed for ${shop}:`, err);
+    }
   } else if ((topic === 'products-create' || topic === 'products-update') && shop) {
-    void syncActiveSchedulesForShop(store, shop).catch((err) => {
+    const syncPromise = syncActiveSchedulesForShop(store, shop).catch((err) => {
       console.error(`[webhook:${topic}] schedule sync failed for ${shop}:`, err);
     });
+    let timer: NodeJS.Timeout | undefined;
+    const timeoutPromise = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), WEBHOOK_SYNC_TIMEOUT_MS);
+    });
+    const outcome = await Promise.race([syncPromise.then(() => 'done' as const), timeoutPromise]);
+    if (timer) clearTimeout(timer);
+    if (outcome === 'timeout') {
+      console.warn(
+        `[webhook:${topic}] schedule sync exceeded ${WEBHOOK_SYNC_TIMEOUT_MS}ms budget for ${shop}; returning 200`,
+      );
+    }
   }
   res.status(200).json({ ok: true });
 });

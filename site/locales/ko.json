@@ -54,7 +54,7 @@
   "clock_none": "선택된 요일 없음",
   "clock_webhook_label": "웹훅 동기화",
   "p_clock_s1": "UTC 추정이 아닌 스토어 IANA 타임존(서머타임 자동 대응)으로 실행.",
-  "p_clock_s2": "5분 주기 스케줄러가 시작·종료와 웹훅 신규 옵션을 정확히 정합.",
+  "p_clock_s2": "1분 주기 스케줄러가 시작·종료와 웹훅 신규 옵션을 정확히 정합.",
   "p_clock_s3": "공급사·태그·컬렉션·재고·가격대 복합 필터 조합 지원.",
   "p_clock_s4": "테마 Liquid 코드 수정 없이 Shopify GraphQL Admin API로 직접 반영.",
   "p_rb_h3": "변경 전 불변 스냅샷 원장",

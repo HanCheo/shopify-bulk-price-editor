@@ -53,7 +53,7 @@ Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-in
    ./scripts/deploy-cloudrun.sh
    ```
 4. **Free-tier scheduler cadence tip (`Firestore` / `Supabase` vs `Neon`):**
-   - **Firestore / Supabase (default `*/5 * * * *`):** Polling `POST /api/cron/tick` every 5 minutes keeps flash-sale start/revert responsive while staying well inside Cloud Scheduler's 3 free jobs/account and Cloud Run's free tier.
+   - **Firestore / Supabase (default `* * * * *`):** Polling `POST /api/cron/tick` every 1 minute keeps flash-sale start/revert on-time while staying well inside Cloud Scheduler's 3 free jobs/account and Cloud Run's free tier.
    - **Neon (`SCHEDULER_CRON="*/15 * * * *"`):** Free Neon computes auto-suspend after 5 minutes of inactivity. Set `SCHEDULER_CRON="*/15 * * * *"` if using Neon.
 
 ### Option 2 — Fly.io (PostgreSQL)

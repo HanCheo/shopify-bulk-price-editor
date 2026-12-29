@@ -54,7 +54,7 @@
   "clock_none": "Sin días activos",
   "clock_webhook_label": "Sinc. Webhook",
   "p_clock_s1": "Usa la zona horaria IANA de tu tienda (con cambio de horario), nunca UTC.",
-  "p_clock_s2": "Ciclo de 5 minutos sincroniza inicios, cierres y variantes por webhook.",
+  "p_clock_s2": "Ciclo de 1 minuto sincroniza inicios, cierres y variantes por webhook.",
   "p_clock_s3": "Combina filtros de proveedor, etiqueta, colección, inventario y rango de precio.",
   "p_clock_s4": "Sin tocar el código Liquid del tema — directo por Shopify GraphQL API.",
   "p_rb_h3": "Registro inmutable de snapshots",

@@ -54,7 +54,7 @@
   "clock_none": "Aucun jour sélectionné",
   "clock_webhook_label": "Synchro Webhook",
   "p_clock_s1": "Exécution selon le fuseau IANA de la boutique (heure d’été gérée).",
-  "p_clock_s2": "Vérification toutes les 5 min pour débuts, fins et variantes webhook.",
+  "p_clock_s2": "Vérification chaque minute pour débuts, fins et variantes webhook.",
   "p_clock_s3": "Filtres combinés par fournisseur, tag, collection, stock et prix.",
   "p_clock_s4": "Aucune retouche Liquid — écriture directe via GraphQL Admin API.",
   "p_rb_h3": "Registre de snapshots immuable",

@@ -54,7 +54,7 @@
   "clock_none": "Keine Tage gewählt",
   "clock_webhook_label": "Webhook-Sync",
   "p_clock_s1": "Läuft in Ihrer Shop-IANA-Zeitzone (inkl. Sommerzeit), ohne UTC-Fehler.",
-  "p_clock_s2": "5-Minuten-Takt gleicht Start, Ende und Webhook-Varianten ab.",
+  "p_clock_s2": "1-Minuten-Takt gleicht Start, Ende und Webhook-Varianten ab.",
   "p_clock_s3": "Kombiniert Hersteller, Tag, Kollektion, Bestand und Preisspanne.",
   "p_clock_s4": "Keine Theme-Liquid-Änderungen — direkt über die Shopify GraphQL API.",
   "p_rb_h3": "Unveränderliches Snapshot-Protokoll",
