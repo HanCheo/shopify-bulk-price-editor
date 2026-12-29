@@ -13,7 +13,7 @@ const TOKEN_REFRESH_BUFFER_MS = 60_000;
 
 export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   free: {
-    name: 'Takt Free',
+    name: 'Rytmel Free',
     monthlyPrice: 0,
     annualPrice: 0,
     trialDays: 0,
@@ -30,7 +30,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 600,
   },
   growth: {
-    name: 'Takt Growth',
+    name: 'Rytmel Growth',
     monthlyPrice: 6.99,
     annualPrice: 67,
     trialDays: 7,
@@ -47,7 +47,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 20000,
   },
   pro: {
-    name: 'Takt Pro',
+    name: 'Rytmel Pro',
     monthlyPrice: 9.99,
     annualPrice: 95,
     trialDays: 7,
@@ -64,7 +64,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 100000,
   },
   scale: {
-    name: 'Takt Scale',
+    name: 'Rytmel Scale',
     monthlyPrice: 12.99,
     annualPrice: 124,
     trialDays: 7,
@@ -342,7 +342,7 @@ export async function getValidAccessToken(
       if (err instanceof TokenHttpError && err.status === 401) {
         if (!sessionToken) {
           throw new Error(
-            `Shopify offline refresh token rejected (401) for ${shop}; re-open Takt in Shopify Admin to re-authenticate`,
+            `Shopify offline refresh token rejected (401) for ${shop}; re-open Rytmel in Shopify Admin to re-authenticate`,
           );
         }
         rotated = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
@@ -696,8 +696,8 @@ export async function fetchActiveSubscriptionPlan(
   const subs = (data.currentAppInstallation?.activeSubscriptions ?? []).filter(
     (s) => !s.status || s.status === 'ACTIVE',
   );
-  if (subs.some((s) => s.name === PLAN_LIMITS.scale.name)) return 'scale';
-  if (subs.some((s) => s.name === PLAN_LIMITS.pro.name)) return 'pro';
-  if (subs.some((s) => s.name === PLAN_LIMITS.growth.name)) return 'growth';
+  if (subs.some((s) => s.name === PLAN_LIMITS.scale.name || s.name.endsWith(' Scale'))) return 'scale';
+  if (subs.some((s) => s.name === PLAN_LIMITS.pro.name || s.name.endsWith(' Pro'))) return 'pro';
+  if (subs.some((s) => s.name === PLAN_LIMITS.growth.name || s.name.endsWith(' Growth'))) return 'growth';
   return 'free';
 }

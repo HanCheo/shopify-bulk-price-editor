@@ -1,6 +1,8 @@
-# Takt — Bulk Price & Sale Sync
+# Rytmel — Bulk Price & Sale Sync
 
-Unified Shopify Embedded App (**Takt: Bulk Price & Sale Sync**) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
+Unified Shopify Embedded App (**Rytmel: Bulk Price & Sale Sync**) by [Rytmel](https://rytmel.com) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
+
+Support: `05.hanch.it@gmail.com`
 
 **Live Interactive Sandbox:** https://hancheo.github.io/shopify-bulk-price-editor/
 

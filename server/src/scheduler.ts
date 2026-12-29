@@ -71,7 +71,7 @@ async function enforceJobLimits(
     const used = session && session.usageMonth === month ? (session.monthlyVariantCount ?? 0) : 0;
     if (used + targetCount > limits.monthlyVariantLimit) {
       throw new PlanLimitError(
-        `${limits.name} includes ${limits.monthlyVariantLimit.toLocaleString()} variant edits per month (${used.toLocaleString()} used in ${month}). Upgrade to Takt Growth or Takt Pro for unlimited monthly edits.`,
+        `${limits.name} includes ${limits.monthlyVariantLimit.toLocaleString()} variant edits per month (${used.toLocaleString()} used in ${month}). Upgrade to Rytmel Growth or Rytmel Pro for unlimited monthly edits.`,
       );
     }
   }
@@ -190,7 +190,7 @@ export async function applyBulkPriceJob(
     params.rule.unitCostOp !== 'keep' &&
     !limits.allowCostEditor
   ) {
-    throw new PlanLimitError('Unit cost editing requires Takt Scale.');
+    throw new PlanLimitError('Unit cost editing requires Rytmel Scale.');
   }
 
   const { variants, connected } = await getCatalogForShop(store, params.shop, params.sessionToken);
@@ -268,7 +268,7 @@ export async function applyMarketPriceJob(
   const limits = await getShopLimits(store, params.shop);
   if (isPlanEnforced() && !limits.allowMarketPrices) {
     throw new PlanLimitError(
-      `${limits.name} does not include Market Price Editor. Upgrade to Takt Scale to edit per-market fixed prices.`,
+      `${limits.name} does not include Market Price Editor. Upgrade to Rytmel Scale to edit per-market fixed prices.`,
     );
   }
 

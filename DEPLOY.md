@@ -1,6 +1,6 @@
-# Deploying Takt (Takt: Bulk Price & Sale Sync) to Shopify App Store
+# Deploying Rytmel (Rytmel: Bulk Price & Sale Sync) to Shopify App Store
 
-Takt ships with `shopify.app.toml`, `Dockerfile`, `infra/terraform/`, `fly.toml`, `render.yaml`, and `server/schema.sql` so you can deploy in three steps.
+Rytmel ships with `shopify.app.toml`, `Dockerfile`, `infra/terraform/`, `fly.toml`, `render.yaml`, and `server/schema.sql` so you can deploy in three steps.
 
 ## 1. Create the App in Shopify Partners
 1. Open **Shopify Partners -> Apps -> Create app** (manually).
@@ -84,4 +84,4 @@ fly deploy
 - **Frame Ancestors CSP:** `GET /` and SPA HTML routes emit `Content-Security-Policy: frame-ancestors https://<shop> https://admin.shopify.com;` for valid `?shop=` domains and `frame-ancestors 'none';` otherwise (without `X-Frame-Options`).
 - **Compliance & Uninstall Webhooks:** `POST /api/webhooks/:topic` verifies `X-Shopify-Hmac-Sha256` (fail-closed when secret is empty) for `app/uninstalled`, `customers/data_request`, `customers/redact`, and `shop/redact`, purging shop records, jobs, snapshots, and schedules on uninstall/redact.
 - **Privacy Policy URL:** Point the Shopify App Store listing Privacy Policy field to `https://<your-domain>/privacy` (served directly by `GET /privacy`, documenting 7–30 day snapshot retention and 24h post-revert purge).
-- **Shopify Billing Verification:** Confirm `Takt Growth` (`$6.99/mo` or `$67/yr`, 7-day trial) and `Takt Pro` (`$9.99/mo` or `$95/yr`, 7-day trial) upgrades in the Pricing tab call `POST /api/billing/subscribe` (`test: true` on dev stores) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.
+- **Shopify Billing Verification:** Confirm `Rytmel Growth` (`$6.99/mo` or `$67/yr`, 7-day trial), `Rytmel Pro` (`$9.99/mo` or `$95/yr`, 7-day trial), and `Rytmel Scale` (`$12.99/mo` or `$124/yr`, 7-day trial) upgrades in the Pricing tab call `POST /api/billing/subscribe` (`test: true` on dev stores) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.

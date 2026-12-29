@@ -23,7 +23,7 @@ interface TierSpec {
 const TIERS: TierSpec[] = [
   {
     key: 'free',
-    name: 'Takt Free',
+    name: 'Rytmel Free',
     monthlyPrice: '$0',
     annualPrice: '$0',
     annualEffectiveMonthly: null,
@@ -41,7 +41,7 @@ const TIERS: TierSpec[] = [
   },
   {
     key: 'growth',
-    name: 'Takt Growth',
+    name: 'Rytmel Growth',
     monthlyPrice: '$6.99',
     annualPrice: '$67',
     annualEffectiveMonthly: '$5.58/mo billed annually',
@@ -59,7 +59,7 @@ const TIERS: TierSpec[] = [
   },
   {
     key: 'pro',
-    name: 'Takt Pro',
+    name: 'Rytmel Pro',
     monthlyPrice: '$9.99',
     annualPrice: '$95',
     annualEffectiveMonthly: '$7.92/mo billed annually',
@@ -77,7 +77,7 @@ const TIERS: TierSpec[] = [
   },
   {
     key: 'scale',
-    name: 'Takt Scale',
+    name: 'Rytmel Scale',
     monthlyPrice: '$12.99',
     annualPrice: '$124',
     annualEffectiveMonthly: '$10.33/mo billed annually',
@@ -162,7 +162,7 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
         {!canUpgrade && (
           <div className="panel-body" style={{ paddingTop: 10, paddingBottom: 10 }}>
             <p className="product-meta" style={{ margin: 0 }}>
-              Interactive sandbox mode: install Takt in a Shopify store to start a 7-day free trial
+              Interactive sandbox mode: install Rytmel in a Shopify store to start a 7-day free trial
               via Shopify Billing.
             </p>
           </div>
