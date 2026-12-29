@@ -135,7 +135,7 @@ const PRIVACY_HTML = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Takt Privacy Policy</title>
+    <title>Rytmel Privacy Policy</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #f4f5f7; color: #1a1c1e; line-height: 1.6; }
       main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #dfe3e8; border-radius: 8px; }
@@ -148,18 +148,20 @@ const PRIVACY_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <h1>Takt Privacy Policy</h1>
-      <p class="meta">Takt: Bulk Price &amp; Sale Sync · Effective date: 2026-01-01</p>
-      <p>Takt is a Shopify embedded merchant operations app for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
+      <h1>Rytmel Privacy Policy</h1>
+      <p class="meta">Rytmel: Bulk Price &amp; Sale Sync · Effective date: 2026-01-01</p>
+      <p>Rytmel is a Shopify embedded merchant operations app for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
       <h2>Data We Store</h2>
       <ul>
         <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens required to call the Shopify Admin API on your behalf.</li>
         <li>Merchant-initiated bulk price job logs, pre-change rollback snapshots, tag edit logs, and scheduled flash sale rules.</li>
       </ul>
       <h2>Customer Personal Data</h2>
-      <p>Takt does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
+      <p>Rytmel does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
       <h2>Retention &amp; Deletion</h2>
       <p>Rollback snapshots are retained for 7–30 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
+      <h2>Contact</h2>
+      <p>Questions or privacy requests: <a href="mailto:05.hanch.it@gmail.com">05.hanch.it@gmail.com</a> · <a href="https://rytmel.com">rytmel.com</a></p>
     </main>
   </body>
 </html>`;
@@ -503,13 +505,13 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
     if (scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
       res.status(402).json({
-        error: `${limits.name} does not include recurring weekly schedules. Upgrade to Takt Pro or Scale.`,
+        error: `${limits.name} does not include recurring weekly schedules. Upgrade to Rytmel Pro or Scale.`,
       });
       return;
     }
     if (Boolean(syncNewProducts) && !limits.allowNewProductSync) {
       res.status(402).json({
-        error: `${limits.name} does not include auto-sync for new products. Upgrade to Takt Pro or Scale.`,
+        error: `${limits.name} does not include auto-sync for new products. Upgrade to Rytmel Pro or Scale.`,
       });
       return;
     }
@@ -857,7 +859,7 @@ if (fs.existsSync(webDist)) {
 const schedulerTimer = useExternalScheduler ? null : startScheduler(store);
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(
-    `Takt server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
+    `Rytmel server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
   );
 });
 

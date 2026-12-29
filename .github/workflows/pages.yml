@@ -1,4 +1,4 @@
-name: Deploy Takt Console to GitHub Pages
+name: Deploy Rytmel Console to GitHub Pages
 
 on:
   push:
