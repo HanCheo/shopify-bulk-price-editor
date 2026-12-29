@@ -246,22 +246,26 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
           </div>
         </div>
         <div className="panel-body">
-          <ol style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <ol className="deploy-steps">
             <li>
-              <strong>Create app in Shopify Partners:</strong> set App URL and OAuth redirect
-              `/api/auth/callback`, scopes
-              `read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts`,
-              and webhooks from `shopify.app.toml`.
+              <strong>Create app in Shopify Partners:</strong> set App URL and OAuth redirect{' '}
+              <code>/api/auth/callback</code>, scopes{' '}
+              <code>
+                read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts
+              </code>
+              , and webhooks from <code>shopify.app.toml</code>.
             </li>
             <li>
-              <strong>Deploy with Terraform on Cloud Run + Firestore:</strong> configure
-              `shopify_api_key`, `shopify_api_secret`, and `cron_secret` in `infra/terraform/` (or
-              optionally pass `DATABASE_URL` for PostgreSQL).
+              <strong>Deploy with Terraform on Cloud Run + Firestore:</strong> configure{' '}
+              <code>shopify_api_key</code>, <code>shopify_api_secret</code>, and{' '}
+              <code>cron_secret</code> in <code>infra/terraform/</code> (or optionally pass{' '}
+              <code>DATABASE_URL</code> for PostgreSQL).
             </li>
             <li>
-              <strong>Install on dev store &amp; verify billing:</strong> visit
-              `/api/auth?shop=your-store.myshopify.com`, verify expiring offline token rotation and
-              `appSubscriptionCreate` (`test: true`), then submit to Shopify App Store.
+              <strong>Install on dev store &amp; verify billing:</strong> visit{' '}
+              <code>/api/auth?shop=your-store.myshopify.com</code>, verify expiring offline token
+              rotation and <code>appSubscriptionCreate</code> (<code>test: true</code>), then submit
+              to Shopify App Store.
             </li>
           </ol>
         </div>

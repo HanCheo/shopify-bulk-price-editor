@@ -329,7 +329,7 @@ export function FilterBar({
           </div>
 
           <div className="filter-tag-row">
-            <div className="field" style={{ minWidth: 190 }}>
+            <div className="field" style={{ minWidth: 0, flex: '1 1 180px' }}>
               <label className="field-label" htmlFor="filter-multi-tag">
                 Multi-tag filter
               </label>
