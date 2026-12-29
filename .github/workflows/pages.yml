@@ -1,4 +1,4 @@
-name: Deploy Rytmel Console to GitHub Pages
+name: Deploy Rytmel Site & Demo to GitHub Pages
 
 on:
   push:
@@ -29,18 +29,25 @@ jobs:
           npm ci
           npm run build
 
-      - name: Build web console for GitHub Pages
+      - name: Build web sandbox for /demo/
         working-directory: web
         env:
-          VITE_BASE_PATH: /shopify-bulk-price-editor/
+          VITE_BASE_PATH: ./
         run: |
           npm ci
           npm run build
 
+      - name: Assemble Pages bundle (homepage at / and sandbox at /demo/)
+        run: |
+          rm -rf pages-dist
+          mkdir -p pages-dist/demo
+          cp -R site/. pages-dist/
+          cp -R web/dist/. pages-dist/demo/
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: web/dist
+          path: pages-dist
 
   deploy:
     needs: build

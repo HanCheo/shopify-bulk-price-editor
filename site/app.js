@@ -1,0 +1,390 @@
+(function () {
+  const SUPPORTED_LANGS = ['en', 'ko', 'ja', 'de', 'fr', 'es'];
+
+  const BASE_SKUS = [
+    { sku: 'RY-101-1', name: 'Merino Crewneck Knit', variant: 'M / Charcoal', cost: 46, price: 128 },
+    { sku: 'RY-102-1', name: 'Waxed Field Jacket', variant: 'L / Olive', cost: 92, price: 248 },
+    { sku: 'RY-103-1', name: 'Selvedge Straight Denim', variant: '32x32 / Indigo', cost: 58, price: 165 },
+    { sku: 'RY-108-1', name: 'Goose-Neck Stovetop Kettle', variant: '0.9L / Matte Black', cost: 42, price: 115 },
+    { sku: 'RY-121-1', name: 'Carbon-Plate Tempo Trainer', variant: 'US 10 / Volt', cost: 74, price: 198 },
+    { sku: 'RY-131-1', name: 'Suede Chelsea Boot', variant: 'US 10 / Snuff', cost: 96, price: 235 }
+  ];
+
+  const PLAN_PRICES = {
+    monthly: { free: '$0', growth: '$6.99', pro: '$9.99', scale: '$12.99' },
+    annual: { free: '$0', growth: '$67', pro: '$95', scale: '$124' }
+  };
+
+  const localeCache = {};
+  let currentLang = 'en';
+  let loadSeq = 0;
+  let liveItems = BASE_SKUS.map((x) => ({ ...x, compareAt: null }));
+  let snapshots = [];
+  let liveLedger = [];
+  let activeRule = 'flash20';
+  let lastStatus = { kind: 'ready' };
+  let billingInterval = 'monthly';
+  let activeDays = [false, false, false, false, true, true, true];
+  let chaseTimer = null;
+  let chaseIndex = -1;
+
+  const langSelect = document.getElementById('langSelect');
+  const footerLangBtns = Array.from(document.querySelectorAll('.ry-lang-chip'));
+  const proofBody = document.getElementById('proofBody');
+  const proofSummary = document.getElementById('proofSummary');
+  const proofStatus = document.getElementById('proofStatus');
+  const proofDot = document.getElementById('proofDot');
+  const compareAtToggle = document.getElementById('compareAtToggle');
+  const applyBatchBtn = document.getElementById('applyBatchBtn');
+  const revertBatchBtn = document.getElementById('revertBatchBtn');
+  const rollbackLedgerBody = document.getElementById('rollbackLedgerBody');
+  const presetBtns = Array.from(document.querySelectorAll('.ry-preset'));
+  const tabBtns = Array.from(document.querySelectorAll('.ry-cap-btn'));
+  const tabPanels = Array.from(document.querySelectorAll('.ry-cap-panel'));
+  const clockRow = document.getElementById('clockRow');
+  const clockMeta = document.getElementById('clockMeta');
+  const playClockBtn = document.getElementById('playClockBtn');
+  const billingBtns = Array.from(document.querySelectorAll('.ry-toggle-btn'));
+  const pricingTable = document.getElementById('pricingTable');
+  const mobilePlanBtns = Array.from(document.querySelectorAll('.ry-mobile-plan-btn'));
+
+  function isSupported(lang) {
+    return typeof lang === 'string' && SUPPORTED_LANGS.indexOf(lang) !== -1;
+  }
+
+  function detectInitialLang() {
+    try {
+      const qs = new URLSearchParams(window.location.search).get('lang');
+      if (isSupported(qs)) return qs;
+    } catch {}
+    try {
+      const saved = window.localStorage.getItem('rytmel_lang');
+      if (isSupported(saved)) return saved;
+    } catch {}
+    const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    return isSupported(nav) ? nav : 'en';
+  }
+
+  async function fetchLocale(lang) {
+    if (localeCache[lang]) return localeCache[lang];
+    const res = await fetch('./locales/' + lang + '.json');
+    if (!res.ok) throw new Error('Locale fetch failed: ' + lang);
+    const data = await res.json();
+    localeCache[lang] = data;
+    return data;
+  }
+
+  function t(key, vars) {
+    const dict = localeCache[currentLang] || localeCache.en || {};
+    const fallback = localeCache.en || {};
+    let val = dict[key] !== undefined ? dict[key] : fallback[key];
+    if (typeof val === 'string' && vars) {
+      Object.keys(vars).forEach((k) => {
+        val = val.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k]));
+      });
+    }
+    return val;
+  }
+
+  function ruleLabel(ruleKey) {
+    return t('rule_' + ruleKey) || ruleKey;
+  }
+
+  function computeNextPrice(price, rule) {
+    if (rule === 'flash20') return Math.round(price * 0.8 * 100) / 100;
+    if (rule === 'round99') return Math.floor(price) - 0.01 < 1 ? price : Math.floor(price) - 0.01;
+    if (rule === 'lift15') return Math.round((price + 15) * 100) / 100;
+    if (rule === 'eu12') return Math.floor(price * 1.12) + 0.99;
+    return price;
+  }
+
+  function fmt(n) {
+    return '$' + n.toFixed(2);
+  }
+
+  function renderStatus() {
+    if (lastStatus.kind === 'applied') {
+      proofDot.classList.remove('ry-dot-idle');
+      proofStatus.textContent = t('status_applied', {
+        id: lastStatus.id,
+        rule: ruleLabel(lastStatus.rule),
+        count: lastStatus.count
+      });
+    } else if (lastStatus.kind === 'reverted') {
+      proofDot.classList.toggle('ry-dot-idle', snapshots.length === 0);
+      proofStatus.textContent = t('status_reverted', { id: lastStatus.id });
+    } else {
+      proofDot.classList.add('ry-dot-idle');
+      proofStatus.textContent = t('status_ready');
+    }
+  }
+
+  function renderProof() {
+    const keepCompareAt = compareAtToggle.checked;
+    let totalBefore = 0;
+    let totalAfter = 0;
+    let totalMargin = 0;
+
+    proofBody.innerHTML = liveItems.map((item) => {
+      const next = computeNextPrice(item.price, activeRule);
+      const diff = next - item.price;
+      const pct = item.price ? (diff / item.price) * 100 : 0;
+      const margin = next > 0 ? ((next - item.cost) / next) * 100 : 0;
+      totalBefore += item.price;
+      totalAfter += next;
+      totalMargin += margin;
+
+      const showStrike = keepCompareAt && diff < 0;
+      const pillClass = diff <= 0 ? 'ry-pill-drop' : 'ry-pill-lift';
+      const pctText = (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+
+      return '<tr>' +
+        '<td class="ry-sku col-sku">' + item.sku + '</td>' +
+        '<td><span class="ry-prod-name">' + item.name + '</span><span class="ry-prod-sub">' + item.variant + '</span></td>' +
+        '<td class="ry-num col-cost">' + fmt(item.cost) + '</td>' +
+        '<td class="ry-num col-live">' + (item.compareAt ? '<span class="ry-strike">' + fmt(item.compareAt) + '</span>' : '') + fmt(item.price) + '</td>' +
+        '<td class="ry-num col-preview">' +
+          (showStrike ? '<span class="ry-strike">' + fmt(item.price) + '</span>' : '<span class="ry-mob-orig">' + fmt(item.price) + ' →</span>') +
+          '<strong>' + fmt(next) + '</strong>' +
+          '<span class="ry-pill-delta ' + pillClass + '">' + pctText + '</span>' +
+        '</td>' +
+        '<td class="ry-num col-margin">' + margin.toFixed(1) + '%</td>' +
+      '</tr>';
+    }).join('');
+
+    const avgPct = totalBefore ? ((totalAfter - totalBefore) / totalBefore) * 100 : 0;
+    const avgMargin = liveItems.length ? totalMargin / liveItems.length : 0;
+    const deltaClass = avgPct <= 0 ? 'ry-delta-neg' : 'ry-delta-pos';
+    proofSummary.innerHTML =
+      '<span>' + t('sum_delta') + ': <strong class="' + deltaClass + '">' + (avgPct >= 0 ? '+' : '') + avgPct.toFixed(1) + '%</strong></span>' +
+      '<span>' + t('sum_margin') + ': <strong>' + avgMargin.toFixed(1) + '%</strong></span>' +
+      '<span>' + t('sum_snapshots') + ': <strong>' + snapshots.length + '</strong></span>';
+
+    revertBatchBtn.disabled = snapshots.length === 0;
+    renderStatus();
+  }
+
+  function renderRollbackLedger() {
+    const rows = [];
+    liveLedger.forEach((entry) => {
+      const stateBadge = entry.reverted
+        ? '<span class="ry-status-tag ry-status-planned">' + t('rb_state_reverted') + '</span>'
+        : '<span class="ry-status-tag ry-status-live">' + t('rb_state_ready') + '</span>';
+      rows.push(
+        '<tr>' +
+          '<td class="ry-sku">' + entry.id + '</td>' +
+          '<td>' + t('rb_live_prefix') + ruleLabel(entry.ruleKey) + '</td>' +
+          '<td class="ry-num">' + entry.count + '</td>' +
+          '<td class="ry-sku">' + t('rb_retention_live') + '</td>' +
+          '<td>' + stateBadge + '</td>' +
+        '</tr>'
+      );
+    });
+    rows.push(
+      '<tr>' +
+        '<td class="ry-sku">snap_94a2</td>' +
+        '<td>' + t('rb_seed_1_rule') + '</td>' +
+        '<td class="ry-num">1,240</td>' +
+        '<td class="ry-sku">' + t('rb_seed_1_ret') + '</td>' +
+        '<td><span class="ry-status-tag ry-status-live">' + t('rb_state_ready') + '</span></td>' +
+      '</tr>'
+    );
+    rows.push(
+      '<tr>' +
+        '<td class="ry-sku">snap_93f8</td>' +
+        '<td>' + t('rb_seed_2_rule') + '</td>' +
+        '<td class="ry-num">480</td>' +
+        '<td class="ry-sku">' + t('rb_seed_2_ret') + '</td>' +
+        '<td><span class="ry-status-tag ry-status-planned">' + t('rb_state_reverted') + '</span></td>' +
+      '</tr>'
+    );
+    rollbackLedgerBody.innerHTML = rows.join('');
+  }
+
+  function renderClock() {
+    const dayNames = t('clock_days') || ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    const onLabel = t('clock_on');
+    const offLabel = t('clock_off');
+    clockRow.innerHTML = dayNames.map((day, idx) => {
+      const isOn = activeDays[idx];
+      const chasing = chaseIndex === idx ? ' is-chasing' : '';
+      return '<button type="button" class="ry-step' + chasing + '" data-day="' + idx + '" aria-pressed="' + String(isOn) + '">' +
+        '<span class="ry-step-day">' + day + '</span>' +
+        '<span class="ry-step-led"></span>' +
+        '<span class="ry-step-state">' + (isOn ? onLabel : offLabel) + '</span>' +
+      '</button>';
+    }).join('');
+
+    const activeNames = dayNames.filter((_, idx) => activeDays[idx]);
+    const winText = activeNames.length ? activeNames.join(', ') + ' · 00:00–23:59 America/New_York' : t('clock_none');
+    clockMeta.innerHTML =
+      '<span><strong>' + t('clock_window_label') + ':</strong> ' + winText + '</span>' +
+      '<span><strong>' + t('clock_webhook_label') + ':</strong> products/create + products/update</span>';
+
+    playClockBtn.textContent = chaseTimer ? t('btn_stop_clock') : t('btn_play_clock');
+  }
+
+  function renderPricing() {
+    const prices = PLAN_PRICES[billingInterval];
+    ['free', 'growth', 'pro', 'scale'].forEach((plan) => {
+      const priceEl = document.querySelector('[data-plan="' + plan + '"]');
+      const cadEl = document.querySelector('[data-cadence="' + plan + '"]');
+      if (priceEl) priceEl.textContent = prices[plan];
+      if (cadEl) {
+        cadEl.textContent = plan === 'free'
+          ? t('cadence_free')
+          : (billingInterval === 'monthly' ? t('cadence_mo') : t('cadence_yr'));
+      }
+    });
+  }
+
+  async function applyLanguage(lang, persist, syncUrl) {
+    const target = isSupported(lang) ? lang : 'en';
+    const seq = ++loadSeq;
+    let resolved = target;
+    try {
+      const loads = [fetchLocale('en')];
+      if (target !== 'en') loads.push(fetchLocale(target));
+      await Promise.all(loads);
+    } catch {
+      resolved = 'en';
+      if (!localeCache.en) {
+        try { await fetchLocale('en'); } catch {}
+      }
+    }
+    if (seq !== loadSeq) return;
+
+    currentLang = resolved;
+    document.documentElement.lang = resolved;
+    const pageTitle = t('page_title');
+    if (typeof pageTitle === 'string') document.title = pageTitle;
+
+    if (langSelect) langSelect.value = resolved;
+    footerLangBtns.forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.lang === resolved));
+    });
+
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const key = el.getAttribute('data-i18n');
+      const text = t(key);
+      if (typeof text === 'string') el.textContent = text;
+    });
+
+    renderProof();
+    renderRollbackLedger();
+    renderClock();
+    renderPricing();
+
+    if (persist) {
+      try { window.localStorage.setItem('rytmel_lang', resolved); } catch {}
+    }
+    if (syncUrl && window.history && window.history.replaceState) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('lang', resolved);
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      } catch {}
+    }
+  }
+
+  // Event bindings
+  langSelect.addEventListener('change', (e) => applyLanguage(e.target.value, true, true));
+  footerLangBtns.forEach((btn) => {
+    btn.addEventListener('click', () => applyLanguage(btn.dataset.lang, true, true));
+  });
+
+  presetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeRule = btn.dataset.rule;
+      presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      renderProof();
+    });
+  });
+
+  compareAtToggle.addEventListener('change', renderProof);
+
+  applyBatchBtn.addEventListener('click', () => {
+    const snapId = 'snap_live_' + String(liveLedger.length + 1).padStart(2, '0');
+    snapshots.push({
+      id: snapId,
+      items: liveItems.map((x) => ({ ...x }))
+    });
+    const keepCompareAt = compareAtToggle.checked;
+    liveItems = liveItems.map((item) => {
+      const next = computeNextPrice(item.price, activeRule);
+      const nextCompare = keepCompareAt && next < item.price ? item.price : item.compareAt;
+      return { ...item, price: next, compareAt: nextCompare };
+    });
+    liveLedger.unshift({
+      id: snapId,
+      ruleKey: activeRule,
+      count: liveItems.length,
+      reverted: false
+    });
+    lastStatus = { kind: 'applied', id: snapId, rule: activeRule, count: liveItems.length };
+    renderProof();
+    renderRollbackLedger();
+  });
+
+  revertBatchBtn.addEventListener('click', () => {
+    if (!snapshots.length) return;
+    const last = snapshots.pop();
+    liveItems = last.items;
+    const entry = liveLedger.find((e) => e.id === last.id);
+    if (entry) entry.reverted = true;
+    lastStatus = { kind: 'reverted', id: last.id };
+    renderProof();
+    renderRollbackLedger();
+  });
+
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabBtns.forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+      tabPanels.forEach((p) => p.classList.toggle('ry-hidden', p.id !== 'panel-' + target));
+    });
+  });
+
+  clockRow.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-day]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.day);
+    activeDays[idx] = !activeDays[idx];
+    renderClock();
+  });
+
+  playClockBtn.addEventListener('click', () => {
+    if (chaseTimer) {
+      clearInterval(chaseTimer);
+      chaseTimer = null;
+      chaseIndex = -1;
+      renderClock();
+      return;
+    }
+    chaseIndex = 0;
+    renderClock();
+    chaseTimer = setInterval(() => {
+      chaseIndex = (chaseIndex + 1) % 7;
+      renderClock();
+    }, 420);
+  });
+
+  billingBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      billingInterval = btn.dataset.interval;
+      billingBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      renderPricing();
+    });
+  });
+
+  mobilePlanBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const plan = btn.dataset.selectPlan;
+      pricingTable.dataset.mobilePlan = plan;
+      mobilePlanBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    });
+  });
+
+  // Boot
+  applyLanguage(detectInitialLang(), false, false);
+})();

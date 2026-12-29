@@ -19,3 +19,6 @@ crash.log
 crash.*.log
 override.tf
 override.tf.json
+
+# GitHub Pages bundle (built in CI)
+pages-dist/
