@@ -54,7 +54,7 @@
   "clock_none": "No days selected",
   "clock_webhook_label": "Webhook Sync",
   "p_clock_s1": "Runs on your store IANA timezone (DST-safe), never UTC guesses.",
-  "p_clock_s2": "5-minute scheduler tick reconciles start, end, and webhook-added variants.",
+  "p_clock_s2": "1-minute scheduler tick reconciles start, end, and webhook-added variants.",
   "p_clock_s3": "Combines vendor, tag, collection, inventory, and price range filters.",
   "p_clock_s4": "Zero theme Liquid edits — writes directly through Shopify GraphQL Admin API.",
   "p_rb_h3": "Immutable Pre-Edit Snapshot Ledger",

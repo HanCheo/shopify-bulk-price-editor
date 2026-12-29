@@ -17,9 +17,9 @@ cron_secret        = "replace-with-openssl-rand-hex-32"
 container_image = ""
 
 # Scheduler cadence in us-east4:
-# - Firestore default or Supabase: "*/5 * * * *"
+# - Firestore default or Supabase: "* * * * *"
 # - Neon free tier (auto-suspends after 5m idle): "*/15 * * * *"
-scheduler_cron = "*/5 * * * *"
+scheduler_cron = "* * * * *"
 
 # Leave empty to resolve redirect/return URLs dynamically from incoming request Host.
 public_host = ""

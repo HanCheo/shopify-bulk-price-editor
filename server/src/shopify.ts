@@ -34,7 +34,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     monthlyPrice: 6.99,
     annualPrice: 67,
     trialDays: 7,
-    maxVariantsPerJob: 2000,
+    maxVariantsPerJob: 1000,
     monthlyVariantLimit: null,
     maxActiveSchedules: 10,
     maxAutoDiscounts: 10,
@@ -44,14 +44,14 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     allowMarketPrices: false,
     maxSnapshotJobs: 10,
     snapshotRetentionDays: 30,
-    maxSnapshotRows: 20000,
+    maxSnapshotRows: 10000,
   },
   pro: {
     name: 'Rytmel Pro',
     monthlyPrice: 9.99,
     annualPrice: 95,
     trialDays: 7,
-    maxVariantsPerJob: 10000,
+    maxVariantsPerJob: 2500,
     monthlyVariantLimit: null,
     maxActiveSchedules: 20,
     maxAutoDiscounts: 20,
@@ -61,14 +61,14 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     allowMarketPrices: false,
     maxSnapshotJobs: 15,
     snapshotRetentionDays: 30,
-    maxSnapshotRows: 100000,
+    maxSnapshotRows: 37500,
   },
   scale: {
     name: 'Rytmel Scale',
     monthlyPrice: 12.99,
     annualPrice: 124,
     trialDays: 7,
-    maxVariantsPerJob: 25000,
+    maxVariantsPerJob: 5000,
     monthlyVariantLimit: null,
     maxActiveSchedules: 50,
     maxAutoDiscounts: null,
@@ -78,7 +78,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     allowMarketPrices: true,
     maxSnapshotJobs: 25,
     snapshotRetentionDays: 30,
-    maxSnapshotRows: 250000,
+    maxSnapshotRows: 125000,
   },
 };
 
@@ -438,6 +438,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
           tags
           collections(first: 10) { nodes { title } }
           variants(first: 100) {
+            pageInfo { hasNextPage endCursor }
             nodes {
               id
               title
@@ -456,33 +457,89 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
     }
   `;
 
-  interface ProductsQuery {
-    products: {
+  const variantsQuery = `
+    query FetchProductVariants($productId: ID!, $cursor: String) {
+      product(id: $productId) {
+        variants(first: 100, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id
+            title
+            sku
+            price
+            compareAtPrice
+            inventoryQuantity
+            inventoryItem {
+              id
+              unitCost { amount }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  interface VariantNode {
+    id: string;
+    title: string;
+    sku: string | null;
+    price: string;
+    compareAtPrice: string | null;
+    inventoryQuantity: number | null;
+    inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
+  }
+
+  interface ProductNode {
+    id: string;
+    title: string;
+    vendor: string;
+    productType: string;
+    status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+    tags: string[];
+    collections: { nodes: Array<{ title: string }> };
+    variants: {
       pageInfo: { hasNextPage: boolean; endCursor: string | null };
-      nodes: Array<{
-        id: string;
-        title: string;
-        vendor: string;
-        productType: string;
-        status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
-        tags: string[];
-        collections: { nodes: Array<{ title: string }> };
-        variants: {
-          nodes: Array<{
-            id: string;
-            title: string;
-            sku: string | null;
-            price: string;
-            compareAtPrice: string | null;
-            inventoryQuantity: number | null;
-            inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
-          }>;
-        };
-      }>;
+      nodes: VariantNode[];
     };
   }
 
+  interface ProductsQuery {
+    products: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: ProductNode[];
+    };
+  }
+
+  interface ProductVariantsQuery {
+    product: {
+      variants: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: VariantNode[];
+      };
+    } | null;
+  }
+
   const out: ProductVariant[] = [];
+  const pushVariant = (p: ProductNode, cols: string[], v: VariantNode) => {
+    out.push({
+      id: v.id,
+      productId: p.id,
+      productTitle: p.title,
+      variantTitle: v.title,
+      sku: v.sku ?? '',
+      vendor: p.vendor,
+      productType: p.productType,
+      collections: cols,
+      tags: p.tags,
+      price: Number(v.price),
+      compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
+      unitCost: v.inventoryItem?.unitCost ? Number(v.inventoryItem.unitCost.amount) : null,
+      inventoryItemId: v.inventoryItem?.id,
+      status: p.status,
+      inventoryQuantity: v.inventoryQuantity ?? 0,
+    });
+  };
+
   let cursor: string | null = null;
 
   do {
@@ -490,23 +547,22 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
     for (const p of data.products.nodes) {
       const cols = p.collections.nodes.map((c) => c.title);
       for (const v of p.variants.nodes) {
-        out.push({
-          id: v.id,
+        pushVariant(p, cols, v);
+      }
+      let variantCursor: string | null = p.variants.pageInfo.hasNextPage
+        ? p.variants.pageInfo.endCursor
+        : null;
+      while (variantCursor) {
+        const more = await shopifyGraphql<ProductVariantsQuery>(shop, accessToken, variantsQuery, {
           productId: p.id,
-          productTitle: p.title,
-          variantTitle: v.title,
-          sku: v.sku ?? '',
-          vendor: p.vendor,
-          productType: p.productType,
-          collections: cols,
-          tags: p.tags,
-          price: Number(v.price),
-          compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
-          unitCost: v.inventoryItem?.unitCost ? Number(v.inventoryItem.unitCost.amount) : null,
-          inventoryItemId: v.inventoryItem?.id,
-          status: p.status,
-          inventoryQuantity: v.inventoryQuantity ?? 0,
+          cursor: variantCursor,
         });
+        const page = more.product?.variants;
+        if (!page) break;
+        for (const v of page.nodes) {
+          pushVariant(p, cols, v);
+        }
+        variantCursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
       }
     }
     cursor = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
@@ -519,6 +575,7 @@ export async function pushShopifyVariantPrices(
   shop: string,
   accessToken: string,
   updates: Array<{ productId: string; variantId: string; price: number; compareAtPrice: number | null }>,
+  onBatchApplied?: (variantIds: string[]) => void,
 ): Promise<void> {
   const byProduct = new Map<string, typeof updates>();
   for (const u of updates) {
@@ -549,14 +606,18 @@ export async function pushShopifyVariantPrices(
       if (errs.length > 0) {
         throw new Error(errs.map((e) => e.message).join('; '));
       }
+      onBatchApplied?.(batch.map((b) => b.id));
     }
   }
 }
+
+const INVENTORY_COST_CONCURRENCY = 4;
 
 export async function pushShopifyInventoryCosts(
   shop: string,
   accessToken: string,
   updates: Array<{ inventoryItemId: string; cost: number }>,
+  onItemApplied?: (inventoryItemId: string) => void,
 ): Promise<void> {
   const mutation = `
     mutation InventoryItemUpdate($id: ID!, $input: InventoryItemInput!) {
@@ -567,25 +628,46 @@ export async function pushShopifyInventoryCosts(
     }
   `;
 
-  for (const item of updates) {
-    if (!item.inventoryItemId) continue;
-    const res = await shopifyGraphql<{
-      inventoryItemUpdate: { userErrors: Array<{ field: string[]; message: string }> };
-    }>(shop, accessToken, mutation, {
-      id: item.inventoryItemId,
-      input: { cost: item.cost.toFixed(2) },
-    });
-    const errs = res.inventoryItemUpdate.userErrors;
-    if (errs.length > 0) {
-      throw new Error(errs.map((e) => e.message).join('; '));
+  const validItems = updates.filter((item) => Boolean(item.inventoryItemId));
+  if (validItems.length === 0) return;
+
+  let nextIdx = 0;
+  let firstError: unknown = null;
+
+  async function worker(): Promise<void> {
+    while (!firstError) {
+      const idx = nextIdx++;
+      if (idx >= validItems.length) return;
+      const item = validItems[idx];
+      try {
+        const res = await shopifyGraphql<{
+          inventoryItemUpdate: { userErrors: Array<{ field: string[]; message: string }> };
+        }>(shop, accessToken, mutation, {
+          id: item.inventoryItemId,
+          input: { cost: item.cost.toFixed(2) },
+        });
+        const errs = res.inventoryItemUpdate.userErrors;
+        if (errs.length > 0) {
+          throw new Error(errs.map((e) => e.message).join('; '));
+        }
+        onItemApplied?.(item.inventoryItemId);
+      } catch (err) {
+        if (!firstError) firstError = err;
+        return;
+      }
     }
   }
+
+  const workerCount = Math.min(INVENTORY_COST_CONCURRENCY, validItems.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (firstError) throw firstError;
 }
 
 export async function pushShopifyProductTags(
   shop: string,
   accessToken: string,
   productChanges: Array<{ productId: string; add: string[]; remove: string[] }>,
+  onProductMutated?: (mutation: { productId: string; added: string[]; removed: string[] }) => void,
 ): Promise<void> {
   const addMutation = `
     mutation TagsAdd($id: ID!, $tags: [String!]!) {
@@ -600,10 +682,24 @@ export async function pushShopifyProductTags(
 
   for (const change of productChanges) {
     if (change.add.length > 0) {
-      await shopifyGraphql(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
+      const res = await shopifyGraphql<{
+        tagsAdd: { userErrors: Array<{ message: string }> };
+      }>(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
+      const errs = res.tagsAdd.userErrors;
+      if (errs.length > 0) {
+        throw new Error(errs.map((e) => e.message).join('; '));
+      }
+      onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
     }
     if (change.remove.length > 0) {
-      await shopifyGraphql(shop, accessToken, removeMutation, { id: change.productId, tags: change.remove });
+      const res = await shopifyGraphql<{
+        tagsRemove: { userErrors: Array<{ message: string }> };
+      }>(shop, accessToken, removeMutation, { id: change.productId, tags: change.remove });
+      const errs = res.tagsRemove.userErrors;
+      if (errs.length > 0) {
+        throw new Error(errs.map((e) => e.message).join('; '));
+      }
+      onProductMutated?.({ productId: change.productId, added: [], removed: change.remove });
     }
   }
 }

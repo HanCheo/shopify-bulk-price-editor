@@ -2,10 +2,10 @@
 set -euo pipefail
 
 REGION="${REGION:-us-east4}"
-SCOPES="${SCOPES:-read_products,write_products}"
-# Default */5 * * * * suits always-on Supabase free Postgres.
+SCOPES="${SCOPES:-read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts}"
+# Default * * * * * suits Firestore or always-on Supabase Postgres.
 # For Neon free tier (compute-hour auto-suspend), set SCHEDULER_CRON="*/15 * * * *".
-SCHEDULER_CRON="${SCHEDULER_CRON:-*/5 * * * *}"
+SCHEDULER_CRON="${SCHEDULER_CRON:-* * * * *}"
 
 : "${GCP_ACCOUNT:?Set GCP_ACCOUNT (personal Google account email, e.g. you@gmail.com)}"
 : "${GCP_PROJECT:?Set GCP_PROJECT (personal GCP project ID)}"

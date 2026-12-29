@@ -77,12 +77,35 @@ async function enforceJobLimits(
   }
 }
 
+function buildPartialPriceSnapshots(
+  snapshots: SnapshotItem[],
+  mutatedPrices: Set<string>,
+  mutatedCosts: Set<string>,
+): SnapshotItem[] {
+  const partial: SnapshotItem[] = [];
+  for (const s of snapshots) {
+    const priceMutated = mutatedPrices.has(s.variantId);
+    const costMutated = Boolean(s.inventoryItemId && mutatedCosts.has(s.inventoryItemId));
+    if (!priceMutated && !costMutated) continue;
+    partial.push({
+      ...s,
+      ...(priceMutated ? {} : { newPrice: s.prevPrice, newCompareAt: s.prevCompareAt }),
+      ...(costMutated ? {} : { newCost: s.prevCost }),
+    });
+  }
+  return partial;
+}
+
 async function applyPriceSnapshotsToTarget(
   shop: string,
   accessToken: string | null,
   variants: ProductVariant[],
   snapshots: SnapshotItem[],
   direction: 'apply' | 'revert',
+  callbacks?: {
+    onPriceBatch?: (variantIds: string[]) => void;
+    onCostItem?: (inventoryItemId: string) => void;
+  },
 ): Promise<ProductVariant[] | null> {
   if (snapshots.length === 0) return null;
   if (accessToken) {
@@ -95,7 +118,7 @@ async function applyPriceSnapshotsToTarget(
         compareAtPrice: direction === 'apply' ? s.newCompareAt : s.prevCompareAt,
       }));
     if (priceUpdates.length > 0) {
-      await pushShopifyVariantPrices(shop, accessToken, priceUpdates);
+      await pushShopifyVariantPrices(shop, accessToken, priceUpdates, callbacks?.onPriceBatch);
     }
 
     const costUpdates = snapshots
@@ -108,7 +131,7 @@ async function applyPriceSnapshotsToTarget(
         cost: (direction === 'apply' ? s.newCost : s.prevCost)!,
       }));
     if (costUpdates.length > 0) {
-      await pushShopifyInventoryCosts(shop, accessToken, costUpdates);
+      await pushShopifyInventoryCosts(shop, accessToken, costUpdates, callbacks?.onCostItem);
     }
     return null;
   }
@@ -202,15 +225,62 @@ export async function applyBulkPriceJob(
     const accessToken = connected
       ? await getValidAccessToken(store, params.shop, params.sessionToken)
       : null;
-    const nextCatalog = await applyPriceSnapshotsToTarget(
-      params.shop,
-      accessToken,
-      variants,
-      snapshots,
-      'apply',
-    );
-    if (nextCatalog) {
-      await store.saveDemoCatalog(nextCatalog);
+    const mutatedPrices = new Set<string>();
+    const mutatedCosts = new Set<string>();
+    try {
+      const nextCatalog = await applyPriceSnapshotsToTarget(
+        params.shop,
+        accessToken,
+        variants,
+        snapshots,
+        'apply',
+        connected
+          ? {
+              onPriceBatch: (ids) => {
+                for (const id of ids) mutatedPrices.add(id);
+              },
+              onCostItem: (id) => {
+                mutatedCosts.add(id);
+              },
+            }
+          : undefined,
+      );
+      if (nextCatalog) {
+        await store.saveDemoCatalog(nextCatalog);
+      }
+    } catch (err) {
+      if (connected) {
+        const partialSnapshots = buildPartialPriceSnapshots(snapshots, mutatedPrices, mutatedCosts);
+        if (partialSnapshots.length > 0) {
+          const partialJob: PriceJob = {
+            id: `job_${crypto.randomBytes(6).toString('hex')}`,
+            shop: params.shop,
+            kind: params.kind,
+            title: `${params.title} (Partial)`,
+            ruleSummary: `${summarizePriceRule(params.rule)} · Partial failure (${partialSnapshots.length}/${snapshots.length} applied): ${(err as Error).message}`,
+            status: 'applied',
+            affectedCount: partialSnapshots.length,
+            hasSnapshot: true,
+            snapshotCount: partialSnapshots.length,
+            createdAt: new Date().toISOString(),
+            revertedAt: null,
+            snapshots: partialSnapshots,
+          };
+          try {
+            await store.createJob(partialJob, params.retentionDays ?? limits.snapshotRetentionDays);
+            await recordMonthlyUsage(store, params.shop, partialSnapshots.length);
+            if (!params.skipPrune) {
+              await pruneShopSnapshots(store, params.shop);
+            }
+          } catch (saveErr) {
+            console.error(`[jobs] failed to persist partial rollback job ${partialJob.id}:`, saveErr);
+          }
+          throw new Error(
+            `${(err as Error).message} (partial rollback snapshot ${partialJob.id} saved for ${partialSnapshots.length}/${snapshots.length} variants)`,
+          );
+        }
+      }
+      throw err;
     }
   }
   const job: PriceJob = {
@@ -287,25 +357,67 @@ export async function applyMarketPriceJob(
 
   if (connected && snapshots.length > 0) {
     const accessToken = await getValidAccessToken(store, params.shop, params.sessionToken);
-    if (params.rule.mode === 'reset') {
-      await deleteShopifyMarketFixedPrices(
-        params.shop,
-        accessToken,
-        market.priceListId,
-        snapshots.map((s) => s.variantId),
-      );
-    } else {
-      await pushShopifyMarketFixedPrices(
-        params.shop,
-        accessToken,
-        market.priceListId,
-        market.currencyCode,
-        snapshots.map((s) => ({
-          variantId: s.variantId,
-          price: s.newPrice,
-          compareAtPrice: s.newCompareAt,
-        })),
-      );
+    const mutatedIds = new Set<string>();
+    const onBatchApplied = (ids: string[]) => {
+      for (const id of ids) mutatedIds.add(id);
+    };
+    try {
+      if (params.rule.mode === 'reset') {
+        await deleteShopifyMarketFixedPrices(
+          params.shop,
+          accessToken,
+          market.priceListId,
+          snapshots.map((s) => s.variantId),
+          onBatchApplied,
+        );
+      } else {
+        await pushShopifyMarketFixedPrices(
+          params.shop,
+          accessToken,
+          market.priceListId,
+          market.currencyCode,
+          snapshots.map((s) => ({
+            variantId: s.variantId,
+            price: s.newPrice,
+            compareAtPrice: s.newCompareAt,
+          })),
+          onBatchApplied,
+        );
+      }
+    } catch (err) {
+      if (mutatedIds.size > 0) {
+        const partialSnapshots = snapshots.filter((s) => mutatedIds.has(s.variantId));
+        const partialJob: PriceJob = {
+          id: `job_${crypto.randomBytes(6).toString('hex')}`,
+          shop: params.shop,
+          kind: 'market_price',
+          title: `${params.title} (Partial)`,
+          ruleSummary: `${summarizeMarketPriceRule(params.rule, market.title, market.currencyCode)} · Partial failure (${partialSnapshots.length}/${snapshots.length} applied): ${(err as Error).message}`,
+          status: 'applied',
+          affectedCount: partialSnapshots.length,
+          hasSnapshot: true,
+          snapshotCount: partialSnapshots.length,
+          createdAt: new Date().toISOString(),
+          revertedAt: null,
+          marketMeta: {
+            priceListId: market.priceListId,
+            marketTitle: market.title,
+            currencyCode: market.currencyCode,
+          },
+          snapshots: partialSnapshots,
+        };
+        try {
+          await store.createJob(partialJob, limits.snapshotRetentionDays);
+          await recordMonthlyUsage(store, params.shop, partialSnapshots.length);
+          await pruneShopSnapshots(store, params.shop);
+        } catch (saveErr) {
+          console.error(`[jobs] failed to persist partial market rollback job ${partialJob.id}:`, saveErr);
+        }
+        throw new Error(
+          `${(err as Error).message} (partial rollback snapshot ${partialJob.id} saved for ${partialSnapshots.length}/${snapshots.length} variants)`,
+        );
+      }
+      throw err;
     }
   } else if (snapshots.length > 0) {
     const updatedMarkets = markets.map((m) => {
@@ -383,7 +495,56 @@ export async function applyBulkTagJob(
         remove: s.prevTags.filter((t) => !nextSet.has(t)),
       });
     }
-    await pushShopifyProductTags(params.shop, accessToken, productChanges);
+    const productMutations = new Map<string, { added: Set<string>; removed: Set<string> }>();
+    try {
+      await pushShopifyProductTags(params.shop, accessToken, productChanges, (m) => {
+        const entry = productMutations.get(m.productId) ?? { added: new Set(), removed: new Set() };
+        for (const t of m.added) entry.added.add(t);
+        for (const t of m.removed) entry.removed.add(t);
+        productMutations.set(m.productId, entry);
+      });
+    } catch (err) {
+      if (productMutations.size > 0) {
+        const partialSnapshots: SnapshotItem[] = [];
+        for (const s of snapshots) {
+          const entry = productMutations.get(s.productId);
+          if (!entry) continue;
+          const actualNewTags = s.prevTags.filter((t) => !entry.removed.has(t));
+          for (const t of entry.added) {
+            if (!actualNewTags.includes(t)) actualNewTags.push(t);
+          }
+          partialSnapshots.push({ ...s, newTags: actualNewTags });
+        }
+        if (partialSnapshots.length > 0) {
+          const limits = await getShopLimits(store, params.shop);
+          const partialJob: PriceJob = {
+            id: `job_${crypto.randomBytes(6).toString('hex')}`,
+            shop: params.shop,
+            kind: 'tags',
+            title: `${params.title} (Partial)`,
+            ruleSummary: `${summarizeTagRule(params.rule)} · Partial failure (${partialSnapshots.length}/${snapshots.length} applied): ${(err as Error).message}`,
+            status: 'applied',
+            affectedCount: partialSnapshots.length,
+            hasSnapshot: true,
+            snapshotCount: partialSnapshots.length,
+            createdAt: new Date().toISOString(),
+            revertedAt: null,
+            snapshots: partialSnapshots,
+          };
+          try {
+            await store.createJob(partialJob, limits.snapshotRetentionDays);
+            await recordMonthlyUsage(store, params.shop, partialSnapshots.length);
+            await pruneShopSnapshots(store, params.shop);
+          } catch (saveErr) {
+            console.error(`[jobs] failed to persist partial tag rollback job ${partialJob.id}:`, saveErr);
+          }
+          throw new Error(
+            `${(err as Error).message} (partial rollback snapshot ${partialJob.id} saved for ${partialSnapshots.length}/${snapshots.length} variants)`,
+          );
+        }
+      }
+      throw err;
+    }
   } else if (snapshots.length > 0) {
     const byId = new Map(snapshots.map((s) => [s.variantId, s]));
     const nextCatalog = variants.map((v) => {
@@ -678,34 +839,66 @@ export async function syncActiveSchedulesForShop(
   let totalSynced = 0;
 
   for (const sale of activeSyncSales) {
-    const job = await store.getJob(shop, sale.jobId!);
-    if (!job || job.status !== 'applied') continue;
+    try {
+      const job = await store.getJob(shop, sale.jobId!);
+      if (!job || job.status !== 'applied') continue;
 
-    const existingIds = new Set(job.snapshots.map((s) => s.variantId));
-    const newTargets = filterVariants(workingVariants, {
-      ...sale.filter,
-      variantIds: undefined,
-    }).filter((v) => !existingIds.has(v.id));
-    if (newTargets.length === 0) continue;
+      const existingIds = new Set(job.snapshots.map((s) => s.variantId));
+      const newTargets = filterVariants(workingVariants, {
+        ...sale.filter,
+        variantIds: undefined,
+      }).filter((v) => !existingIds.has(v.id));
+      if (newTargets.length === 0) continue;
 
-    await enforceJobLimits(store, shop, newTargets.length, job.affectedCount + newTargets.length);
-    const newSnapshots = newTargets.map((v) => computePriceChange(v, sale.rule));
-    const accessToken = connected ? await getValidAccessToken(store, shop, sessionToken) : null;
-    const nextCatalog = await applyPriceSnapshotsToTarget(
-      shop,
-      accessToken,
-      workingVariants,
-      newSnapshots,
-      'apply',
-    );
-    if (nextCatalog) {
-      workingVariants = nextCatalog;
-      demoChanged = true;
+      await enforceJobLimits(store, shop, newTargets.length, job.affectedCount + newTargets.length);
+      const newSnapshots = newTargets.map((v) => computePriceChange(v, sale.rule));
+      const accessToken = connected ? await getValidAccessToken(store, shop, sessionToken) : null;
+      const mutatedPrices = new Set<string>();
+      const mutatedCosts = new Set<string>();
+      try {
+        const nextCatalog = await applyPriceSnapshotsToTarget(
+          shop,
+          accessToken,
+          workingVariants,
+          newSnapshots,
+          'apply',
+          connected
+            ? {
+                onPriceBatch: (ids) => {
+                  for (const id of ids) mutatedPrices.add(id);
+                },
+                onCostItem: (id) => {
+                  mutatedCosts.add(id);
+                },
+              }
+            : undefined,
+        );
+        if (nextCatalog) {
+          workingVariants = nextCatalog;
+          demoChanged = true;
+        }
+      } catch (err) {
+        if (connected) {
+          const partialSnapshots = buildPartialPriceSnapshots(newSnapshots, mutatedPrices, mutatedCosts);
+          if (partialSnapshots.length > 0) {
+            try {
+              await store.appendJobSnapshots(shop, job.id, partialSnapshots);
+              await recordMonthlyUsage(store, shop, partialSnapshots.length);
+              totalSynced += partialSnapshots.length;
+            } catch (saveErr) {
+              console.error(`[scheduler] failed to append partial sync snapshots for ${sale.id}:`, saveErr);
+            }
+          }
+        }
+        throw err;
+      }
+
+      await store.appendJobSnapshots(shop, job.id, newSnapshots);
+      await recordMonthlyUsage(store, shop, newSnapshots.length);
+      totalSynced += newSnapshots.length;
+    } catch (err) {
+      console.error(`[scheduler] sync failed for schedule ${sale.id} (${shop}):`, err);
     }
-
-    await store.appendJobSnapshots(shop, job.id, newSnapshots);
-    await recordMonthlyUsage(store, shop, newSnapshots.length);
-    totalSynced += newSnapshots.length;
   }
 
   if (!connected && demoChanged) {
@@ -728,29 +921,33 @@ export async function runSchedulerTick(store: Store): Promise<{
 
   for (const sale of sales) {
     touchedShops.add(sale.shop);
-    if (sale.scheduleType === 'weekly') {
-      const windowKey = getActiveWeeklyWindowKey(nowDate, sale);
-      if (sale.status === 'scheduled' && windowKey && windowKey !== sale.lastTriggeredWindowKey) {
-        await activateScheduledSale(store, sale, undefined, windowKey);
+    try {
+      if (sale.scheduleType === 'weekly') {
+        const windowKey = getActiveWeeklyWindowKey(nowDate, sale);
+        if (sale.status === 'scheduled' && windowKey && windowKey !== sale.lastTriggeredWindowKey) {
+          await activateScheduledSale(store, sale, undefined, windowKey);
+          started += 1;
+        } else if (sale.status === 'active' && sale.autoRevert && windowKey !== sale.lastTriggeredWindowKey) {
+          await revertScheduledSale(store, sale);
+          reverted += 1;
+        }
+        continue;
+      }
+
+      if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
+        await activateScheduledSale(store, sale);
         started += 1;
-      } else if (sale.status === 'active' && sale.autoRevert && windowKey !== sale.lastTriggeredWindowKey) {
+      } else if (
+        sale.status === 'active' &&
+        sale.autoRevert &&
+        sale.endsAt &&
+        new Date(sale.endsAt).getTime() <= now
+      ) {
         await revertScheduledSale(store, sale);
         reverted += 1;
       }
-      continue;
-    }
-
-    if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
-      await activateScheduledSale(store, sale);
-      started += 1;
-    } else if (
-      sale.status === 'active' &&
-      sale.autoRevert &&
-      sale.endsAt &&
-      new Date(sale.endsAt).getTime() <= now
-    ) {
-      await revertScheduledSale(store, sale);
-      reverted += 1;
+    } catch (err) {
+      console.error(`[scheduler] schedule ${sale.id} (${sale.shop}) failed:`, err);
     }
   }
 
@@ -760,7 +957,11 @@ export async function runSchedulerTick(store: Store): Promise<{
     } catch (err) {
       console.error(`[scheduler] sync failed for ${shop}:`, err);
     }
-    await pruneShopSnapshots(store, shop);
+    try {
+      await pruneShopSnapshots(store, shop);
+    } catch (err) {
+      console.error(`[scheduler] prune failed for ${shop}:`, err);
+    }
   }
   return { started, reverted, checkedAt: nowDate.toISOString() };
 }

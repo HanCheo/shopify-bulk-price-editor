@@ -58,7 +58,7 @@ variable "max_instances" {
 
 variable "shopify_scopes" {
   type        = string
-  default     = "read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts"
+  default     = "read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts"
   description = "Comma-separated Shopify OAuth scopes"
 }
 
@@ -76,6 +76,6 @@ variable "public_host" {
 
 variable "scheduler_cron" {
   type        = string
-  default     = "*/5 * * * *"
-  description = "Cloud Scheduler cron (defaults to every 5 minutes on Firestore; use \"*/15 * * * *\" for Neon free tier)"
+  default     = "* * * * *"
+  description = "Cloud Scheduler cron (defaults to every 1 minute on Firestore; use \"*/15 * * * *\" for Neon free tier)"
 }

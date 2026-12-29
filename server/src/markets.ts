@@ -188,6 +188,7 @@ export async function pushShopifyMarketFixedPrices(
   priceListId: string,
   currencyCode: string,
   updates: Array<{ variantId: string; price: number; compareAtPrice: number | null }>,
+  onBatchApplied?: (variantIds: string[]) => void,
 ): Promise<void> {
   const mutation = `
     mutation PriceListFixedPricesAdd($priceListId: ID!, $prices: [PriceListPriceInput!]!) {
@@ -219,6 +220,7 @@ export async function pushShopifyMarketFixedPrices(
     if (errs.length > 0) {
       throw new Error(errs.map((e) => e.message).join('; '));
     }
+    onBatchApplied?.(prices.map((p) => p.variantId));
   }
 }
 
@@ -227,6 +229,7 @@ export async function deleteShopifyMarketFixedPrices(
   accessToken: string,
   priceListId: string,
   variantIds: string[],
+  onBatchApplied?: (variantIds: string[]) => void,
 ): Promise<void> {
   const mutation = `
     mutation PriceListFixedPricesDelete($priceListId: ID!, $variantIds: [ID!]!) {
@@ -248,6 +251,7 @@ export async function deleteShopifyMarketFixedPrices(
     if (errs.length > 0) {
       throw new Error(errs.map((e) => e.message).join('; '));
     }
+    onBatchApplied?.(batch);
   }
 }
 

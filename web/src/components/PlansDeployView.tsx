@@ -46,10 +46,10 @@ const TIERS: TierSpec[] = [
     annualPrice: '$67',
     annualEffectiveMonthly: '$5.58/mo billed annually',
     trialLabel: '7-day free trial',
-    limitSummary: 'Up to 2,000 variants/job · Unlimited monthly',
+    limitSummary: 'Up to 1,000 variants/job · Unlimited monthly',
     recommended: true,
     features: [
-      'Up to 2,000 variants per job',
+      'Up to 1,000 variants per job',
       'Unlimited monthly variant edits',
       'Up to 10 active flash sales with auto-revert',
       'Up to 10 automatic product discounts',
@@ -64,10 +64,10 @@ const TIERS: TierSpec[] = [
     annualPrice: '$95',
     annualEffectiveMonthly: '$7.92/mo billed annually',
     trialLabel: '7-day free trial',
-    limitSummary: 'Up to 10,000 variants/job · Unlimited monthly',
+    limitSummary: 'Up to 2,500 variants/job · Unlimited monthly',
     recommended: false,
     features: [
-      'Up to 10,000 variants per job',
+      'Up to 2,500 variants per job',
       'Unlimited monthly variant edits',
       'Up to 20 active flash sales with auto-revert',
       'Up to 20 automatic product discounts',
@@ -82,10 +82,10 @@ const TIERS: TierSpec[] = [
     annualPrice: '$124',
     annualEffectiveMonthly: '$10.33/mo billed annually',
     trialLabel: '7-day free trial',
-    limitSummary: 'Up to 25,000 variants/job · Unlimited monthly',
+    limitSummary: 'Up to 5,000 variants/job · Unlimited monthly',
     recommended: false,
     features: [
-      'Up to 25,000 variants per job',
+      'Up to 5,000 variants per job',
       'Unlimited automatic product discounts',
       'Up to 50 active flash sales with auto-revert',
       'Market Price Editor (multi-currency overrides)',
@@ -251,7 +251,7 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
               <strong>Create app in Shopify Partners:</strong> set App URL and OAuth redirect{' '}
               <code>/api/auth/callback</code>, scopes{' '}
               <code>
-                read_products,write_products,read_inventory,write_inventory,read_markets,read_discounts,write_discounts
+                read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts
               </code>
               , and webhooks from <code>shopify.app.toml</code>.
             </li>
