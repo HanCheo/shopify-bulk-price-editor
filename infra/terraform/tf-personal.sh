@@ -6,20 +6,46 @@ if [[ $# -eq 0 ]]; then
   exit 1
 fi
 
-: "${GCP_ACCOUNT:?Set GCP_ACCOUNT (personal Google account email, e.g. you@gmail.com)}"
-: "${GCP_PROJECT:?Set GCP_PROJECT (personal GCP project ID)}"
+REQUIRED_GCP_ACCOUNT="05.hanch.it@gmail.com"
+GCP_ACCOUNT="${GCP_ACCOUNT:-$REQUIRED_GCP_ACCOUNT}"
+GCP_PROJECT="${GCP_PROJECT:-shopify-rytmel}"
 
 export CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud-personal-pricepulse}"
 REGION="${REGION:-us-east4}"
-SERVICE_NAME="${SERVICE_NAME:-takt}"
+SERVICE_NAME="${SERVICE_NAME:-rytmel}"
+
+# Fail-closed personal GCP isolation guards.
+CLEAN_CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG%/}"
+if [[ -z "$CLEAN_CLOUDSDK_CONFIG" || "$CLEAN_CLOUDSDK_CONFIG" == "${HOME}/.config/gcloud" ]]; then
+  echo "Error: CLOUDSDK_CONFIG must be an isolated personal directory (not ${HOME}/.config/gcloud)." >&2
+  exit 1
+fi
+
+if [[ "$(printf '%s' "$GCP_ACCOUNT" | tr '[:upper:]' '[:lower:]')" != "$REQUIRED_GCP_ACCOUNT" ]]; then
+  echo "Error: GCP_ACCOUNT '${GCP_ACCOUNT}' is rejected. Only personal account '${REQUIRED_GCP_ACCOUNT}' is allowed." >&2
+  exit 1
+fi
+
+GCP_PROJECT_LOWER="$(printf '%s' "$GCP_PROJECT" | tr '[:upper:]' '[:lower:]')"
+if [[ ! "$GCP_PROJECT_LOWER" =~ ^shopify-rytmel(-(dev|staging|prod))?$ ]]; then
+  echo "Error: GCP_PROJECT '${GCP_PROJECT}' is rejected. Only product-based personal project 'shopify-rytmel' is allowed (company projects and owner-handle IDs are blocked)." >&2
+  exit 1
+fi
+
+SERVICE_NAME_LOWER="$(printf '%s' "$SERVICE_NAME" | tr '[:upper:]' '[:lower:]')"
+if [[ ! "$SERVICE_NAME_LOWER" =~ ^rytmel(-(dev|staging|prod))?$ ]]; then
+  echo "Error: SERVICE_NAME '${SERVICE_NAME}' is rejected. Only product-based service name 'rytmel' is allowed." >&2
+  exit 1
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 ADC_FILE="${CLOUDSDK_CONFIG}/application_default_credentials.json"
 
-echo "=== Takt Personal GCP Wrapper ==="
+echo "=== Rytmel Personal GCP Wrapper ==="
 echo "  GCP_ACCOUNT     : ${GCP_ACCOUNT}"
 echo "  GCP_PROJECT     : ${GCP_PROJECT}"
+echo "  SERVICE_NAME    : ${SERVICE_NAME}"
 echo "  CLOUDSDK_CONFIG : ${CLOUDSDK_CONFIG}"
 echo "======================================="
 
@@ -38,6 +64,7 @@ verify_isolated_account() {
 
 case "$1" in
   login)
+    unset GOOGLE_APPLICATION_CREDENTIALS
     mkdir -p "$CLOUDSDK_CONFIG"
     gcloud auth login "$GCP_ACCOUNT"
     gcloud config set account "$GCP_ACCOUNT"
@@ -47,6 +74,7 @@ case "$1" in
     ;;
 
   build-image)
+    unset GOOGLE_APPLICATION_CREDENTIALS
     verify_isolated_account
     TAG="${2:-latest}"
     IMAGE_URI="${REGION}-docker.pkg.dev/${GCP_PROJECT}/${SERVICE_NAME}/${SERVICE_NAME}:${TAG}"
@@ -80,6 +108,8 @@ case "$1" in
     export GOOGLE_APPLICATION_CREDENTIALS="$ADC_FILE"
     export TF_VAR_project_id="$GCP_PROJECT"
     export TF_VAR_personal_gcp_account="$GCP_ACCOUNT"
+    export TF_VAR_service_name="$SERVICE_NAME"
+    export TF_VAR_region="$REGION"
 
     [[ -f "${PWD}/versions.tf" ]] || cd "$SCRIPT_DIR"
     exec terraform "$@"

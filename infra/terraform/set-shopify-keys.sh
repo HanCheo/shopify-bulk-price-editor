@@ -1,6 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REQUIRED_GCP_ACCOUNT="05.hanch.it@gmail.com"
+GCP_ACCOUNT="${GCP_ACCOUNT:-$REQUIRED_GCP_ACCOUNT}"
+GCP_PROJECT="${GCP_PROJECT:-shopify-rytmel}"
+export CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG:-$HOME/.config/gcloud-personal-pricepulse}"
+
+# Fail-closed personal GCP isolation guards.
+CLEAN_CLOUDSDK_CONFIG="${CLOUDSDK_CONFIG%/}"
+if [[ -z "$CLEAN_CLOUDSDK_CONFIG" || "$CLEAN_CLOUDSDK_CONFIG" == "${HOME}/.config/gcloud" ]]; then
+  echo "Error: CLOUDSDK_CONFIG must be an isolated personal directory (not ${HOME}/.config/gcloud)." >&2
+  exit 1
+fi
+
+if [[ "$(printf '%s' "$GCP_ACCOUNT" | tr '[:upper:]' '[:lower:]')" != "$REQUIRED_GCP_ACCOUNT" ]]; then
+  echo "Error: GCP_ACCOUNT '${GCP_ACCOUNT}' is rejected. Only personal account '${REQUIRED_GCP_ACCOUNT}' is allowed." >&2
+  exit 1
+fi
+
+GCP_PROJECT_LOWER="$(printf '%s' "$GCP_PROJECT" | tr '[:upper:]' '[:lower:]')"
+if [[ ! "$GCP_PROJECT_LOWER" =~ ^shopify-rytmel(-(dev|staging|prod))?$ ]]; then
+  echo "Error: GCP_PROJECT '${GCP_PROJECT}' is rejected. Only product-based personal project 'shopify-rytmel' is allowed (company projects and owner-handle IDs are blocked)." >&2
+  exit 1
+fi
+
+if command -v gcloud >/dev/null 2>&1; then
+  ACTIVE_ACCOUNT="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$ACTIVE_ACCOUNT" && "$(printf '%s' "$ACTIVE_ACCOUNT" | tr '[:upper:]' '[:lower:]')" != "$REQUIRED_GCP_ACCOUNT" ]]; then
+    echo "Error: Active account '${ACTIVE_ACCOUNT}' in ${CLOUDSDK_CONFIG} does not match required personal account '${REQUIRED_GCP_ACCOUNT}'." >&2
+    exit 1
+  fi
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TFVARS_FILE="${TFVARS_FILE:-${SCRIPT_DIR}/terraform.tfvars}"
 
@@ -23,6 +54,7 @@ echo ""
 SHOPIFY_API_KEY="$SHOPIFY_API_KEY" \
 SHOPIFY_API_SECRET="$SHOPIFY_API_SECRET" \
 TFVARS_FILE="$TFVARS_FILE" \
+REQUIRED_GCP_ACCOUNT="$REQUIRED_GCP_ACCOUNT" \
 python3 - <<'PY'
 import os
 import re
@@ -61,6 +93,24 @@ values = {
 
 with open(tfvars_path, "r", encoding="utf-8") as f:
     lines = f.readlines()
+
+required_account = os.environ["REQUIRED_GCP_ACCOUNT"].lower()
+guard_pattern = re.compile(r'^\s*(project_id|personal_gcp_account)\s*=\s*"([^"]*)"')
+for line in lines:
+    gm = guard_pattern.match(line)
+    if not gm:
+        continue
+    key, val = gm.group(1), gm.group(2).strip().lower()
+    if key == "project_id" and not re.match(r"^shopify-rytmel(-(dev|staging|prod))?$", val):
+        sys.stderr.write(
+            f"Error: {tfvars_path} project_id '{gm.group(2)}' is rejected; expected 'shopify-rytmel'.\n"
+        )
+        sys.exit(1)
+    if key == "personal_gcp_account" and val != required_account:
+        sys.stderr.write(
+            f"Error: {tfvars_path} personal_gcp_account '{gm.group(2)}' is rejected; expected '{required_account}'.\n"
+        )
+        sys.exit(1)
 
 pattern = re.compile(r"^(\s*)(shopify_api_key|shopify_api_secret)(\s*=\s*).*$")
 found = set()

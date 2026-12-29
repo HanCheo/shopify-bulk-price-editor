@@ -1,9 +1,10 @@
 # Copy to terraform.tfvars (git-ignored) and fill in your personal values.
 # Note: tf-personal.sh automatically exports TF_VAR_project_id and TF_VAR_personal_gcp_account.
 
-project_id           = "your-personal-gcp-project"
-personal_gcp_account = "you@gmail.com"
+project_id           = "shopify-rytmel"
+personal_gcp_account = "05.hanch.it@gmail.com"
 region               = "us-east4"
+service_name         = "rytmel"
 
 # Required values (Firestore Native in us-east4 is provisioned by default at $0/mo free tier):
 shopify_api_key    = "your-shopify-client-id"

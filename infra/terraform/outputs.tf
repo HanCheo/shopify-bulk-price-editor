@@ -1,5 +1,5 @@
 output "service_url" {
-  value       = google_cloud_run_v2_service.takt.uri
+  value       = google_cloud_run_v2_service.rytmel.uri
   description = "Public Cloud Run service URL"
 }
 
