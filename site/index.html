@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rytmel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio</title>
+  <meta name="description" content="Bulk-edit Shopify variant prices, preserve compare-at anchors, schedule weekly flash sales with new-product auto-sync, edit Markets prices and unit costs, and revert any batch in one click." />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="canonical" href="https://rytmel.com/" />
+  <link rel="alternate" hreflang="en" href="https://rytmel.com/?lang=en" />
+  <link rel="alternate" hreflang="ko" href="https://rytmel.com/?lang=ko" />
+  <link rel="alternate" hreflang="ja" href="https://rytmel.com/?lang=ja" />
+  <link rel="alternate" hreflang="de" href="https://rytmel.com/?lang=de" />
+  <link rel="alternate" hreflang="fr" href="https://rytmel.com/?lang=fr" />
+  <link rel="alternate" hreflang="es" href="https://rytmel.com/?lang=es" />
+  <link rel="alternate" hreflang="x-default" href="https://rytmel.com/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Rytmel" />
+  <meta property="og:title" content="Rytmel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio" />
+  <meta property="og:description" content="Preview exact variant deltas, preserve compare-at anchors, run timed weekly flash sales, and revert any batch in one click inside Shopify Admin." />
+  <meta property="og:url" content="https://rytmel.com/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Rytmel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio" />
+  <meta name="twitter:description" content="Bulk-edit Shopify prices with snapshot rollback, weekly flash sales, Markets pricing, and live unit cost editing." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="rytmel-page">
+    <!-- Shared SVG Symbol Definitions for Rytmel 15° R Pure Crown & Studio Marks -->
+    <svg class="ry-svg-defs" width="0" height="0" aria-hidden="true">
+      <defs>
+        <linearGradient id="ry-bg-grad" x1="0" y1="0" x2="1200" y2="1200" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#5046E5" />
+          <stop offset="48%" stop-color="#4338CA" />
+          <stop offset="100%" stop-color="#2E1065" />
+        </linearGradient>
+        <linearGradient id="ry-jewel-price" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#10B981" />
+          <stop offset="100%" stop-color="#059669" />
+        </linearGradient>
+        <linearGradient id="ry-jewel-tag" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#0EA5E9" />
+          <stop offset="100%" stop-color="#2563EB" />
+        </linearGradient>
+        <linearGradient id="ry-jewel-cod" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#F59E0B" />
+          <stop offset="100%" stop-color="#EA580C" />
+        </linearGradient>
+        <linearGradient id="ry-jewel-stock" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#F43F5E" />
+          <stop offset="100%" stop-color="#DB2777" />
+        </linearGradient>
+        <g id="ry-r-monogram">
+          <path d="M 468 656 L 626 656 A 20 20 0 0 1 645 681 L 622 764 A 20 20 0 0 1 603 779 L 445 779 A 20 20 0 0 1 426 754 L 449 671 A 20 20 0 0 1 468 656 Z" fill="#FFFFFF" fill-opacity="0.30" />
+          <path d="M 412 292 A 26 26 0 0 1 437 272 L 543 272 A 26 26 0 0 1 568 305 L 401 927 A 26 26 0 0 1 376 948 L 270 948 A 26 26 0 0 1 245 915 Z" fill="#FFFFFF" />
+          <path d="M 608 272 L 764 272 C 882 272 940 342 912 446 C 886 544 806 604 686 604 L 546 604 A 20 20 0 0 1 527 579 L 552 486 A 20 20 0 0 1 571 471 L 696 471 C 742 471 768 451 777 416 C 786 382 768 364 726 364 L 604 364 A 20 20 0 0 1 585 339 L 592 292 A 20 20 0 0 1 608 272 Z" fill="#FFFFFF" />
+          <path d="M 594 644 L 722 644 A 24 24 0 0 1 741 654 L 920 912 A 24 24 0 0 1 900 948 L 774 948 A 24 24 0 0 1 755 938 L 575 680 A 24 24 0 0 1 594 644 Z" fill="#FFFFFF" />
+        </g>
+      </defs>
+    </svg>
+
+    <!-- Top Navigation -->
+    <header class="ry-header">
+      <div class="ry-inner ry-header-row">
+        <a class="ry-brand" href="#simulator" aria-label="Rytmel Studio Home">
+          <svg class="ry-brand-mark" viewBox="0 0 1200 1200" aria-hidden="true">
+            <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+            <use href="#ry-r-monogram" />
+          </svg>
+          <span class="ry-brand-name">Rytmel</span>
+          <span class="ry-domain-pill">rytmel.com</span>
+        </a>
+
+        <nav class="ry-nav" aria-label="Primary">
+          <a href="#simulator" data-i18n="nav_proof">Price Proof</a>
+          <a href="#capabilities" data-i18n="nav_capabilities">Capabilities</a>
+          <a href="#pricing" data-i18n="nav_pricing">Pricing</a>
+          <a href="#studio" data-i18n="nav_studio">Studio</a>
+        </nav>
+
+        <div class="ry-nav-actions">
+          <label class="ry-lang-wrap" for="langSelect">
+            <svg class="ry-lang-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+            <select id="langSelect" class="ry-lang-select" aria-label="Language">
+              <option value="en">EN · English</option>
+              <option value="ko">KO · 한국어</option>
+              <option value="ja">JA · 日本語</option>
+              <option value="de">DE · Deutsch</option>
+              <option value="fr">FR · Français</option>
+              <option value="es">ES · Español</option>
+            </select>
+            <svg class="ry-lang-caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </label>
+          <a class="ry-btn ry-btn-secondary ry-btn-sm ry-header-secondary" href="./demo/" data-i18n="cta_sandbox">Open Sandbox</a>
+          <a class="ry-btn ry-btn-primary ry-btn-sm ry-header-primary" href="#pricing" data-i18n="cta_install">Install on Shopify</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero + Live Price Proof Sheet -->
+      <section class="ry-hero" id="simulator">
+        <div class="ry-inner">
+          <div class="ry-hero-top">
+            <h1 class="ry-h1" data-i18n="hero_h1">Bulk-edit Shopify prices with snapshot rollback.</h1>
+            <div class="ry-hero-aside">
+              <p class="ry-lead" data-i18n="hero_lead">Preview exact variant deltas, preserve compare-at anchors, run timed weekly flash sales, and revert any batch in one click inside Shopify Admin.</p>
+              <div class="ry-hero-cta">
+                <a id="heroPrimaryCta" class="ry-btn ry-btn-primary" href="#pricing" data-i18n="hero_cta_primary">Start 7-Day Free Trial</a>
+                <a class="ry-btn ry-btn-secondary" href="./demo/" data-i18n="hero_cta_secondary">Try Full Sandbox</a>
+              </div>
+              <div class="ry-hero-facts">
+                <span data-i18n="fact_api">GraphQL 2026-01</span>
+                <span data-i18n="fact_free">Free up to 200 edits/mo</span>
+                <span data-i18n="fact_rollback">1-click gzip snapshots</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Price Proof Sheet -->
+          <div class="ry-proof" role="region" aria-label="Interactive Price Proof Sheet">
+            <div class="ry-proof-bar">
+              <div class="ry-proof-title">
+                <svg class="ry-app-mini" viewBox="0 0 1200 1200" aria-hidden="true">
+                  <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+                  <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
+                  <g transform="translate(876, 336)">
+                    <circle r="142" fill="url(#ry-jewel-price)" stroke="#FFFFFF" stroke-width="14" />
+                    <path d="M -52 14 L -8 -30 L 18 -4 L 54 -40" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+                    <path d="M 22 -40 L 54 -40 L 54 -8" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
+                  </g>
+                </svg>
+                <span data-i18n="proof_title">Price Proof Sheet · 6 Sample Variants</span>
+              </div>
+              <div class="ry-proof-controls" role="group" aria-label="Pricing rule presets">
+                <button type="button" class="ry-preset" data-rule="flash20" aria-pressed="true" data-i18n="rule_flash20">-20% Flash Sale</button>
+                <button type="button" class="ry-preset" data-rule="round99" aria-pressed="false" data-i18n="rule_round99">Round to .99</button>
+                <button type="button" class="ry-preset" data-rule="lift15" aria-pressed="false" data-i18n="rule_lift15">+$15 Margin Lift</button>
+                <button type="button" class="ry-preset" data-rule="eu12" aria-pressed="false" data-i18n="rule_eu12">EU Market +12%</button>
+              </div>
+            </div>
+
+            <div class="ry-proof-toolbar">
+              <label class="ry-check">
+                <input type="checkbox" id="compareAtToggle" checked />
+                <span data-i18n="proof_compare_toggle">Set current price as Compare-at anchor on markdowns</span>
+              </label>
+              <div class="ry-proof-summary" id="proofSummary"></div>
+            </div>
+
+            <div class="ry-table-wrap">
+              <table class="ry-table">
+                <thead>
+                  <tr>
+                    <th class="col-sku" data-i18n="col_sku">SKU</th>
+                    <th data-i18n="col_variant">Product &amp; Variant</th>
+                    <th class="ry-num col-cost" data-i18n="col_cost">Cost</th>
+                    <th class="ry-num col-live" data-i18n="col_live">Current</th>
+                    <th class="ry-num col-preview" data-i18n="col_preview">Preview Price</th>
+                    <th class="ry-num col-margin" data-i18n="col_margin">Gross Margin</th>
+                  </tr>
+                </thead>
+                <tbody id="proofBody"></tbody>
+              </table>
+            </div>
+
+            <div class="ry-proof-footer">
+              <div class="ry-status-line">
+                <span class="ry-dot ry-dot-idle" id="proofDot"></span>
+                <span id="proofStatus">Preview mode — pick a rule and click Apply Batch to record a snapshot.</span>
+              </div>
+              <div class="ry-proof-actions">
+                <button type="button" class="ry-btn ry-btn-secondary ry-btn-sm" id="revertBatchBtn" disabled data-i18n="btn_revert">1-Click Revert</button>
+                <button type="button" class="ry-btn ry-btn-primary ry-btn-sm" id="applyBatchBtn" data-i18n="btn_apply">Apply Batch &amp; Snapshot</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Capabilities Workbench -->
+      <section class="ry-band ry-band-sheet" id="capabilities">
+        <div class="ry-inner">
+          <div class="ry-section-head">
+            <div>
+              <h2 class="ry-h2" data-i18n="cap_h2">Built for recurring store operations, not one-off CSV uploads.</h2>
+              <p class="ry-sub" data-i18n="cap_sub">Inspect how Rytmel handles weekly schedules, snapshot ledgers, Shopify Markets, and automatic discounts.</p>
+            </div>
+          </div>
+
+          <div class="ry-workbench">
+            <div class="ry-cap-list" role="tablist" aria-label="Rytmel capabilities">
+              <button type="button" class="ry-cap-btn" role="tab" id="tab-clock" aria-selected="true" aria-controls="panel-clock" data-tab="clock">
+                <span class="ry-cap-title" data-i18n="tab_clock_title">Scheduled Flash Sales</span>
+                <span class="ry-cap-desc" data-i18n="tab_clock_desc">Store-timezone cron windows, weekly recurrence, and auto-sync for newly added products.</span>
+              </button>
+              <button type="button" class="ry-cap-btn" role="tab" id="tab-rollback" aria-selected="false" aria-controls="panel-rollback" data-tab="rollback">
+                <span class="ry-cap-title" data-i18n="tab_rollback_title">1-Click Snapshot Rollback</span>
+                <span class="ry-cap-desc" data-i18n="tab_rollback_desc">Compressed pre-edit price &amp; compare-at ledgers stored before every mutation.</span>
+              </button>
+              <button type="button" class="ry-cap-btn" role="tab" id="tab-markets" aria-selected="false" aria-controls="panel-markets" data-tab="markets">
+                <span class="ry-cap-title" data-i18n="tab_markets_title">Markets &amp; Live Cost Editor</span>
+                <span class="ry-cap-desc" data-i18n="tab_markets_desc">Edit unit costs and regional catalog prices while checking live gross margin.</span>
+              </button>
+              <button type="button" class="ry-cap-btn" role="tab" id="tab-discounts" aria-selected="false" aria-controls="panel-discounts" data-tab="discounts">
+                <span class="ry-cap-title" data-i18n="tab_discounts_title">Auto Discounts &amp; Bulk Tags</span>
+                <span class="ry-cap-desc" data-i18n="tab_discounts_desc">Create native Shopify automatic discounts and bulk-tag collections from one filter set.</span>
+              </button>
+            </div>
+
+            <!-- Panel 1: Scheduled Flash Sales -->
+            <div class="ry-cap-panel" role="tabpanel" id="panel-clock" aria-labelledby="tab-clock">
+              <div class="ry-panel-head">
+                <div>
+                  <h3 class="ry-h3" data-i18n="p_clock_h3">Weekly Sale Clock &amp; New-Product Sync</h3>
+                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Rytmel applies markdowns when the window opens, syncs matching products added mid-sale via webhooks, and restores original prices when the window closes.</p>
+                </div>
+                <button type="button" class="ry-btn ry-btn-secondary ry-btn-sm" id="playClockBtn" data-i18n="btn_play_clock">Play Clock Preview</button>
+              </div>
+
+              <div class="ry-clock-row" id="clockRow" role="group" aria-label="Weekly schedule days"></div>
+              <div class="ry-clock-meta" id="clockMeta"></div>
+
+              <ul class="ry-spec-list">
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_clock_s1">Runs on your store IANA timezone (DST-safe), never UTC guesses.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_clock_s2">5-minute scheduler tick reconciles start, end, and webhook-added variants.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_clock_s3">Combines vendor, tag, collection, inventory, and price range filters.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_clock_s4">Zero theme Liquid edits — writes directly through Shopify GraphQL Admin API.</span>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Panel 2: 1-Click Snapshot Rollback -->
+            <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-rollback" aria-labelledby="tab-rollback">
+              <div class="ry-panel-head">
+                <div>
+                  <h3 class="ry-h3" data-i18n="p_rb_h3">Immutable Pre-Edit Snapshot Ledger</h3>
+                  <p class="ry-panel-copy" data-i18n="p_rb_copy">Every batch writes gzip-compressed variant snapshots before mutating a single price. Run "Apply Batch &amp; Snapshot" in the hero table above to watch a live snapshot appear here.</p>
+                </div>
+              </div>
+
+              <div class="ry-table-wrap">
+                <table class="ry-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="rb_col_id">Snapshot ID</th>
+                      <th data-i18n="rb_col_rule">Batch Rule</th>
+                      <th class="ry-num" data-i18n="rb_col_variants">Variants</th>
+                      <th data-i18n="rb_col_retention">Retention</th>
+                      <th data-i18n="rb_col_state">State</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rollbackLedgerBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Panel 3: Markets & Live Cost -->
+            <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-markets" aria-labelledby="tab-markets">
+              <div class="ry-panel-head">
+                <div>
+                  <h3 class="ry-h3" data-i18n="p_mkt_h3">Shopify Markets Pricing &amp; Live Unit Cost</h3>
+                  <p class="ry-panel-copy" data-i18n="p_mkt_copy">Adjust regional market catalog prices and update inventory item unit costs without leaving the editor, with real-time gross margin calculation.</p>
+                </div>
+              </div>
+
+              <div class="ry-table-wrap">
+                <table class="ry-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="mkt_col_market">Market</th>
+                      <th data-i18n="mkt_col_currency">Currency</th>
+                      <th class="ry-num" data-i18n="mkt_col_cost">Unit Cost</th>
+                      <th class="ry-num" data-i18n="mkt_col_price">Market Price</th>
+                      <th class="ry-num" data-i18n="mkt_col_margin">Margin</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>United States (Primary)</td>
+                      <td class="ry-sku">USD</td>
+                      <td class="ry-num">$46.00</td>
+                      <td class="ry-num"><strong>$128.00</strong></td>
+                      <td class="ry-num ry-delta-pos">64.1%</td>
+                    </tr>
+                    <tr>
+                      <td>European Union</td>
+                      <td class="ry-sku">EUR</td>
+                      <td class="ry-num">€42.50</td>
+                      <td class="ry-num"><strong>€139.99</strong></td>
+                      <td class="ry-num ry-delta-pos">69.6%</td>
+                    </tr>
+                    <tr>
+                      <td>United Kingdom</td>
+                      <td class="ry-sku">GBP</td>
+                      <td class="ry-num">£36.20</td>
+                      <td class="ry-num"><strong>£114.99</strong></td>
+                      <td class="ry-num ry-delta-pos">68.5%</td>
+                    </tr>
+                    <tr>
+                      <td>Japan</td>
+                      <td class="ry-sku">JPY</td>
+                      <td class="ry-num">¥6,900</td>
+                      <td class="ry-num"><strong>¥19,800</strong></td>
+                      <td class="ry-num ry-delta-pos">65.2%</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Panel 4: Auto Discounts & Bulk Tags -->
+            <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-discounts" aria-labelledby="tab-discounts">
+              <div class="ry-panel-head">
+                <div>
+                  <h3 class="ry-h3" data-i18n="p_disc_h3">Automatic Discounts &amp; Collection Tagging</h3>
+                  <p class="ry-panel-copy" data-i18n="p_disc_copy">Pair catalog markdowns with native checkout automatic discounts and product tags from the same saved filter query.</p>
+                </div>
+              </div>
+
+              <ul class="ry-spec-list">
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_disc_s1">Creates native Shopify automatic product discounts with start/end timestamps.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_disc_s2">Adds or removes campaign tags (e.g. flash-weekend, clearance) alongside price edits.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_disc_s3">Supports minimum quantity or subtotal rules via GraphQL discountAutomaticBasicCreate.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_disc_s4">Cleanly deactivates or deletes promo discounts when the campaign finishes.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Transparent 4-Tier Pricing Matrix -->
+      <section class="ry-band ry-band-paper" id="pricing">
+        <div class="ry-inner">
+          <div class="ry-section-head">
+            <div>
+              <h2 class="ry-h2" data-i18n="price_h2">Transparent pricing matched to catalog volume.</h2>
+              <p class="ry-sub" data-i18n="price_sub">Start free with 200 variant edits per month. All paid plans include a 7-day free trial via Shopify Managed Billing.</p>
+            </div>
+            <div class="ry-billing-toggle" role="group" aria-label="Billing interval">
+              <button type="button" class="ry-toggle-btn" data-interval="monthly" aria-pressed="true" data-i18n="bill_monthly">Monthly</button>
+              <button type="button" class="ry-toggle-btn" data-interval="annual" aria-pressed="false" data-i18n="bill_annual">Annual (Save 20%)</button>
+            </div>
+          </div>
+
+          <div class="ry-mobile-plan-picker" role="group" aria-label="Select plan to compare">
+            <button type="button" class="ry-mobile-plan-btn" data-select-plan="free" aria-pressed="false">Free</button>
+            <button type="button" class="ry-mobile-plan-btn" data-select-plan="growth" aria-pressed="false">Growth</button>
+            <button type="button" class="ry-mobile-plan-btn" data-select-plan="pro" aria-pressed="true">Pro</button>
+            <button type="button" class="ry-mobile-plan-btn" data-select-plan="scale" aria-pressed="false">Scale</button>
+          </div>
+
+          <div class="ry-pricing-shell">
+            <table class="ry-pricing-table" id="pricingTable" data-mobile-plan="pro">
+              <thead>
+                <tr>
+                  <th data-i18n="pm_col_feature">Feature</th>
+                  <th data-col="free">
+                    <div class="ry-plan-name">Free</div>
+                    <div class="ry-plan-price" data-plan="free">$0</div>
+                    <div class="ry-plan-cadence" data-cadence="free">Forever free</div>
+                  </th>
+                  <th data-col="growth">
+                    <div class="ry-plan-name">Growth</div>
+                    <div class="ry-plan-price" data-plan="growth">$6.99</div>
+                    <div class="ry-plan-cadence" data-cadence="growth">per month · 7-day trial</div>
+                  </th>
+                  <th class="col-pro" data-col="pro">
+                    <div class="ry-plan-name">Pro <span class="ry-plan-badge" data-i18n="badge_popular">Popular</span></div>
+                    <div class="ry-plan-price" data-plan="pro">$9.99</div>
+                    <div class="ry-plan-cadence" data-cadence="pro">per month · 7-day trial</div>
+                  </th>
+                  <th data-col="scale">
+                    <div class="ry-plan-name">Scale</div>
+                    <div class="ry-plan-price" data-plan="scale">$12.99</div>
+                    <div class="ry-plan-cadence" data-cadence="scale">per month · 7-day trial</div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_per_job">Variants per batch</td>
+                  <td data-col="free">200</td>
+                  <td data-col="growth">2,000</td>
+                  <td class="col-pro" data-col="pro">10,000</td>
+                  <td data-col="scale">25,000</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_edits">Monthly variant edits</td>
+                  <td data-col="free">200</td>
+                  <td data-col="growth" data-i18n="val_unlimited">Unlimited</td>
+                  <td class="col-pro" data-col="pro" data-i18n="val_unlimited">Unlimited</td>
+                  <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_sales">Active scheduled sales</td>
+                  <td data-col="free">2</td>
+                  <td data-col="growth">10</td>
+                  <td class="col-pro" data-col="pro">20</td>
+                  <td data-col="scale">50</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_discounts">Auto product discounts</td>
+                  <td data-col="free">2</td>
+                  <td data-col="growth">10</td>
+                  <td class="col-pro" data-col="pro">20</td>
+                  <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_snapshots">Rollback snapshots &amp; retention</td>
+                  <td data-col="free" data-i18n="val_snap_free">3 batches · 7 days</td>
+                  <td data-col="growth" data-i18n="val_snap_growth">10 batches · 30 days</td>
+                  <td class="col-pro" data-col="pro" data-i18n="val_snap_pro">15 batches · 30 days</td>
+                  <td data-col="scale" data-i18n="val_snap_scale">25 batches · 30 days</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_sync">Weekly recurrence &amp; new-product sync</td>
+                  <td class="ry-no" data-col="free">—</td>
+                  <td class="ry-no" data-col="growth">—</td>
+                  <td class="col-pro ry-yes" data-col="pro" data-i18n="val_included">Included</td>
+                  <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_markets">Shopify Markets &amp; live unit cost</td>
+                  <td class="ry-no" data-col="free">—</td>
+                  <td class="ry-no" data-col="growth">—</td>
+                  <td class="col-pro ry-no" data-col="pro">—</td>
+                  <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="ry-pricing-note" data-i18n="price_note">All prices in USD. Billing, upgrades, downgrades, and cancellations are handled directly by Shopify.</p>
+        </div>
+      </section>
+
+      <!-- Multi-App Studio Ecosystem -->
+      <section class="ry-band ry-band-sheet" id="studio">
+        <div class="ry-inner ry-studio-layout">
+          <div class="ry-studio-intro">
+            <div class="ry-master-lockup">
+              <svg class="ry-master-icon" viewBox="0 0 1200 1200" aria-hidden="true">
+                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+                <use href="#ry-r-monogram" />
+              </svg>
+              <div>
+                <h2 class="ry-h2" data-i18n="studio_h2">Rytmel Studio</h2>
+                <p class="ry-sub ry-studio-sub" data-i18n="studio_tag">Focused Shopify operational apps under one system.</p>
+              </div>
+            </div>
+            <p class="ry-lead" data-i18n="studio_lead">Each Rytmel app solves one repeatable catalog or order workflow with fast previews, strict rate-limit handling, and reversible logs.</p>
+            <div class="ry-studio-cta">
+              <a class="ry-btn ry-btn-primary ry-btn-sm" href="./demo/" data-i18n="cta_launch_sandbox">Launch Price Sandbox</a>
+              <a class="ry-btn ry-btn-secondary ry-btn-sm" href="mailto:05.hanch.it@gmail.com" data-i18n="cta_contact">Contact Studio</a>
+            </div>
+          </div>
+
+          <div class="ry-app-roster">
+            <div class="ry-roster-row">
+              <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
+                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
+                <g transform="translate(876, 336)">
+                  <circle r="142" fill="url(#ry-jewel-price)" stroke="#FFFFFF" stroke-width="12" />
+                  <path d="M -52 14 L -8 -30 L 18 -4 L 54 -40" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M 22 -40 L 54 -40 L 54 -8" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+                </g>
+              </svg>
+              <div>
+                <div class="ry-roster-name">Rytmel: Bulk Price &amp; Sale Sync</div>
+                <div class="ry-roster-desc" data-i18n="app1_desc">Bulk price editor, weekly flash sales, Markets pricing, live cost editor, and 1-click rollback.</div>
+              </div>
+              <span class="ry-status-tag ry-status-live" data-i18n="status_live">Live</span>
+            </div>
+
+            <div class="ry-roster-row">
+              <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
+                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
+                <g transform="translate(876, 336)">
+                  <circle r="142" fill="url(#ry-jewel-tag)" stroke="#FFFFFF" stroke-width="12" />
+                  <path d="M -46 -46 L 4 -46 L 56 6 A 12 12 0 0 1 56 23 L 23 56 A 12 12 0 0 1 6 56 L -46 4 Z" fill="#FFFFFF" />
+                  <circle cx="-18" cy="-18" r="11" fill="#0EA5E9" />
+                </g>
+              </svg>
+              <div>
+                <div class="ry-roster-name">Rytmel: Tag Automation</div>
+                <div class="ry-roster-desc" data-i18n="app2_desc">Scheduled rule-based tagging for orders, customers, and smart collections.</div>
+              </div>
+              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
+            </div>
+
+            <div class="ry-roster-row">
+              <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
+                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
+                <g transform="translate(876, 336)">
+                  <circle r="142" fill="url(#ry-jewel-cod)" stroke="#FFFFFF" stroke-width="12" />
+                  <rect x="-54" y="-36" width="108" height="72" rx="14" fill="none" stroke="#FFFFFF" stroke-width="16" />
+                  <circle cx="0" cy="0" r="16" fill="#FFFFFF" />
+                </g>
+              </svg>
+              <div>
+                <div class="ry-roster-name">Rytmel: COD Form &amp; Fees</div>
+                <div class="ry-roster-desc" data-i18n="app3_desc">Streamlined cash-on-delivery confirmation rules and regional handling fees.</div>
+              </div>
+              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
+            </div>
+
+            <div class="ry-roster-row">
+              <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
+                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
+                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
+                <g transform="translate(876, 336)">
+                  <circle r="142" fill="url(#ry-jewel-stock)" stroke="#FFFFFF" stroke-width="12" />
+                  <rect x="-50" y="6" width="24" height="44" rx="8" fill="#FFFFFF" />
+                  <rect x="-12" y="-22" width="24" height="72" rx="8" fill="#FFFFFF" />
+                  <rect x="26" y="-48" width="24" height="98" rx="8" fill="#FFFFFF" />
+                </g>
+              </svg>
+              <div>
+                <div class="ry-roster-name">Rytmel: Stock Pulse</div>
+                <div class="ry-roster-desc" data-i18n="app4_desc">Low-stock thresholds, restock alerts, and automatic out-of-stock sorting.</div>
+              </div>
+              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Compliance & Footer -->
+    <footer class="ry-footer">
+      <div class="ry-inner">
+        <div class="ry-trust-bar">
+          <span data-i18n="trust_auth">Shopify App Bridge Embedded Auth</span>
+          <span data-i18n="trust_csp">Per-Shop CSP frame-ancestors</span>
+          <span data-i18n="trust_gdpr">GDPR Webhooks (customers/data_request · customers/redact · shop/redact)</span>
+        </div>
+        <div class="ry-footer-row">
+          <span data-i18n="footer_copy">Rytmel Studio · rytmel.com · Built for Shopify merchants</span>
+          <div class="ry-footer-links">
+            <a href="./demo/" data-i18n="link_sandbox">Live Sandbox</a>
+            <a href="https://takt-cpiepno7la-uk.a.run.app/privacy" target="_blank" rel="noopener" data-i18n="link_privacy">Privacy Policy</a>
+            <a href="mailto:05.hanch.it@gmail.com" data-i18n="link_support">Support</a>
+          </div>
+        </div>
+        <div class="ry-footer-langs" id="footerLangBar" role="group" aria-label="Switch language">
+          <button type="button" class="ry-lang-chip" data-lang="en" aria-pressed="true">English</button>
+          <button type="button" class="ry-lang-chip" data-lang="ko" aria-pressed="false">한국어</button>
+          <button type="button" class="ry-lang-chip" data-lang="ja" aria-pressed="false">日本語</button>
+          <button type="button" class="ry-lang-chip" data-lang="de" aria-pressed="false">Deutsch</button>
+          <button type="button" class="ry-lang-chip" data-lang="fr" aria-pressed="false">Français</button>
+          <button type="button" class="ry-lang-chip" data-lang="es" aria-pressed="false">Español</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
