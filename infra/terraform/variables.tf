@@ -1,11 +1,23 @@
 variable "project_id" {
   type        = string
-  description = "Personal GCP project ID"
+  default     = "shopify-rytmel"
+  description = "Personal GCP project ID (product-based naming only)"
+
+  validation {
+    condition     = can(regex("^shopify-rytmel(-(dev|staging|prod))?$", lower(var.project_id)))
+    error_message = "project_id must use product-based personal naming (shopify-rytmel); company projects and owner-handle IDs are rejected."
+  }
 }
 
 variable "personal_gcp_account" {
   type        = string
+  default     = "05.hanch.it@gmail.com"
   description = "Expected personal Google account email (fail-closed credential guard)"
+
+  validation {
+    condition     = lower(var.personal_gcp_account) == "05.hanch.it@gmail.com"
+    error_message = "personal_gcp_account must be the isolated personal Google account (05.hanch.it@gmail.com)."
+  }
 }
 
 variable "container_image" {
@@ -46,8 +58,13 @@ variable "region" {
 
 variable "service_name" {
   type        = string
-  default     = "takt"
+  default     = "rytmel"
   description = "Cloud Run service and Artifact Registry repository name"
+
+  validation {
+    condition     = can(regex("^rytmel(-(dev|staging|prod))?$", lower(var.service_name)))
+    error_message = "service_name must use product-based naming (rytmel) without owner handles."
+  }
 }
 
 variable "max_instances" {

@@ -1,9 +1,9 @@
-# Takt Terraform (`us-east4`, Personal GCP Account, `$0/mo` Start)
+# Rytmel Terraform (`us-east4`, Personal GCP Account, `$0/mo` Start)
 
-Flat Terraform stack for deploying Takt (`Takt: Bulk Price & Sale Sync`) to Google Cloud Run (`us-east4`, Tier 1 free tier) with **Google Cloud Firestore (`(default)`, Native mode, `us-east4`)** as the default `$0/mo` datastore, Secret Manager, Artifact Registry (retention capped at 1 latest version), and Cloud Scheduler (`*/5 * * * *`).
+Flat Terraform stack for deploying Rytmel (`Rytmel: Bulk Price & Sale Sync`) to Google Cloud Run (`us-east4`, Tier 1 free tier) in personal GCP project `shopify-rytmel` (service `rytmel`) with **Google Cloud Firestore (`(default)`, Native mode, `us-east4`)** as the default `$0/mo` datastore, Secret Manager, Artifact Registry (retention capped at 1 latest version), and Cloud Scheduler (`*/5 * * * *`).
 
 ## Credential Isolation (Fail-Closed)
-All commands go through `./tf-personal.sh`, which pins `CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"` so your global `~/.config/gcloud` is never read or modified. Additionally, `terraform_data.personal_account_guard` in `main.tf` verifies `google_client_openid_userinfo.me.email == var.personal_gcp_account` before any resource change.
+All commands go through `./tf-personal.sh` (and `./set-shopify-keys.sh` for Shopify credentials), which pin `CLOUDSDK_CONFIG="$HOME/.config/gcloud-personal-pricepulse"`, default to `GCP_ACCOUNT="05.hanch.it@gmail.com"` and `GCP_PROJECT="shopify-rytmel"`, and fail closed on `~/.config/gcloud`, non-personal accounts, non-`shopify-rytmel` projects, or owner-handle project IDs. Additionally, `variables.tf` validations and `terraform_data.personal_account_guard` in `main.tf` verify the project ID and `google_client_openid_userinfo.me.email == var.personal_gcp_account` before any resource change.
 
 ## Prerequisites
 - Terraform `>= 1.6.0`
@@ -16,8 +16,8 @@ All commands go through `./tf-personal.sh`, which pins `CLOUDSDK_CONFIG="$HOME/.
 ### 1. Isolated Login (never touches `~/.config/gcloud`)
 ```sh
 cd infra/terraform
-export GCP_ACCOUNT="you@gmail.com"
-export GCP_PROJECT="your-personal-gcp-project"
+export GCP_ACCOUNT="05.hanch.it@gmail.com"
+export GCP_PROJECT="shopify-rytmel"
 
 ./tf-personal.sh login
 ```
@@ -49,7 +49,7 @@ You can run `./set-shopify-keys.sh` to safely prompt for `shopify_api_key` and `
 Use the `service_url` Terraform output:
 - **App URL:** `<service_url>`
 - **Allowed redirection URL(s):** `<service_url>/api/auth/callback`
-- **Shopify 2026 Expiring Offline Tokens:** Takt requests `expiring=1` on OAuth / token exchange and rotates `refresh_token` automatically before expiry.
+- **Shopify 2026 Expiring Offline Tokens:** Rytmel requests `expiring=1` on OAuth / token exchange and rotates `refresh_token` automatically before expiry.
 - **Shopify 2026 IP Allowlist:** If you enable API IP allowlisting in Shopify Partners, allow Google Cloud's egress ASN (`AS15169` / `AS396982`) or route Cloud Run through a static Cloud NAT IP.
 - **GCP Budget Alert Guardrail:** Create a `$5/mo` (or `$10/mo`) GCP Billing Budget alert on your personal project (`50%`, `90%`, `100%` email notifications) as a pay-as-you-go guardrail for Firestore and Cloud Run usage.
 

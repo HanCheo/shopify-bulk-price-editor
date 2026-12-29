@@ -15,8 +15,8 @@ Use the flat Terraform stack in [`infra/terraform/`](./infra/terraform/README.md
 
 ```sh
 cd infra/terraform
-export GCP_ACCOUNT="you@gmail.com"
-export GCP_PROJECT="your-personal-gcp-project"
+export GCP_ACCOUNT="05.hanch.it@gmail.com"
+export GCP_PROJECT="shopify-rytmel"
 
 ./tf-personal.sh login
 cp terraform.tfvars.example terraform.tfvars   # fill shopify_api_key, shopify_api_secret, cron_secret
@@ -37,15 +37,15 @@ Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-in
 1. Isolate your personal Google Cloud credentials so deployments never target an unintended default account or project—either pass explicit `GCP_ACCOUNT` and `GCP_PROJECT` environment variables per command (enforced by `./scripts/deploy-cloudrun.sh`) or create a dedicated `gcloud` named configuration (`gcloud config configurations create personal && gcloud auth login`).
 2. Enable the required GCP APIs once on your personal project:
    ```sh
-   export GCP_ACCOUNT="you@gmail.com"
-   export GCP_PROJECT="your-personal-gcp-project"
+   export GCP_ACCOUNT="05.hanch.it@gmail.com"
+   export GCP_PROJECT="shopify-rytmel"
    gcloud --account="$GCP_ACCOUNT" --project="$GCP_PROJECT" \
      services enable run.googleapis.com cloudbuild.googleapis.com cloudscheduler.googleapis.com firestore.googleapis.com
    ```
-3. Deploy Cloud Run and configure the `takt-sale-tick` Cloud Scheduler job:
+3. Deploy Cloud Run and configure the `rytmel-sale-tick` Cloud Scheduler job:
    ```sh
-   export GCP_ACCOUNT="you@gmail.com"
-   export GCP_PROJECT="your-personal-gcp-project"
+   export GCP_ACCOUNT="05.hanch.it@gmail.com"
+   export GCP_PROJECT="shopify-rytmel"
    export SHOPIFY_API_KEY=...
    export SHOPIFY_API_SECRET=...
    export CRON_SECRET="$(openssl rand -hex 32)"
@@ -59,8 +59,8 @@ Run Cloud Run in `us-east4` (Northern Virginia, Tier 1 free tier) with `--min-in
 ### Option 2 — Fly.io (PostgreSQL)
 ```sh
 fly launch --copy-config --no-deploy
-fly postgres create --name takt-db
-fly postgres attach takt-db
+fly postgres create --name rytmel-db
+fly postgres attach rytmel-db
 fly secrets set SHOPIFY_API_KEY=... SHOPIFY_API_SECRET=... HOST=https://<app>.fly.dev
 fly deploy
 ```
@@ -68,7 +68,7 @@ fly deploy
 ### Option 3 — Render Blueprint (PostgreSQL)
 1. Connect this repository in Render using `render.yaml`.
 2. Fill `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, and `HOST` in the Render dashboard.
-3. Render automatically provisions PostgreSQL (`takt-db`) and `server/src/store.ts` applies `server/schema.sql` on boot.
+3. Render automatically provisions PostgreSQL (`rytmel-db`) and `server/src/store.ts` applies `server/schema.sql` on boot.
 
 ## 3. Install, Verify Billing, and Submit
 1. Visit `https://<your-domain>/api/auth?shop=<your-dev-store>.myshopify.com` to complete OAuth install.

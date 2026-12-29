@@ -1,4 +1,4 @@
-app = "takt-shopify"
+app = "rytmel-shopify"
 primary_region = "iad"
 
 [build]
