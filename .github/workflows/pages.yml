@@ -1,4 +1,4 @@
-name: Deploy Rytmel Site & Demo to GitHub Pages
+name: Deploy Inkbevel Site & Demo to GitHub Pages
 
 on:
   push:

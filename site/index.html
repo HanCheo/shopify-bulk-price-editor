@@ -3,24 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rytmel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio</title>
+  <title>Inkbevel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio</title>
   <meta name="description" content="Bulk-edit Shopify variant prices, preserve compare-at anchors, schedule weekly flash sales with new-product auto-sync, edit Markets prices and unit costs, and revert any batch in one click." />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-  <link rel="canonical" href="https://rytmel.com/" />
-  <link rel="alternate" hreflang="en" href="https://rytmel.com/?lang=en" />
-  <link rel="alternate" hreflang="ko" href="https://rytmel.com/?lang=ko" />
-  <link rel="alternate" hreflang="ja" href="https://rytmel.com/?lang=ja" />
-  <link rel="alternate" hreflang="de" href="https://rytmel.com/?lang=de" />
-  <link rel="alternate" hreflang="fr" href="https://rytmel.com/?lang=fr" />
-  <link rel="alternate" hreflang="es" href="https://rytmel.com/?lang=es" />
-  <link rel="alternate" hreflang="x-default" href="https://rytmel.com/" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="canonical" href="https://inkbevel.com/" />
+  <link rel="alternate" hreflang="en" href="https://inkbevel.com/?lang=en" />
+  <link rel="alternate" hreflang="ko" href="https://inkbevel.com/?lang=ko" />
+  <link rel="alternate" hreflang="ja" href="https://inkbevel.com/?lang=ja" />
+  <link rel="alternate" hreflang="de" href="https://inkbevel.com/?lang=de" />
+  <link rel="alternate" hreflang="fr" href="https://inkbevel.com/?lang=fr" />
+  <link rel="alternate" hreflang="es" href="https://inkbevel.com/?lang=es" />
+  <link rel="alternate" hreflang="x-default" href="https://inkbevel.com/" />
   <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="Rytmel" />
-  <meta property="og:title" content="Rytmel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio" />
+  <meta property="og:site_name" content="Inkbevel" />
+  <meta property="og:title" content="Inkbevel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio" />
   <meta property="og:description" content="Preview exact variant deltas, preserve compare-at anchors, run timed weekly flash sales, and revert any batch in one click inside Shopify Admin." />
-  <meta property="og:url" content="https://rytmel.com/" />
+  <meta property="og:url" content="https://inkbevel.com/" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Rytmel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio" />
+  <meta name="twitter:title" content="Inkbevel — Shopify Bulk Price, Flash Sale &amp; Rollback Studio" />
   <meta name="twitter:description" content="Bulk-edit Shopify prices with snapshot rollback, weekly flash sales, Markets pricing, and live unit cost editing." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,50 +31,26 @@
   <script defer src="./app.js"></script>
 </head>
 <body>
-  <div class="rytmel-page">
-    <!-- Shared SVG Symbol Definitions for Rytmel 15° R Pure Crown & Studio Marks -->
+  <div class="inkbevel-page">
+    <!-- Shared SVG Symbol Definitions for Inkbevel Flat Bevel Marks -->
     <svg class="ry-svg-defs" width="0" height="0" aria-hidden="true">
       <defs>
-        <linearGradient id="ry-bg-grad" x1="0" y1="0" x2="1200" y2="1200" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#5046E5" />
-          <stop offset="48%" stop-color="#4338CA" />
-          <stop offset="100%" stop-color="#2E1065" />
-        </linearGradient>
-        <linearGradient id="ry-jewel-price" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#10B981" />
-          <stop offset="100%" stop-color="#059669" />
-        </linearGradient>
-        <linearGradient id="ry-jewel-tag" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#0EA5E9" />
-          <stop offset="100%" stop-color="#2563EB" />
-        </linearGradient>
-        <linearGradient id="ry-jewel-cod" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#F59E0B" />
-          <stop offset="100%" stop-color="#EA580C" />
-        </linearGradient>
-        <linearGradient id="ry-jewel-stock" x1="-110" y1="-110" x2="110" y2="110" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#F43F5E" />
-          <stop offset="100%" stop-color="#DB2777" />
-        </linearGradient>
-        <g id="ry-r-monogram">
-          <path d="M 468 656 L 626 656 A 20 20 0 0 1 645 681 L 622 764 A 20 20 0 0 1 603 779 L 445 779 A 20 20 0 0 1 426 754 L 449 671 A 20 20 0 0 1 468 656 Z" fill="#FFFFFF" fill-opacity="0.30" />
-          <path d="M 412 292 A 26 26 0 0 1 437 272 L 543 272 A 26 26 0 0 1 568 305 L 401 927 A 26 26 0 0 1 376 948 L 270 948 A 26 26 0 0 1 245 915 Z" fill="#FFFFFF" />
-          <path d="M 608 272 L 764 272 C 882 272 940 342 912 446 C 886 544 806 604 686 604 L 546 604 A 20 20 0 0 1 527 579 L 552 486 A 20 20 0 0 1 571 471 L 696 471 C 742 471 768 451 777 416 C 786 382 768 364 726 364 L 604 364 A 20 20 0 0 1 585 339 L 592 292 A 20 20 0 0 1 608 272 Z" fill="#FFFFFF" />
-          <path d="M 594 644 L 722 644 A 24 24 0 0 1 741 654 L 920 912 A 24 24 0 0 1 900 948 L 774 948 A 24 24 0 0 1 755 938 L 575 680 A 24 24 0 0 1 594 644 Z" fill="#FFFFFF" />
-        </g>
+        <path id="ib-frame" d="M 260.00 304.00 A 44.00 44.00 0 0 1 304.00 260.00 L 680.06 260.00 A 24.00 24.00 0 0 1 697.03 267.03 L 932.97 502.97 A 24.00 24.00 0 0 1 940.00 519.94 L 940.00 896.00 A 44.00 44.00 0 0 1 896.00 940.00 L 304.00 940.00 A 44.00 44.00 0 0 1 260.00 896.00 Z M 406.00 426.00 A 20.00 20.00 0 0 1 426.00 406.00 L 620.20 406.00 A 14.00 14.00 0 0 1 630.10 410.10 L 789.90 569.90 A 14.00 14.00 0 0 1 794.00 579.80 L 794.00 774.00 A 20.00 20.00 0 0 1 774.00 794.00 L 426.00 794.00 A 20.00 20.00 0 0 1 406.00 774.00 Z" fill="#FAF8F4" fill-rule="evenodd" />
+        <path id="ib-corner" d="M 769.90 283.90 A 14.00 14.00 0 0 1 779.80 260.00 L 904.00 260.00 A 36.00 36.00 0 0 1 940.00 296.00 L 940.00 420.20 A 14.00 14.00 0 0 1 916.10 430.10 Z" />
       </defs>
     </svg>
 
     <!-- Top Navigation -->
     <header class="ry-header">
       <div class="ry-inner ry-header-row">
-        <a class="ry-brand" href="#simulator" aria-label="Rytmel Studio Home">
+        <a class="ry-brand" href="#simulator" aria-label="Inkbevel Studio Home">
           <svg class="ry-brand-mark" viewBox="0 0 1200 1200" aria-hidden="true">
-            <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-            <use href="#ry-r-monogram" />
+            <rect width="1200" height="1200" fill="#114232" />
+            <use href="#ib-frame" />
+            <use href="#ib-corner" fill="#EAB308" />
           </svg>
-          <span class="ry-brand-name">Rytmel</span>
-          <span class="ry-domain-pill">rytmel.com</span>
+          <span class="ry-brand-name">Inkbevel</span>
+          <span class="ry-domain-pill">inkbevel.com</span>
         </a>
 
         <nav class="ry-nav" aria-label="Primary">
@@ -132,13 +110,9 @@
             <div class="ry-proof-bar">
               <div class="ry-proof-title">
                 <svg class="ry-app-mini" viewBox="0 0 1200 1200" aria-hidden="true">
-                  <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-                  <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
-                  <g transform="translate(876, 336)">
-                    <circle r="142" fill="url(#ry-jewel-price)" stroke="#FFFFFF" stroke-width="14" />
-                    <path d="M -52 14 L -8 -30 L 18 -4 L 54 -40" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
-                    <path d="M 22 -40 L 54 -40 L 54 -8" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" />
-                  </g>
+                  <rect width="1200" height="1200" fill="#114232" />
+                  <use href="#ib-frame" />
+                  <use href="#ib-corner" fill="#4ADE80" />
                 </svg>
                 <span data-i18n="proof_title">Price Proof Sheet · 6 Sample Variants</span>
               </div>
@@ -194,12 +168,12 @@
           <div class="ry-section-head">
             <div>
               <h2 class="ry-h2" data-i18n="cap_h2">Built for recurring store operations, not one-off CSV uploads.</h2>
-              <p class="ry-sub" data-i18n="cap_sub">Inspect how Rytmel handles weekly schedules, snapshot ledgers, Shopify Markets, and automatic discounts.</p>
+              <p class="ry-sub" data-i18n="cap_sub">Inspect how Inkbevel Price handles weekly schedules, snapshot ledgers, Shopify Markets, and automatic discounts.</p>
             </div>
           </div>
 
           <div class="ry-workbench">
-            <div class="ry-cap-list" role="tablist" aria-label="Rytmel capabilities">
+            <div class="ry-cap-list" role="tablist" aria-label="Inkbevel Price capabilities">
               <button type="button" class="ry-cap-btn" role="tab" id="tab-clock" aria-selected="true" aria-controls="panel-clock" data-tab="clock">
                 <span class="ry-cap-title" data-i18n="tab_clock_title">Scheduled Flash Sales</span>
                 <span class="ry-cap-desc" data-i18n="tab_clock_desc">Store-timezone cron windows, weekly recurrence, and auto-sync for newly added products.</span>
@@ -223,7 +197,7 @@
               <div class="ry-panel-head">
                 <div>
                   <h3 class="ry-h3" data-i18n="p_clock_h3">Weekly Sale Clock &amp; New-Product Sync</h3>
-                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Rytmel applies markdowns when the window opens, syncs matching products added mid-sale via webhooks, and restores original prices when the window closes.</p>
+                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Inkbevel Price applies markdowns when the window opens, syncs matching products added mid-sale via webhooks, and restores original prices when the window closes.</p>
                 </div>
                 <button type="button" class="ry-btn ry-btn-secondary ry-btn-sm" id="playClockBtn" data-i18n="btn_play_clock">Play Clock Preview</button>
               </div>
@@ -473,34 +447,31 @@
           <div class="ry-studio-intro">
             <div class="ry-master-lockup">
               <svg class="ry-master-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-                <use href="#ry-r-monogram" />
+                <rect width="1200" height="1200" fill="#114232" />
+                <use href="#ib-frame" />
+                <use href="#ib-corner" fill="#EAB308" />
               </svg>
               <div>
-                <h2 class="ry-h2" data-i18n="studio_h2">Rytmel Studio</h2>
+                <h2 class="ry-h2" data-i18n="studio_h2">Inkbevel Studio</h2>
                 <p class="ry-sub ry-studio-sub" data-i18n="studio_tag">Focused Shopify operational apps under one system.</p>
               </div>
             </div>
-            <p class="ry-lead" data-i18n="studio_lead">Each Rytmel app solves one repeatable catalog or order workflow with fast previews, strict rate-limit handling, and reversible logs.</p>
+            <p class="ry-lead" data-i18n="studio_lead">Each Inkbevel app solves one repeatable catalog or order workflow with fast previews, strict rate-limit handling, and reversible logs.</p>
             <div class="ry-studio-cta">
               <a class="ry-btn ry-btn-primary ry-btn-sm" href="./demo/" data-i18n="cta_launch_sandbox">Launch Price Sandbox</a>
-              <a class="ry-btn ry-btn-secondary ry-btn-sm" href="mailto:05.hanch.it@gmail.com" data-i18n="cta_contact">Contact Studio</a>
+              <a class="ry-btn ry-btn-secondary ry-btn-sm" href="mailto:support@inkbevel.com" data-i18n="cta_contact">Contact Studio</a>
             </div>
           </div>
 
           <div class="ry-app-roster">
             <div class="ry-roster-row">
               <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
-                <g transform="translate(876, 336)">
-                  <circle r="142" fill="url(#ry-jewel-price)" stroke="#FFFFFF" stroke-width="12" />
-                  <path d="M -52 14 L -8 -30 L 18 -4 L 54 -40" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
-                  <path d="M 22 -40 L 54 -40 L 54 -8" fill="none" stroke="#FFFFFF" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
-                </g>
+                <rect width="1200" height="1200" fill="#114232" />
+                <use href="#ib-frame" />
+                <use href="#ib-corner" fill="#4ADE80" />
               </svg>
               <div>
-                <div class="ry-roster-name">Rytmel: Bulk Price &amp; Sale Sync</div>
+                <div class="ry-roster-name">Inkbevel Price — Bulk Price Editor</div>
                 <div class="ry-roster-desc" data-i18n="app1_desc">Bulk price editor, weekly flash sales, Markets pricing, live cost editor, and 1-click rollback.</div>
               </div>
               <span class="ry-status-tag ry-status-live" data-i18n="status_live">Live</span>
@@ -508,33 +479,25 @@
 
             <div class="ry-roster-row">
               <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
-                <g transform="translate(876, 336)">
-                  <circle r="142" fill="url(#ry-jewel-tag)" stroke="#FFFFFF" stroke-width="12" />
-                  <path d="M -46 -46 L 4 -46 L 56 6 A 12 12 0 0 1 56 23 L 23 56 A 12 12 0 0 1 6 56 L -46 4 Z" fill="#FFFFFF" />
-                  <circle cx="-18" cy="-18" r="11" fill="#0EA5E9" />
-                </g>
+                <rect width="1200" height="1200" fill="#114232" />
+                <use href="#ib-frame" />
+                <use href="#ib-corner" fill="#FB923C" />
               </svg>
               <div>
-                <div class="ry-roster-name">Rytmel: Tag Automation</div>
-                <div class="ry-roster-desc" data-i18n="app2_desc">Scheduled rule-based tagging for orders, customers, and smart collections.</div>
+                <div class="ry-roster-name">Inkbevel Margin — Margin Shield</div>
+                <div class="ry-roster-desc" data-i18n="app2_desc">Gross-margin floor guardrails, landed-cost tracking, and low-margin SKU alerts.</div>
               </div>
               <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
             </div>
 
             <div class="ry-roster-row">
               <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
-                <g transform="translate(876, 336)">
-                  <circle r="142" fill="url(#ry-jewel-cod)" stroke="#FFFFFF" stroke-width="12" />
-                  <rect x="-54" y="-36" width="108" height="72" rx="14" fill="none" stroke="#FFFFFF" stroke-width="16" />
-                  <circle cx="0" cy="0" r="16" fill="#FFFFFF" />
-                </g>
+                <rect width="1200" height="1200" fill="#114232" />
+                <use href="#ib-frame" />
+                <use href="#ib-corner" fill="#EAB308" />
               </svg>
               <div>
-                <div class="ry-roster-name">Rytmel: COD Form &amp; Fees</div>
+                <div class="ry-roster-name">Inkbevel COD — Form &amp; Fees</div>
                 <div class="ry-roster-desc" data-i18n="app3_desc">Streamlined cash-on-delivery confirmation rules and regional handling fees.</div>
               </div>
               <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
@@ -542,17 +505,12 @@
 
             <div class="ry-roster-row">
               <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="url(#ry-bg-grad)" />
-                <g transform="translate(-88, 66) scale(0.85)"><use href="#ry-r-monogram" /></g>
-                <g transform="translate(876, 336)">
-                  <circle r="142" fill="url(#ry-jewel-stock)" stroke="#FFFFFF" stroke-width="12" />
-                  <rect x="-50" y="6" width="24" height="44" rx="8" fill="#FFFFFF" />
-                  <rect x="-12" y="-22" width="24" height="72" rx="8" fill="#FFFFFF" />
-                  <rect x="26" y="-48" width="24" height="98" rx="8" fill="#FFFFFF" />
-                </g>
+                <rect width="1200" height="1200" fill="#114232" />
+                <use href="#ib-frame" />
+                <use href="#ib-corner" fill="#38BDF8" />
               </svg>
               <div>
-                <div class="ry-roster-name">Rytmel: Stock Pulse</div>
+                <div class="ry-roster-name">Inkbevel Stock — Stock Pulse</div>
                 <div class="ry-roster-desc" data-i18n="app4_desc">Low-stock thresholds, restock alerts, and automatic out-of-stock sorting.</div>
               </div>
               <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
@@ -571,11 +529,11 @@
           <span data-i18n="trust_gdpr">GDPR Webhooks (customers/data_request · customers/redact · shop/redact)</span>
         </div>
         <div class="ry-footer-row">
-          <span data-i18n="footer_copy">Rytmel Studio · rytmel.com · Built for Shopify merchants</span>
+          <span data-i18n="footer_copy">Inkbevel Studio · inkbevel.com · Built for Shopify merchants</span>
           <div class="ry-footer-links">
             <a href="./demo/" data-i18n="link_sandbox">Live Sandbox</a>
             <a href="https://takt-cpiepno7la-uk.a.run.app/privacy" target="_blank" rel="noopener" data-i18n="link_privacy">Privacy Policy</a>
-            <a href="mailto:05.hanch.it@gmail.com" data-i18n="link_support">Support</a>
+            <a href="mailto:support@inkbevel.com" data-i18n="link_support">Support</a>
           </div>
         </div>
         <div class="ry-footer-langs" id="footerLangBar" role="group" aria-label="Switch language">
