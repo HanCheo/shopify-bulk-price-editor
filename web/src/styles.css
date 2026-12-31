@@ -1,18 +1,18 @@
 :root {
-  --bg-canvas: #f4f5f7;
+  --bg-canvas: #faf8f4;
   --bg-surface: #ffffff;
-  --bg-subtle: #f9fafb;
-  --bg-hover: #f1f3f5;
-  --border: #dfe3e8;
-  --border-strong: #c4cdd5;
-  --text-primary: #1a1c1e;
-  --text-secondary: #4b525c;
-  --text-muted: #59606b;
-  --accent: #006e52;
-  --accent-hover: #005740;
-  --accent-soft: #eaf7f1;
-  --success: #0d6e4f;
-  --success-bg: #eaf7f1;
+  --bg-subtle: #f5f2ea;
+  --bg-hover: #ede8dc;
+  --border: #ddd7cb;
+  --border-strong: #c3bbac;
+  --text-primary: #12211b;
+  --text-secondary: #3a4d45;
+  --text-muted: #52665d;
+  --accent: #114232;
+  --accent-hover: #0c3225;
+  --accent-soft: #e6f0eb;
+  --success: #116649;
+  --success-bg: #e8f5ee;
   --warning: #92400e;
   --warning-bg: #fef3c7;
   --danger: #b42318;
@@ -118,13 +118,13 @@ input[type='checkbox'] {
   width: 36px;
   height: 36px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #5046e5 0%, #4338ca 52%, #2e1065 100%);
-  color: #ffffff;
+  background: #114232;
+  color: #faf8f4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(46, 16, 101, 0.28);
+  overflow: hidden;
 }
 
 .brand-title {
@@ -726,21 +726,21 @@ input[type='checkbox'] {
 .interval-btn {
   min-height: 32px;
   padding: 0 11px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .interval-btn.active {
   background: var(--bg-surface);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(26, 28, 30, 0.08);
+  border-color: var(--border);
 }
 
 .plan-card-head {

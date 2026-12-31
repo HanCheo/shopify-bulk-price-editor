@@ -32,10 +32,10 @@ import type {
   TagRule,
 } from '../types';
 
-const STORAGE_KEY = 'rytmel_sandbox_v1';
+const STORAGE_KEY = 'inkbevel_price_sandbox_v1';
 
 const DEFAULT_FREE_LIMITS: PlanLimits = {
-  name: 'Rytmel Free',
+  name: 'Inkbevel Price Free',
   monthlyPrice: 0,
   annualPrice: 0,
   trialDays: 0,

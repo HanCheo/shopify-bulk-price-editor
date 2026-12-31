@@ -2,12 +2,12 @@
   const SUPPORTED_LANGS = ['en', 'ko', 'ja', 'de', 'fr', 'es'];
 
   const BASE_SKUS = [
-    { sku: 'RY-101-1', name: 'Merino Crewneck Knit', variant: 'M / Charcoal', cost: 46, price: 128 },
-    { sku: 'RY-102-1', name: 'Waxed Field Jacket', variant: 'L / Olive', cost: 92, price: 248 },
-    { sku: 'RY-103-1', name: 'Selvedge Straight Denim', variant: '32x32 / Indigo', cost: 58, price: 165 },
-    { sku: 'RY-108-1', name: 'Goose-Neck Stovetop Kettle', variant: '0.9L / Matte Black', cost: 42, price: 115 },
-    { sku: 'RY-121-1', name: 'Carbon-Plate Tempo Trainer', variant: 'US 10 / Volt', cost: 74, price: 198 },
-    { sku: 'RY-131-1', name: 'Suede Chelsea Boot', variant: 'US 10 / Snuff', cost: 96, price: 235 }
+    { sku: 'IB-101-1', name: 'Merino Crewneck Knit', variant: 'M / Charcoal', cost: 46, price: 128 },
+    { sku: 'IB-102-1', name: 'Waxed Field Jacket', variant: 'L / Olive', cost: 92, price: 248 },
+    { sku: 'IB-103-1', name: 'Selvedge Straight Denim', variant: '32x32 / Raw Navy', cost: 58, price: 165 },
+    { sku: 'IB-108-1', name: 'Goose-Neck Stovetop Kettle', variant: '0.9L / Matte Black', cost: 42, price: 115 },
+    { sku: 'IB-121-1', name: 'Carbon-Plate Tempo Trainer', variant: 'US 10 / Volt', cost: 74, price: 198 },
+    { sku: 'IB-131-1', name: 'Suede Chelsea Boot', variant: 'US 10 / Snuff', cost: 96, price: 235 }
   ];
 
   const PLAN_PRICES = {
@@ -58,7 +58,7 @@
       if (isSupported(qs)) return qs;
     } catch {}
     try {
-      const saved = window.localStorage.getItem('rytmel_lang');
+      const saved = window.localStorage.getItem('inkbevel_lang');
       if (isSupported(saved)) return saved;
     } catch {}
     const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
@@ -276,7 +276,7 @@
     renderPricing();
 
     if (persist) {
-      try { window.localStorage.setItem('rytmel_lang', resolved); } catch {}
+      try { window.localStorage.setItem('inkbevel_lang', resolved); } catch {}
     }
     if (syncUrl && window.history && window.history.replaceState) {
       try {

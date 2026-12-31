@@ -13,7 +13,7 @@ const TOKEN_REFRESH_BUFFER_MS = 60_000;
 
 export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   free: {
-    name: 'Rytmel Free',
+    name: 'Inkbevel Price Free',
     monthlyPrice: 0,
     annualPrice: 0,
     trialDays: 0,
@@ -30,7 +30,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 600,
   },
   growth: {
-    name: 'Rytmel Growth',
+    name: 'Inkbevel Price Growth',
     monthlyPrice: 6.99,
     annualPrice: 67,
     trialDays: 7,
@@ -47,7 +47,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 10000,
   },
   pro: {
-    name: 'Rytmel Pro',
+    name: 'Inkbevel Price Pro',
     monthlyPrice: 9.99,
     annualPrice: 95,
     trialDays: 7,
@@ -64,7 +64,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 37500,
   },
   scale: {
-    name: 'Rytmel Scale',
+    name: 'Inkbevel Price Scale',
     monthlyPrice: 12.99,
     annualPrice: 124,
     trialDays: 7,
@@ -342,7 +342,7 @@ export async function getValidAccessToken(
       if (err instanceof TokenHttpError && err.status === 401) {
         if (!sessionToken) {
           throw new Error(
-            `Shopify offline refresh token rejected (401) for ${shop}; re-open Rytmel in Shopify Admin to re-authenticate`,
+            `Shopify offline refresh token rejected (401) for ${shop}; re-open Inkbevel Price in Shopify Admin to re-authenticate`,
           );
         }
         rotated = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);

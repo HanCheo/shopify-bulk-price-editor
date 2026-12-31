@@ -1,8 +1,8 @@
-# Rytmel — Bulk Price & Sale Sync
+# Inkbevel Price — Bulk Price Editor
 
-Unified Shopify Embedded App (**Rytmel: Bulk Price & Sale Sync**) by [Rytmel](https://rytmel.com) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
+Unified Shopify Embedded App (**Inkbevel Price — Bulk Price Editor**) by [Inkbevel](https://inkbevel.com) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
 
-Support: `05.hanch.it@gmail.com`
+Support: `support@inkbevel.com`
 
 **Live Interactive Sandbox:** https://hancheo.github.io/shopify-bulk-price-editor/
 
