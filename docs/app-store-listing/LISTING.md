@@ -9,7 +9,7 @@ Submission-ready English listing copy, verified character counts, pricing table,
 | Field | Value | Length | Limit | Status |
 | --- | --- | ---: | ---: | --- |
 | **App name** | `Inkbevel Price` | 14 | 30 | PASS |
-| **Tagline (App card subtitle)** | `Bulk price editor, scheduled flash sales & 1-click rollback` | 59 | 62 | PASS |
+| **Tagline (App card subtitle)** | `Edit catalog prices in bulk, run sales, and revert safely.` | 58 | 62 | PASS |
 | **App introduction** | `Edit Shopify prices in bulk, run recurring flash sales, guard margins, and revert in one click.` | 95 | 100 | PASS |
 | **Detailed description** | *(see verbatim text below)* | 490 | 500 | PASS |
 | **Key benefit 1** | `Bulk-edit prices, compare-at anchors & charm rounding with live diff previews.` | 78 | 80 | PASS |
@@ -87,7 +87,7 @@ Start forever free with 200 monthly variant edits (`trialDays: 0` on paid tiers)
 | 2 | `docs/app-store-listing/screenshots/02-scheduled-flash-sales.png` | Scheduled Flash Sales (one-time & weekly recurring, store IANA timezone, auto-revert) | `Scheduled flash sales view with weekly recurring cadence, store timezone selector, and active auto-revert campaigns` | 115 / 125 |
 | 3 | `docs/app-store-listing/screenshots/03-rollback-snapshots.png` | 1-Click Rollback & Job History with expandable pre-change variant snapshots | `1-Click Rollback job history showing pre-change price and compare-at snapshots with single-click restore` | 104 / 125 |
 | 4 | `docs/app-store-listing/screenshots/04-markets-pricing.png` | Shopify Markets multi-currency price overrides alongside USD base prices | `Shopify Markets pricing editor displaying multi-currency EUR overrides alongside USD base prices and deltas` | 107 / 125 |
-| 5 | `docs/app-store-listing/screenshots/05-plans-overview.png` | Transparent pricing tiers (Free, Growth, Pro, Scale) with monthly & annual Shopify Billing | `Inkbevel Price transparent pricing plans from Free to Scale with monthly and annual Shopify Managed Billing` | 107 / 125 |
+| 5 | `docs/app-store-listing/screenshots/05-auto-discounts.png` | Shopify native automatic product discounts manager (zero app-pricing text per App Store image policy) | `Shopify native automatic product discounts manager` | 50 / 125 |
 
 ---
 
