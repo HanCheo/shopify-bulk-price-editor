@@ -256,7 +256,7 @@ async function refreshWorkspace(
   if (scopeSet.has('markets')) {
     tasks.push(
       apiFetch(`/api/markets?shop=${shop}`).then(async (res) => {
-        if (!res.ok) return;
+        if (!res.ok) throw await readApiError(res);
         const data = (await res.json()) as { markets: MarketCatalogInfo[] };
         next.markets = data.markets;
       }),
@@ -265,7 +265,7 @@ async function refreshWorkspace(
   if (scopeSet.has('discounts')) {
     tasks.push(
       apiFetch(`/api/discounts?shop=${shop}`).then(async (res) => {
-        if (!res.ok) return;
+        if (!res.ok) throw await readApiError(res);
         const data = (await res.json()) as { discounts: AutoDiscount[] };
         next.discounts = data.discounts;
       }),
@@ -274,7 +274,7 @@ async function refreshWorkspace(
   if (scopeSet.has('billing')) {
     tasks.push(
       apiFetch(`/api/billing/status?shop=${shop}`).then(async (res) => {
-        if (!res.ok) return;
+        if (!res.ok) throw await readApiError(res);
         const data = (await res.json()) as {
           plan: PlanKey;
           limits: PlanLimits;

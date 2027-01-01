@@ -1,5 +1,5 @@
 import { applyCharmRounding, formatMoneyAmount, isZeroDecimalCurrency, roundMoney } from './engine.js';
-import { runConcurrent, shopifyGraphql } from './shopify.js';
+import { ShopifyGraphqlError, runConcurrent, shopifyGraphql } from './shopify.js';
 import type {
   MarketCatalogInfo,
   MarketFixedPrice,
@@ -7,6 +7,13 @@ import type {
   ProductVariant,
   SnapshotItem,
 } from './types.js';
+
+function isAccessDeniedError(err: unknown): boolean {
+  if (err instanceof ShopifyGraphqlError && err.codes.includes('ACCESS_DENIED')) {
+    return true;
+  }
+  return err instanceof Error && /access denied/i.test(err.message);
+}
 
 interface RawPriceNode {
   originType: 'FIXED' | 'RELATIVE';
@@ -171,8 +178,9 @@ export async function fetchShopifyMarkets(
       catalogNodes.map((c) => hydratePriceList(shop, accessToken, c.priceList, c.id, c.title)),
     );
     if (out.length > 0) return out;
-  } catch {
-    // Missing market scope or catalog error falls back to priceLists query
+  } catch (err) {
+    if (!isAccessDeniedError(err)) throw err;
+    // Missing market scope falls back to priceLists query
   }
 
   const priceListsQuery = `
@@ -208,7 +216,8 @@ export async function fetchShopifyMarkets(
     return await Promise.all(
       priceLists.map((pl) => hydratePriceList(shop, accessToken, pl, pl.id, pl.name)),
     );
-  } catch {
+  } catch (err) {
+    if (!isAccessDeniedError(err)) throw err;
     return [];
   }
 }
