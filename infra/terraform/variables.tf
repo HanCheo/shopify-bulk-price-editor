@@ -64,8 +64,8 @@ variable "shopify_scopes" {
 
 variable "shopify_billing_test" {
   type        = bool
-  default     = true
-  description = "Enable Shopify Billing test mode (set false only for live production charges)"
+  default     = false
+  description = "Force Shopify Billing test mode for all stores (when false, Partner development stores still auto-enable test charges via shop.plan.partnerDevelopment)"
 }
 
 variable "public_host" {
