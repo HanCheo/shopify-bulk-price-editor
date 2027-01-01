@@ -7,6 +7,17 @@ export interface ParsedCommand {
   matchedTokens: string[];
 }
 
+export interface UserPricePreset {
+  id: string;
+  name: string;
+  filter: FilterSpec;
+  rule: PriceRule;
+  tagRule: TagRule | null;
+  command?: string;
+}
+
+export const MAX_USER_PRESETS = 20;
+
 export const COMMAND_PRESETS: Array<{ label: string; command: string }> = [
   {
     label: 'Winter -20% + 25% margin',
@@ -21,6 +32,52 @@ export const COMMAND_PRESETS: Array<{ label: string; command: string }> = [
     command: 'Set Summer Clearance $34.99, min 20% margin skip, move compare-at, remove tag clearance',
   },
 ];
+
+export const LIVE_STARTER_PRESETS: Array<{ label: string; command: string }> = [
+  {
+    label: '-20% · .99 · 25% margin',
+    command: '20% off, round .99, min 25% margin, move compare-at',
+  },
+  {
+    label: '+10% · .95 · 30% margin',
+    command: 'Increase +10%, round .95, min 30% margin',
+  },
+];
+
+// shortcut: browser localStorage per shop; move to Firestore if cross-device team sharing is requested
+function presetStorageKey(shop: string): string {
+  return `inkbevel_price_presets_v1:${shop || 'default'}`;
+}
+
+export function loadUserPresets(shop: string): UserPricePreset[] {
+  try {
+    const raw = localStorage.getItem(presetStorageKey(shop));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is UserPricePreset =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as UserPricePreset).id === 'string' &&
+          typeof (item as UserPricePreset).name === 'string' &&
+          Boolean((item as UserPricePreset).filter) &&
+          Boolean((item as UserPricePreset).rule),
+      )
+      .slice(0, MAX_USER_PRESETS);
+  } catch {
+    return [];
+  }
+}
+
+export function saveUserPresets(shop: string, presets: UserPricePreset[]): void {
+  try {
+    localStorage.setItem(presetStorageKey(shop), JSON.stringify(presets.slice(0, MAX_USER_PRESETS)));
+  } catch {
+    // storage quota ignored in private mode
+  }
+}
 
 export function parseQuickCommand(input: string, variants: ProductVariant[]): ParsedCommand {
   const lower = input.toLowerCase();

@@ -42,13 +42,13 @@ const TIERS: TierSpec[] = [
     annualMonthlyEq: '$0',
     annualBillingNote: null,
     limitSummary: [
-      'Up to 200 variants/job · 200 monthly edits',
-      '작업당 최대 200개 옵션 · 월 200건 수정',
+      'Up to 100 variants/job · 100 monthly edits',
+      '작업당 최대 100개 옵션 · 월 100건 수정',
     ],
     recommended: false,
     features: [
-      ['Up to 200 variants per job', '작업당 최대 200개 옵션'],
-      ['200 monthly variant edits', '월 200건 옵션 가격 수정'],
+      ['Up to 100 variants per job', '작업당 최대 100개 옵션'],
+      ['100 monthly variant edits', '월 100건 옵션 가격 수정'],
       ['Up to 2 active flash sales', '진행 중 타임세일 최대 2개'],
       ['Up to 2 automatic product discounts', '자동 상품 할인 최대 2개'],
       ['3 rollback snapshots · 7-day retention', '복원 스냅샷 3개 · 7일 보관'],

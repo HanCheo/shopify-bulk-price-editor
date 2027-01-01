@@ -60,11 +60,11 @@ Inkbevel Price helps Shopify merchants run repeatable pricing operations inside 
 
 ## 3. Pricing Plans (Shopify Managed Billing)
 
-Start forever free with 200 monthly variant edits (`trialDays: 0` on paid tiers). Paid plans support both **Monthly** and **Annual (save up to 34%)** billing via Shopify Billing API (`appSubscriptionCreate`). Plans match `server/src/shopify.ts` (`PLAN_LIMITS`) and `web/src/components/PlansDeployView.tsx`.
+Start forever free with 100 monthly variant edits (`trialDays: 0` on paid tiers). Paid plans support both **Monthly** and **Annual (save up to 34%)** billing via Shopify Billing API (`appSubscriptionCreate`). Plans match `server/src/shopify.ts` (`PLAN_LIMITS`) and `web/src/components/PlansDeployView.tsx`.
 
 | Plan | Monthly (USD) | Annual (USD) | Trial | Key Limits & Included Features |
 | --- | ---: | ---: | --- | --- |
-| **Inkbevel Price Free** | `$0/mo` | `$0/yr` | None (Free forever) | Up to 200 variants/job, 200 monthly variant edits, up to 2 active flash sales, up to 2 automatic product discounts, 3 rollback snapshots (7-day retention), net-margin floor guardrail (payment fees + shipping) & bulk tag editor |
+| **Inkbevel Price Free** | `$0/mo` | `$0/yr` | None (Free forever) | Up to 100 variants/job, 100 monthly variant edits, up to 2 active flash sales, up to 2 automatic product discounts, 3 rollback snapshots (7-day retention), net-margin floor guardrail (payment fees + shipping) & bulk tag editor |
 | **Inkbevel Price Growth** | `$6.99/mo` | `$59/yr` (`$4.92/mo`, save 30%) | None | Up to 1,000 variants/job, unlimited monthly variant edits, up to 10 active flash sales with auto-revert, up to 10 automatic product discounts, 10 rollback snapshots (30-day retention), deterministic quick-command bar & net-margin guardrail |
 | **Inkbevel Price Pro** *(Recommended)* | `$14.99/mo` | `$119/yr` (`$9.92/mo`, save 34%) | None | Up to 2,500 variants/job, unlimited monthly variant edits, up to 20 active flash sales with auto-revert, up to 20 automatic product discounts, weekly recurring schedules & new-product auto-sync, 15 rollback snapshots (30-day retention) |
 | **Inkbevel Price Scale** | `$29.99/mo` | `$239/yr` (`$19.92/mo`, save 34%) | None | Up to 5,000 variants/job, unlimited monthly variant edits, up to 50 active flash sales with auto-revert, unlimited automatic product discounts, Shopify Markets price editor (multi-currency overrides), unit cost & net-margin editor, 25 rollback snapshots (30-day retention) |
@@ -119,7 +119,7 @@ Option B — Live Development Store Verification:
    - Under "Scheduled Flash Sales", create a short flash sale window (or trigger Start/Revert) and verify price changes and automatic restoration.
    - Under "Auto Discounts", create a native automatic product discount and verify it appears under Shopify Admin > Discounts.
 6. Billing Flow:
-   - Open "Plans", choose Annual or Monthly, and click any paid plan (Growth $6.99/mo or $59/yr, Pro $14.99/mo or $119/yr, or Scale $29.99/mo or $239/yr) to verify Shopify Billing approval redirection (no trial required since Free is forever free for 200 edits/month; test charges automatically enabled on development stores).
+   - Open "Plans", choose Annual or Monthly, and click any paid plan (Growth $6.99/mo or $59/yr, Pro $14.99/mo or $119/yr, or Scale $29.99/mo or $239/yr) to verify Shopify Billing approval redirection (no trial required since Free is forever free for 100 edits/month; test charges automatically enabled on development stores).
 7. Privacy & Compliance Webhooks:
    - Inkbevel Price does not collect, process, or store customer personal data (PII).
    - Mandatory compliance webhooks (customers/data_request, customers/redact, shop/redact) and app/uninstalled are registered and HMAC-SHA256 verified. Uninstalling deletes all stored shop tokens, schedules, and snapshots.
