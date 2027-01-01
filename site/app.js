@@ -11,9 +11,10 @@
   ];
 
   const PLAN_PRICES = {
-    monthly: { free: '$0', growth: '$6.99', pro: '$9.99', scale: '$12.99' },
-    annual: { free: '$0', growth: '$67', pro: '$95', scale: '$124' }
+    monthly: { free: '$0', growth: '$6.99', pro: '$14.99', scale: '$29.99' },
+    annual: { free: '$0', growth: '$4.92', pro: '$9.92', scale: '$19.92' }
   };
+  const PLAN_ANNUAL_TOTALS = { growth: '$59', pro: '$119', scale: '$239' };
 
   const localeCache = {};
   let currentLang = 'en';
@@ -23,7 +24,7 @@
   let liveLedger = [];
   let activeRule = 'flash20';
   let lastStatus = { kind: 'ready' };
-  let billingInterval = 'monthly';
+  let billingInterval = 'annual';
   let activeDays = [false, false, false, false, true, true, true];
   let chaseTimer = null;
   let chaseIndex = -1;
@@ -233,7 +234,9 @@
       if (cadEl) {
         cadEl.textContent = plan === 'free'
           ? t('cadence_free')
-          : (billingInterval === 'monthly' ? t('cadence_mo') : t('cadence_yr'));
+          : (billingInterval === 'monthly'
+            ? t('cadence_mo')
+            : String(t('cadence_yr')).replace('{total}', PLAN_ANNUAL_TOTALS[plan] || ''));
       }
     });
   }

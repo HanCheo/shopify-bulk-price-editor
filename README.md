@@ -8,7 +8,7 @@ Support: `support@inkbevel.com`
 
 ## Key Capabilities
 - **Bulk Price & Compare-At Editor:** Filter by collection, vendor, tag, price range, or search query; apply `%`/`$`/fixed rules, compare-at strike-through pricing, charm rounding (`.99`, `.95`, `.00`), and unit cost updates with a live before/after diff table.
-- **Margin Floor Guardrail:** Lock a minimum gross margin % (`Skip SKU` or `Clamp to Floor Price`) to prevent unintended negative-margin or below-floor discounts.
+- **Net-Margin Floor Guardrail:** Lock a minimum gross or net margin % (factoring in optional payment processing fees `% + fixed` and per-unit shipping cost) with `Skip SKU` or `Clamp to Floor Price` to prevent unintended negative-margin discounts.
 - **Deterministic 1-Line Command Bar:** Parse rules such as `20% off Winter, round .99, min 25% margin, add tag winter-sale` directly into the live form and diff preview with zero LLM API calls.
 - **Scheduled Flash Sales:** Queue timed price campaigns with pre-sale snapshots and automatic end-of-sale rollback (`setInterval` scheduler on server, plus interactive simulation controls in the sandbox).
 - **1-Click Rollback & Job History:** Every bulk price, flash sale, and tag job captures an immutable pre-change snapshot for single-click restoration.

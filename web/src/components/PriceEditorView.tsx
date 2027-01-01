@@ -6,6 +6,7 @@ import {
   computePriceChange,
   filterVariants,
   formatMoney,
+  hasNetCosts,
   summarizePriceRule,
 } from '../lib/priceEngine';
 import type { ParsedCommand } from '../lib/commandParser';
@@ -18,6 +19,7 @@ interface Props {
   variants: ProductVariant[];
   currencyCode: string;
   limits: PlanLimits;
+  monthlyVariantCount: number;
   busy: boolean;
   onApply: (title: string, targets: ProductVariant[], rule: PriceRule, tagRule?: TagRule | null) => Promise<void>;
   onOpenPlans: () => void;
@@ -33,6 +35,9 @@ const DEFAULT_RULE: PriceRule = {
   rounding: '99',
   marginFloorPct: 25,
   marginFloorMode: 'clamp',
+  paymentFeePct: 0,
+  paymentFeeFixed: 0,
+  shippingCost: 0,
   unitCostOp: 'keep',
   unitCostValue: 0,
 };
@@ -41,6 +46,7 @@ export function PriceEditorView({
   variants,
   currencyCode,
   limits,
+  monthlyVariantCount,
   busy,
   onApply,
   onOpenPlans,
@@ -59,6 +65,24 @@ export function PriceEditorView({
     [filtered, selectedIds],
   );
 
+  const netCosts = useMemo(
+    () => ({
+      paymentFeePct: rule.paymentFeePct ?? 0,
+      paymentFeeFixed: rule.paymentFeeFixed ?? 0,
+      shippingCost: rule.shippingCost ?? 0,
+    }),
+    [rule.paymentFeePct, rule.paymentFeeFixed, rule.shippingCost],
+  );
+  const netActive = hasNetCosts(netCosts);
+  const invalidNetFloor =
+    rule.marginFloorPct !== null &&
+    rule.marginFloorPct > 0 &&
+    rule.marginFloorPct + (rule.paymentFeePct ?? 0) >= 99;
+  const exceedsJobCap = activeTargets.length > limits.maxVariantsPerJob;
+  const exceedsMonthlyCap =
+    limits.monthlyVariantLimit !== null &&
+    monthlyVariantCount + activeTargets.length > limits.monthlyVariantLimit;
+
   const { previews, negativeMarginCount, protectedCount, profitProtected } = useMemo(() => {
     const items = activeTargets.map((v) => ({
       variant: v,
@@ -68,7 +92,7 @@ export function PriceEditorView({
     let prot = 0;
     let saved = 0;
     for (const { diff } of items) {
-      const mAfter = calcMarginPct(diff.newPrice, diff.newCost);
+      const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
       if (mAfter !== null && mAfter < 0) neg++;
       if (diff.guardrail === 'clamped' || diff.guardrail === 'skipped') {
         prot++;
@@ -83,7 +107,7 @@ export function PriceEditorView({
       protectedCount: prot,
       profitProtected: saved,
     };
-  }, [activeTargets, rule]);
+  }, [activeTargets, rule, netCosts]);
 
   const visiblePreviews = previews.slice(0, visibleCount);
   const remainingCount = Math.max(0, previews.length - visiblePreviews.length);
@@ -250,7 +274,9 @@ export function PriceEditorView({
 
             <div className="field">
               <label className="field-label" htmlFor="rule-margin-floor">
-                {t('Margin floor guardrail (min gross margin %)', '마진 하한 가드레일 (최소 매출총이익률 %)')}
+                {netActive
+                  ? t('Margin floor guardrail (min net margin %)', '마진 하한 가드레일 (최소 순마진율 %)')
+                  : t('Margin floor guardrail (min margin %)', '마진 하한 가드레일 (최소 마진율 %)')}
               </label>
               <div className="inline-pair">
                 <input
@@ -282,6 +308,117 @@ export function PriceEditorView({
                     })
                   }
                 />
+              </div>
+              <div className="net-cost-box">
+                <div className="field-label-row">
+                  <span className="product-meta">
+                    {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
+                  </span>
+                  <div className="net-cost-presets">
+                    <button
+                      type="button"
+                      className={`tier-link-btn ${
+                        rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3 ? 'active' : ''
+                      }`}
+                      onClick={() =>
+                        setRule({
+                          ...rule,
+                          paymentFeePct: 2.9,
+                          paymentFeeFixed: 0.3,
+                        })
+                      }
+                    >
+                      {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
+                    </button>
+                    {netActive && (
+                      <button
+                        type="button"
+                        className="tier-link-btn"
+                        onClick={() =>
+                          setRule({
+                            ...rule,
+                            paymentFeePct: 0,
+                            paymentFeeFixed: 0,
+                            shippingCost: 0,
+                          })
+                        }
+                      >
+                        {t('Clear', '초기화')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="net-cost-grid">
+                  <div className="field">
+                    <label className="field-label-xs" htmlFor="rule-fee-pct">
+                      {t('Fee %', '결제 수수료 %')}
+                    </label>
+                    <input
+                      id="rule-fee-pct"
+                      className="input input-sm tabular"
+                      type="number"
+                      min="0"
+                      max="95"
+                      step="0.1"
+                      placeholder="0"
+                      value={rule.paymentFeePct || ''}
+                      onChange={(e) =>
+                        setRule({
+                          ...rule,
+                          paymentFeePct: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label-xs" htmlFor="rule-fee-fixed">
+                      {t('Fixed fee', '고정 수수료')}
+                    </label>
+                    <input
+                      id="rule-fee-fixed"
+                      className="input input-sm tabular"
+                      type="number"
+                      min="0"
+                      step="0.05"
+                      placeholder="0.00"
+                      value={rule.paymentFeeFixed || ''}
+                      onChange={(e) =>
+                        setRule({
+                          ...rule,
+                          paymentFeeFixed: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label-xs" htmlFor="rule-ship-cost">
+                      {t('Shipping', '배송비')}
+                    </label>
+                    <input
+                      id="rule-ship-cost"
+                      className="input input-sm tabular"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      placeholder="0.00"
+                      value={rule.shippingCost || ''}
+                      onChange={(e) =>
+                        setRule({
+                          ...rule,
+                          shippingCost: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+                {invalidNetFloor && (
+                  <p className="inline-warn-text">
+                    {t(
+                      'Margin % + payment fee % must stay under 99%; affected SKUs are skipped.',
+                      '최소 마진 %와 결제 수수료 %의 합은 99% 미만이어야 합니다 (초과 시 건너뜀).',
+                    )}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -341,6 +478,25 @@ export function PriceEditorView({
                     {t('Detach', '해제')}
                   </button>
                 </div>
+              </div>
+            )}
+
+            {(exceedsJobCap || exceedsMonthlyCap) && (
+              <div className="quota-callout">
+                <span className="tabular">
+                  {exceedsJobCap
+                    ? t(
+                        `Batch of ${activeTargets.length} exceeds your ${limits.maxVariantsPerJob.toLocaleString()}/job limit.`,
+                        `선택한 ${activeTargets.length}개 옵션이 플랜 작업당 한도(${limits.maxVariantsPerJob.toLocaleString()}개)를 초과합니다.`,
+                      )
+                    : t(
+                        `Batch exceeds your monthly free allowance (${monthlyVariantCount}/${limits.monthlyVariantLimit}).`,
+                        `월간 무료 한도(${monthlyVariantCount}/${limits.monthlyVariantLimit}건)를 초과하는 배치입니다.`,
+                      )}
+                </span>
+                <button type="button" className="tier-link-btn" onClick={onOpenPlans}>
+                  {t('Upgrade plan', '플랜 업그레이드')}
+                </button>
               </div>
             )}
 
@@ -419,7 +575,9 @@ export function PriceEditorView({
                     <th className="num-col">{t('New Price', '변경가')}</th>
                     <th className="num-col">{t('Delta', '변동')}</th>
                     <th className="num-col">{t('Compare-At', '비교 가격')}</th>
-                    <th className="num-col">{t('Margin %', '마진율 %')}</th>
+                    <th className="num-col">
+                      {netActive ? t('Net Margin %', '순마진율 %') : t('Margin %', '마진율 %')}
+                    </th>
                     <th>{t('Guardrail', '가드레일')}</th>
                   </tr>
                 </thead>
@@ -427,8 +585,8 @@ export function PriceEditorView({
                   {visiblePreviews.map(({ variant, diff }) => {
                     const delta = diff.newPrice - diff.prevPrice;
                     const deltaPct = diff.prevPrice > 0 ? (delta / diff.prevPrice) * 100 : 0;
-                    const mBefore = calcMarginPct(diff.prevPrice, diff.prevCost);
-                    const mAfter = calcMarginPct(diff.newPrice, diff.newCost);
+                    const mBefore = calcMarginPct(diff.prevPrice, diff.prevCost, netCosts);
+                    const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
                     const isBelowFloor =
                       rule.marginFloorPct !== null &&
                       mAfter !== null &&
