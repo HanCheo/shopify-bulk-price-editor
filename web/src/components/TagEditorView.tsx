@@ -4,12 +4,10 @@ import {
   BlockStack,
   Box,
   Button,
-  Card,
   Divider,
   FormLayout,
   IndexTable,
   InlineStack,
-  Layout,
   Text,
   TextField,
 } from '@shopify/polaris';
@@ -132,7 +130,7 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
     visibleProducts.length > 0 && selectedVisibleProductCount === visibleProducts.length;
 
   return (
-    <BlockStack gap="400">
+    <BlockStack gap="300">
       <FilterBar
         variants={variants}
         filtered={filtered}
@@ -143,14 +141,13 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
         onClearSelection={() => setSelectedIds(new Set())}
       />
 
-      <Layout>
-        <Layout.Section variant="oneThird">
-          <Card>
-            <BlockStack gap="400">
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  {t('Bulk Tag Editor', '대량 태그 편집')}
-                </Text>
+      <div className="ink-split">
+        <div className="ink-split-panel">
+          <BlockStack gap="300">
+            <BlockStack gap="050">
+              <Text as="h2" variant="headingMd">
+                {t('Bulk Tag Editor', '대량 태그 편집')}
+              </Text>
                 <Text as="p" variant="bodySm" tone="subdued">
                   {t(
                     'Add, remove, or replace product tags in bulk with 1-click rollback',
@@ -218,28 +215,24 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
                 </Button>
               </FormLayout>
             </BlockStack>
-          </Card>
-        </Layout.Section>
+        </div>
 
-        <Layout.Section>
-          <Card padding="0">
-            <Box padding="400">
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  {t('Tag Before → After Preview', '태그 변경 전 → 후 미리보기')}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  <span className="tabular">
-                    {t(
-                      `${targetProductCount} target products (${targets.length} variants)`,
-                      `대상 상품 ${targetProductCount}개 (옵션 ${targets.length}개)`,
-                    )}
-                  </span>
-                </Text>
-              </BlockStack>
-            </Box>
-
-            <Divider />
+        <div className="ink-split-main">
+          <div className="admin-table-bar">
+            <BlockStack gap="050">
+              <Text as="h2" variant="headingSm">
+                {t('Tag Before → After Preview', '태그 변경 전 → 후 미리보기')}
+              </Text>
+              <Text as="p" variant="bodySm" tone="subdued">
+                <span className="tabular">
+                  {t(
+                    `${targetProductCount} target products (${targets.length} variants)`,
+                    `대상 상품 ${targetProductCount}개 (옵션 ${targets.length}개)`,
+                  )}
+                </span>
+              </Text>
+            </BlockStack>
+          </div>
 
             {filteredProducts.length === 0 ? (
               <Box padding="600">
@@ -380,9 +373,8 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
                 )}
               </>
             )}
-          </Card>
-        </Layout.Section>
-      </Layout>
+        </div>
+      </div>
     </BlockStack>
   );
 }

@@ -11,7 +11,6 @@ import {
   Icon,
   IndexTable,
   InlineStack,
-  Layout,
   Text,
   TextField,
 } from '@shopify/polaris';
@@ -182,7 +181,7 @@ export function MarketPriceEditorView({
     visiblePreviews.length > 0 && selectedVisibleCount === visiblePreviews.length;
 
   return (
-    <BlockStack gap="400">
+    <BlockStack gap="300">
       {!limits.allowMarketPrices && (
         <Banner
           tone="info"
@@ -207,14 +206,13 @@ export function MarketPriceEditorView({
         onClearSelection={() => setSelectedIds(new Set())}
       />
 
-      <Layout>
-        <Layout.Section variant="oneThird">
-          <Card>
-            <BlockStack gap="400">
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  {t('Market Price Rules', '마켓 가격 규칙')}
-                </Text>
+      <div className="ink-split">
+        <div className="ink-split-panel">
+          <BlockStack gap="300">
+            <BlockStack gap="050">
+              <Text as="h2" variant="headingMd">
+                {t('Market Price Rules', '마켓 가격 규칙')}
+              </Text>
                 <Text as="p" variant="bodySm" tone="subdued">
                   {t(
                     'Override or reset fixed prices per Shopify Market',
@@ -394,35 +392,31 @@ export function MarketPriceEditorView({
                 </Button>
               </FormLayout>
             </BlockStack>
-          </Card>
-        </Layout.Section>
+        </div>
 
-        <Layout.Section>
-          <Card padding="0">
-            <Box padding="400">
-              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                <BlockStack gap="100">
-                  <Text as="h2" variant="headingMd">
-                    {`${selectedMarket.title} (${selectedMarket.currencyCode}) ${t('Preview', '미리보기')}`}
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    <span className="tabular">
-                      {summaryText} ·{' '}
-                      {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
-                    </span>
-                  </Text>
-                </BlockStack>
+        <div className="ink-split-main">
+          <div className="admin-table-bar">
+            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+              <BlockStack gap="050">
+                <Text as="h2" variant="headingSm">
+                  {`${selectedMarket.title} (${selectedMarket.currencyCode}) ${t('Preview', '미리보기')}`}
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  <span className="tabular">
+                    {summaryText} ·{' '}
+                    {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
+                  </span>
+                </Text>
+              </BlockStack>
 
-                <Badge>
-                  {t(
-                    `${fixedCount} fixed · ${activeTargets.length - fixedCount} auto-rate`,
-                    `고정가 ${fixedCount}개 · 자동 환율 ${activeTargets.length - fixedCount}개`,
-                  )}
-                </Badge>
-              </InlineStack>
-            </Box>
-
-            <Divider />
+              <Badge>
+                {t(
+                  `${fixedCount} fixed · ${activeTargets.length - fixedCount} auto-rate`,
+                  `고정가 ${fixedCount}개 · 자동 환율 ${activeTargets.length - fixedCount}개`,
+                )}
+              </Badge>
+            </InlineStack>
+          </div>
 
             {previews.length === 0 ? (
               <Box padding="600">
@@ -564,9 +558,8 @@ export function MarketPriceEditorView({
                 )}
               </>
             )}
-          </Card>
-        </Layout.Section>
-      </Layout>
+        </div>
+      </div>
     </BlockStack>
   );
 }

@@ -5,19 +5,17 @@ import {
   Box,
   Button,
   ButtonGroup,
-  Card,
   Checkbox,
   Divider,
   FormLayout,
   InlineGrid,
   InlineStack,
-  Layout,
   Scrollable,
   Text,
   TextField,
 } from '@shopify/polaris';
 import { DeleteIcon, DiscountIcon, PauseCircleIcon, PlayIcon } from '@shopify/polaris-icons';
-import { formatDateTime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
+import { formatDateTime, parseLocalDatetime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
 import { summarizeAutoDiscount } from '../lib/priceEngine';
 import type { AutoDiscount, CreateAutoDiscountInput, ProductVariant } from '../types';
 import { SearchableSelect } from './SearchableSelect';
@@ -110,12 +108,16 @@ export function AutoDiscountsView({
   }
 
   const productIds = scope === 'all' ? [] : Array.from(selectedProductIds);
+  const parsedStart = parseLocalDatetime(startsAt);
+  const parsedEnd = endsAt.trim() ? parseLocalDatetime(endsAt) : null;
+  const isEndValid = !endsAt.trim() || (parsedEnd !== null && parsedStart !== null && parsedEnd.getTime() > parsedStart.getTime());
   const canCreate =
     !busy &&
     title.trim().length > 0 &&
     Number.isFinite(value) &&
     value > 0 &&
-    Boolean(startsAt) &&
+    parsedStart !== null &&
+    isEndValid &&
     (scope === 'all' || productIds.length > 0);
 
   const previewSummary = summarizeAutoDiscount(
@@ -133,25 +135,24 @@ export function AutoDiscountsView({
   );
 
   function handleSubmit() {
-    if (!canCreate) return;
+    if (!canCreate || !parsedStart) return;
     void onCreate({
       title: title.trim(),
       valueType,
       value,
       scope,
       productIds,
-      startsAt: new Date(startsAt).toISOString(),
-      endsAt: endsAt ? new Date(endsAt).toISOString() : null,
+      startsAt: parsedStart.toISOString(),
+      endsAt: parsedEnd ? parsedEnd.toISOString() : null,
       combinesWith,
     });
   }
 
   return (
-    <Layout>
-      <Layout.Section variant="oneThird">
-        <Card>
-          <BlockStack gap="400">
-            <BlockStack gap="100">
+    <div className="ink-split">
+      <div className="ink-split-panel">
+        <BlockStack gap="300">
+          <BlockStack gap="050">
               <Text as="h2" variant="headingMd">
                 {t('Create Automatic Discount', '자동 할인 생성')}
               </Text>
@@ -280,9 +281,11 @@ export function AutoDiscountsView({
 
               <TextField
                 id="disc-start"
-                label={t('Starts at', '시작 일시')}
-                type="datetime-local"
+                label={t('Starts at (YYYY-MM-DD HH:mm)', '시작 일시 (YYYY-MM-DD HH:mm)')}
+                type="text"
+                monospaced
                 autoComplete="off"
+                placeholder="2027-01-01 18:00"
                 value={startsAt}
                 onChange={setStartsAt}
               />
@@ -290,8 +293,10 @@ export function AutoDiscountsView({
               <TextField
                 id="disc-end"
                 label={t('Ends at (optional)', '종료 일시 (선택)')}
-                type="datetime-local"
+                type="text"
+                monospaced
                 autoComplete="off"
+                placeholder={t('Optional · YYYY-MM-DD HH:mm', '선택 · YYYY-MM-DD HH:mm')}
                 value={endsAt}
                 onChange={setEndsAt}
               />
@@ -335,12 +340,10 @@ export function AutoDiscountsView({
               </Button>
             </FormLayout>
           </BlockStack>
-        </Card>
-      </Layout.Section>
+      </div>
 
-      <Layout.Section>
-        <Card>
-          <BlockStack gap="400">
+      <div className="ink-split-main ink-split-main--padded">
+        <BlockStack gap="300">
             <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
               <BlockStack gap="100">
                 <Text as="h2" variant="headingMd">
@@ -462,8 +465,7 @@ export function AutoDiscountsView({
               </BlockStack>
             )}
           </BlockStack>
-        </Card>
-      </Layout.Section>
-    </Layout>
+      </div>
+    </div>
   );
 }

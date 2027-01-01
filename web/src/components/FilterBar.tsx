@@ -3,7 +3,6 @@ import {
   BlockStack,
   Button,
   ButtonGroup,
-  Card,
   Collapsible,
   Divider,
   Icon,
@@ -26,6 +25,7 @@ interface Props {
   onChange: (next: FilterSpec) => void;
   onSelectAllFiltered: () => void;
   onClearSelection: () => void;
+  embedded?: boolean;
 }
 
 export const EMPTY_FILTER: FilterSpec = {
@@ -55,6 +55,7 @@ export function FilterBar({
   onChange,
   onSelectAllFiltered,
   onClearSelection,
+  embedded = false,
 }: Props) {
   const { t } = useLocale();
   const [showMore, setShowMore] = useState(false);
@@ -78,7 +79,10 @@ export function FilterBar({
     };
   }, [variants]);
 
-  const advancedCount = [
+  const drawerFilterCount = [
+    filter.vendor,
+    filter.tag,
+    filter.minPrice || filter.maxPrice,
     filter.productType,
     filter.status,
     filter.hasCompareAt,
@@ -88,121 +92,156 @@ export function FilterBar({
     filter.excludeTag,
   ].filter(Boolean).length;
 
-  const hasFilters = Boolean(
-    filter.search ||
-      filter.collection ||
-      filter.vendor ||
-      filter.tag ||
-      filter.minPrice ||
-      filter.maxPrice ||
-      advancedCount > 0,
-  );
+  const hasFilters = Boolean(filter.search || filter.collection || drawerFilterCount > 0);
 
-  return (
-    <Card>
-      <BlockStack gap="300">
-        <InlineGrid
-          columns={{ xs: 1, sm: 2, md: '2fr 1fr 1fr 1fr 0.7fr 0.7fr auto' }}
-          gap="200"
-          alignItems="end"
-        >
-          <TextField
-            id="filter-search"
-            label={t('Search product, SKU, or tag', '상품명, SKU 또는 태그 검색')}
-            type="search"
-            autoComplete="off"
-            prefix={<Icon source={SearchIcon} tone="subdued" />}
-            placeholder={t('Product name, SKU, or tag…', '상품명, SKU 또는 태그 입력…')}
-            value={filter.search}
-            clearButton
-            onClearButtonClick={() => onChange({ ...filter, search: '' })}
-            onChange={(search) => onChange({ ...filter, search })}
-          />
+  const body = (
+    <BlockStack gap="200">
+      <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+        <InlineStack align="start" blockAlign="center" gap="200" wrap>
+          <div style={{ width: 170 }}>
+            <SearchableSelect
+              id="filter-collection"
+              label={t('Collection', '컬렉션')}
+              labelHidden
+              clearable
+              value={filter.collection}
+              options={[
+                { value: '', label: t('All collections', '모두') },
+                ...collections.map((c) => ({ value: c, label: c })),
+              ]}
+              onChange={(collection) => onChange({ ...filter, collection })}
+            />
+          </div>
 
-          <SearchableSelect
-            id="filter-collection"
-            label={t('Collection', '컬렉션')}
-            clearable
-            value={filter.collection}
-            options={[
-              { value: '', label: t('All collections', '전체 컬렉션') },
-              ...collections.map((c) => ({ value: c, label: c })),
-            ]}
-            onChange={(collection) => onChange({ ...filter, collection })}
-          />
-
-          <SearchableSelect
-            id="filter-vendor"
-            label={t('Vendor', '공급업체')}
-            clearable
-            value={filter.vendor}
-            options={[
-              { value: '', label: t('All vendors', '전체 공급업체') },
-              ...vendors.map((v) => ({ value: v, label: v })),
-            ]}
-            onChange={(vendor) => onChange({ ...filter, vendor })}
-          />
-
-          <SearchableSelect
-            id="filter-tag"
-            label={t('Tag', '태그')}
-            clearable
-            value={filter.tag}
-            options={[
-              { value: '', label: t('All tags', '전체 태그') },
-              ...tags.map((tagItem) => ({ value: tagItem, label: tagItem })),
-            ]}
-            onChange={(tag) => onChange({ ...filter, tag })}
-          />
-
-          <TextField
-            id="filter-min"
-            label={t('Min price', '최소 가격')}
-            type="number"
-            min={0}
-            autoComplete="off"
-            placeholder="0"
-            value={filter.minPrice}
-            onChange={(minPrice) => onChange({ ...filter, minPrice })}
-          />
-
-          <TextField
-            id="filter-max"
-            label={t('Max price', '최대 가격')}
-            type="number"
-            min={0}
-            autoComplete="off"
-            placeholder="500"
-            value={filter.maxPrice}
-            onChange={(maxPrice) => onChange({ ...filter, maxPrice })}
-          />
+          <div style={{ width: 290, maxWidth: '100%' }}>
+            <TextField
+              id="filter-search"
+              label={t('Search and filter', '검색 및 필터')}
+              labelHidden
+              type="search"
+              autoComplete="off"
+              prefix={<Icon source={SearchIcon} tone="subdued" />}
+              placeholder={t('Search products, SKU, or tag…', '검색 및 필터')}
+              value={filter.search}
+              clearButton
+              onClearButtonClick={() => onChange({ ...filter, search: '' })}
+              onChange={(search) => onChange({ ...filter, search })}
+            />
+          </div>
 
           <Button
-            icon={ResetIcon}
-            disabled={!hasFilters}
-            onClick={() => onChange(EMPTY_FILTER)}
-            accessibilityLabel={t('Clear all filters', '모든 필터 초기화')}
+            size="slim"
+            icon={FilterIcon}
+            disclosure={showMore ? 'up' : 'down'}
+            onClick={() => setShowMore((prev) => !prev)}
+            ariaControls="advanced-filters"
+            ariaExpanded={showMore}
           >
-            {t('Clear', '초기화')}
+            {drawerFilterCount > 0
+              ? t(`Filters (${drawerFilterCount})`, `필터 (${drawerFilterCount})`)
+              : t('Filters', '필터')}
           </Button>
-        </InlineGrid>
 
-        <Collapsible open={showMore} id="advanced-filters">
-          <BlockStack gap="300">
-            <Divider />
+          {hasFilters && (
+            <Button
+              size="slim"
+              icon={ResetIcon}
+              onClick={() => onChange(EMPTY_FILTER)}
+              accessibilityLabel={t('Clear all filters', '모든 필터 초기화')}
+            >
+              {t('Clear', '초기화')}
+            </Button>
+          )}
+        </InlineStack>
 
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="200">
-              <SearchableSelect
-                id="filter-type"
-                label={t('Product type', '상품 유형')}
-                clearable
-                value={filter.productType}
-                options={[
-                  { value: '', label: t('All types', '전체 유형') },
-                  ...productTypes.map((pt) => ({ value: pt, label: pt })),
-                ]}
-                onChange={(productType) => onChange({ ...filter, productType })}
-              />
+        <InlineStack align="start" blockAlign="center" gap="200" wrap>
+          <Text as="span" variant="bodySm" tone="subdued">
+            <span className="tabular">
+              <strong>{filtered.length}</strong> / {variants.length}
+              {selectedIds.size > 0
+                ? ` · ${t(`${selectedIds.size} selected`, `${selectedIds.size}개 선택`)}`
+                : ''}
+            </span>
+          </Text>
+
+          <Button
+            size="slim"
+            disabled={filtered.length === 0}
+            onClick={onSelectAllFiltered}
+          >
+            {t(`Select all (${filtered.length})`, `전체 선택 (${filtered.length})`)}
+          </Button>
+
+          {selectedIds.size > 0 && (
+            <Button size="slim" onClick={onClearSelection}>
+              {t('Clear selection', '선택 해제')}
+            </Button>
+          )}
+        </InlineStack>
+      </InlineStack>
+
+      <Collapsible open={showMore} id="advanced-filters">
+        <BlockStack gap="300">
+          <Divider />
+
+          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="200">
+            <SearchableSelect
+              id="filter-vendor"
+              label={t('Vendor', '공급업체')}
+              clearable
+              value={filter.vendor}
+              options={[
+                { value: '', label: t('All vendors', '전체 공급업체') },
+                ...vendors.map((v) => ({ value: v, label: v })),
+              ]}
+              onChange={(vendor) => onChange({ ...filter, vendor })}
+            />
+
+            <SearchableSelect
+              id="filter-tag"
+              label={t('Tag', '태그')}
+              clearable
+              value={filter.tag}
+              options={[
+                { value: '', label: t('All tags', '전체 태그') },
+                ...tags.map((tagItem) => ({ value: tagItem, label: tagItem })),
+              ]}
+              onChange={(tag) => onChange({ ...filter, tag })}
+            />
+
+            <TextField
+              id="filter-min"
+              label={t('Min price', '최소 가격')}
+              type="number"
+              min={0}
+              autoComplete="off"
+              placeholder="0"
+              value={filter.minPrice}
+              onChange={(minPrice) => onChange({ ...filter, minPrice })}
+            />
+
+            <TextField
+              id="filter-max"
+              label={t('Max price', '최대 가격')}
+              type="number"
+              min={0}
+              autoComplete="off"
+              placeholder="500"
+              value={filter.maxPrice}
+              onChange={(maxPrice) => onChange({ ...filter, maxPrice })}
+            />
+
+            <SearchableSelect
+              id="filter-type"
+              label={t('Product type', '상품 유형')}
+              clearable
+              value={filter.productType}
+              options={[
+                { value: '', label: t('All types', '전체 유형') },
+                ...productTypes.map((pt) => ({ value: pt, label: pt })),
+              ]}
+              onChange={(productType) => onChange({ ...filter, productType })}
+            />
 
               <SearchableSelect
                 id="filter-status"
@@ -350,44 +389,18 @@ export function FilterBar({
                 </InlineStack>
               )}
             </InlineStack>
-          </BlockStack>
-        </Collapsible>
+        </BlockStack>
+      </Collapsible>
+    </BlockStack>
+  );
 
-        <Divider />
+  if (embedded) {
+    return <div className="admin-toolbar">{body}</div>;
+  }
 
-        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-          <InlineStack align="start" gap="400" blockAlign="center">
-            <Text as="span" variant="bodySm" tone="subdued">
-              <span className="tabular">
-                {t('Showing', '표시 중')} <strong>{filtered.length}</strong> /{' '}
-                <strong>{variants.length}</strong> {t('variants', '개 옵션')}
-              </span>
-            </Text>
-            <Text as="span" variant="bodySm" tone="subdued">
-              <span className="tabular">
-                {t('Selected:', '선택됨:')} <strong>{selectedIds.size}</strong>
-              </span>
-            </Text>
-          </InlineStack>
-
-          <ButtonGroup>
-            <Button
-              size="slim"
-              icon={FilterIcon}
-              disclosure={showMore ? 'up' : 'down'}
-              onClick={() => setShowMore((prev) => !prev)}
-            >
-              {`${t('More filters', '상세 필터')}${advancedCount > 0 ? ` (${advancedCount})` : ''}`}
-            </Button>
-            <Button size="slim" onClick={onSelectAllFiltered}>
-              {t(`Select all matched (${filtered.length})`, `검색 결과 전체 선택 (${filtered.length})`)}
-            </Button>
-            <Button size="slim" disabled={selectedIds.size === 0} onClick={onClearSelection}>
-              {t('Clear selection', '선택 해제')}
-            </Button>
-          </ButtonGroup>
-        </InlineStack>
-      </BlockStack>
-    </Card>
+  return (
+    <div className="admin-surface">
+      <div className="admin-toolbar">{body}</div>
+    </div>
   );
 }

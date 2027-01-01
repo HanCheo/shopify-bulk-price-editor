@@ -5,13 +5,11 @@ import {
   BlockStack,
   Box,
   Button,
-  Card,
   Divider,
   FormLayout,
   IndexTable,
   InlineGrid,
   InlineStack,
-  Layout,
   Text,
   TextField,
 } from '@shopify/polaris';
@@ -190,31 +188,32 @@ export function PriceEditorView({
     visiblePreviews.length > 0 && selectedVisibleCount === visiblePreviews.length;
 
   return (
-    <BlockStack gap="400">
-      <CommandBar variants={variants} onParseApply={handleCommandParsed} />
+    <BlockStack gap="300">
+      <div className="admin-surface">
+        <CommandBar variants={variants} onParseApply={handleCommandParsed} />
+        <FilterBar
+          embedded
+          variants={variants}
+          filtered={filtered}
+          selectedIds={selectedIds}
+          filter={filter}
+          onChange={handleFilterChange}
+          onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
+          onClearSelection={() => setSelectedIds(new Set())}
+        />
+      </div>
 
-      <FilterBar
-        variants={variants}
-        filtered={filtered}
-        selectedIds={selectedIds}
-        filter={filter}
-        onChange={handleFilterChange}
-        onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
-        onClearSelection={() => setSelectedIds(new Set())}
-      />
-
-      <Layout>
-        <Layout.Section variant="oneThird">
-          <Card>
-            <BlockStack gap="400">
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  {t('Price & Margin Rules', '가격 및 마진 규칙')}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  {t('Live preview updates automatically', '변경 미리보기가 실시간으로 반영됩니다')}
-                </Text>
-              </BlockStack>
+      <div className="ink-split">
+        <div className="ink-split-panel">
+          <BlockStack gap="300">
+            <BlockStack gap="050">
+              <Text as="h2" variant="headingMd">
+                {t('Price & Margin Rules', '가격 및 마진 규칙')}
+              </Text>
+              <Text as="p" variant="bodySm" tone="subdued">
+                {t('Live preview updates automatically', '변경 미리보기가 실시간으로 반영됩니다')}
+              </Text>
+            </BlockStack>
 
               <FormLayout>
                 <TextField
@@ -535,24 +534,22 @@ export function PriceEditorView({
                 </Button>
               </FormLayout>
             </BlockStack>
-          </Card>
-        </Layout.Section>
+        </div>
 
-        <Layout.Section>
-          <Card padding="0">
-            <Box padding="400">
-              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                <BlockStack gap="100">
-                  <Text as="h2" variant="headingMd">
-                    {t('Before → After Diff Preview', '변경 전 → 후 미리보기')}
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    <span className="tabular">
-                      {summarizePriceRule(rule, currencyCode)} ·{' '}
-                      {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
-                    </span>
-                  </Text>
-                </BlockStack>
+        <div className="ink-split-main">
+          <div className="admin-table-bar">
+            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+              <BlockStack gap="050">
+                <Text as="h2" variant="headingSm">
+                  {t('Before → After Diff Preview', '변경 전 → 후 미리보기')}
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  <span className="tabular">
+                    {summarizePriceRule(rule, currencyCode)} ·{' '}
+                    {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
+                  </span>
+                </Text>
+              </BlockStack>
 
                 <InlineStack align="start" gap="200" wrap>
                   {protectedCount > 0 && (
@@ -568,11 +565,9 @@ export function PriceEditorView({
                       {t(`${negativeMarginCount} negative-margin risk`, `역마진 위험 ${negativeMarginCount}건`)}
                     </Badge>
                   )}
-                </InlineStack>
               </InlineStack>
-            </Box>
-
-            <Divider />
+            </InlineStack>
+          </div>
 
             {previews.length === 0 ? (
               <Box padding="600">
@@ -765,9 +760,8 @@ export function PriceEditorView({
                 )}
               </>
             )}
-          </Card>
-        </Layout.Section>
-      </Layout>
+        </div>
+      </div>
     </BlockStack>
   );
 }

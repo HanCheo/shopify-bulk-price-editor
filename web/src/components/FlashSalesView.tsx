@@ -5,18 +5,16 @@ import {
   Box,
   Button,
   ButtonGroup,
-  Card,
   Checkbox,
   Divider,
   FormLayout,
   InlineGrid,
   InlineStack,
-  Layout,
   Text,
   TextField,
 } from '@shopify/polaris';
 import { CalendarTimeIcon, DeleteIcon, PlayIcon, UndoIcon } from '@shopify/polaris-icons';
-import { formatDateTime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
+import { formatDateTime, parseLocalDatetime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
 import { filterVariants, hasNetCosts, summarizeFilter, summarizePriceRule } from '../lib/priceEngine';
 import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, ScheduledSale } from '../types';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
@@ -120,15 +118,18 @@ export function FlashSalesView({
     [filtered, selectedIds],
   );
 
+  const parsedStart = parseLocalDatetime(startsAt);
+  const parsedEnd = parseLocalDatetime(endsAt);
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
   const isWindowValid =
     scheduleType === 'weekly'
       ? weeklyDays.length > 0 &&
-        Boolean(weeklyStartTime) &&
-        Boolean(weeklyEndTime) &&
-        weeklyStartTime !== weeklyEndTime
-      : Boolean(startsAt) &&
-        Boolean(endsAt) &&
-        new Date(endsAt).getTime() > new Date(startsAt).getTime();
+        timePattern.test(weeklyStartTime.trim()) &&
+        timePattern.test(weeklyEndTime.trim()) &&
+        weeklyStartTime.trim() !== weeklyEndTime.trim()
+      : parsedStart !== null &&
+        parsedEnd !== null &&
+        parsedEnd.getTime() > parsedStart.getTime();
 
   function toggleWeekday(day: number) {
     setWeeklyDays((prev) =>
@@ -137,7 +138,7 @@ export function FlashSalesView({
   }
 
   return (
-    <BlockStack gap="400">
+    <BlockStack gap="300">
       <FilterBar
         variants={variants}
         filtered={filtered}
@@ -148,14 +149,13 @@ export function FlashSalesView({
         onClearSelection={() => setSelectedIds(new Set())}
       />
 
-      <Layout>
-        <Layout.Section variant="oneThird">
-          <Card>
-            <BlockStack gap="400">
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  {t('Schedule Flash Sale', '타임세일 예약')}
-                </Text>
+      <div className="ink-split">
+        <div className="ink-split-panel">
+          <BlockStack gap="300">
+            <BlockStack gap="050">
+              <Text as="h2" variant="headingMd">
+                {t('Schedule Flash Sale', '타임세일 예약')}
+              </Text>
                 <Text as="p" variant="bodySm" tone="subdued">
                   {t(
                     'Captures pre-sale snapshot before dropping prices',
@@ -361,17 +361,21 @@ export function FlashSalesView({
                   <>
                     <TextField
                       id="sale-start"
-                      label={t('Starts at', '시작 일시')}
-                      type="datetime-local"
+                      label={t('Starts at (YYYY-MM-DD HH:mm)', '시작 일시 (YYYY-MM-DD HH:mm)')}
+                      type="text"
+                      monospaced
                       autoComplete="off"
+                      placeholder="2027-01-01 18:00"
                       value={startsAt}
                       onChange={setStartsAt}
                     />
                     <TextField
                       id="sale-end"
-                      label={t('Ends at', '종료 일시')}
-                      type="datetime-local"
+                      label={t('Ends at (YYYY-MM-DD HH:mm)', '종료 일시 (YYYY-MM-DD HH:mm)')}
+                      type="text"
+                      monospaced
                       autoComplete="off"
+                      placeholder="2027-01-03 23:59"
                       value={endsAt}
                       onChange={setEndsAt}
                     />
@@ -402,17 +406,21 @@ export function FlashSalesView({
                     <InlineGrid columns={2} gap="200">
                       <TextField
                         id="sale-weekly-start"
-                        label={t('Start time', '시작 시각')}
-                        type="time"
+                        label={t('Start time (HH:mm)', '시작 시각 (HH:mm)')}
+                        type="text"
+                        monospaced
                         autoComplete="off"
+                        placeholder="18:00"
                         value={weeklyStartTime}
                         onChange={setWeeklyStartTime}
                       />
                       <TextField
                         id="sale-weekly-end"
-                        label={t('End time', '종료 시각')}
-                        type="time"
+                        label={t('End time (HH:mm)', '종료 시각 (HH:mm)')}
+                        type="text"
+                        monospaced
                         autoComplete="off"
+                        placeholder="23:59"
                         value={weeklyEndTime}
                         onChange={setWeeklyEndTime}
                       />
@@ -472,8 +480,8 @@ export function FlashSalesView({
                       weeklyStartTime: scheduleType === 'weekly' ? weeklyStartTime : undefined,
                       weeklyEndTime: scheduleType === 'weekly' ? weeklyEndTime : undefined,
                       syncNewProducts,
-                      startsAt: scheduleType === 'once' ? new Date(startsAt).toISOString() : '',
-                      endsAt: scheduleType === 'once' ? new Date(endsAt).toISOString() : '',
+                      startsAt: scheduleType === 'once' && parsedStart ? parsedStart.toISOString() : '',
+                      endsAt: scheduleType === 'once' && parsedEnd ? parsedEnd.toISOString() : '',
                       autoRevert,
                     })
                   }
@@ -482,12 +490,10 @@ export function FlashSalesView({
                 </Button>
               </FormLayout>
             </BlockStack>
-          </Card>
-        </Layout.Section>
+        </div>
 
-        <Layout.Section>
-          <Card>
-            <BlockStack gap="400">
+        <div className="ink-split-main ink-split-main--padded">
+          <BlockStack gap="300">
               <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
                 <BlockStack gap="100">
                   <Text as="h2" variant="headingMd">
@@ -613,9 +619,8 @@ export function FlashSalesView({
                 </BlockStack>
               )}
             </BlockStack>
-          </Card>
-        </Layout.Section>
-      </Layout>
+        </div>
+      </div>
     </BlockStack>
   );
 }
