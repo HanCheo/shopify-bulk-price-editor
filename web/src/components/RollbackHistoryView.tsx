@@ -1,5 +1,21 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import {
+  Badge,
+  Banner,
+  BlockStack,
+  Box,
+  Button,
+  ButtonGroup,
+  Card,
+  Collapsible,
+  DataTable,
+  Divider,
+  InlineStack,
+  Spinner,
+  Text,
+  Tooltip,
+} from '@shopify/polaris';
+import { ChevronDownIcon, ChevronRightIcon, UndoIcon } from '@shopify/polaris-icons';
 import { formatDateTime, formatTime, useLocale } from '../lib/i18n';
 import { formatMoney } from '../lib/priceEngine';
 import type { PriceJob } from '../types';
@@ -74,32 +90,41 @@ export function RollbackHistoryView({
   }
 
   return (
-    <section className="panel">
-      <div className="panel-header">
-        <div>
-          <h2 className="panel-title">{t('1-Click Rollback & Job History', '1-클릭 복원 및 작업 이력')}</h2>
-          <p className="panel-subtitle">
-            {t(
-              'Every price change, flash sale, and tag edit writes a compressed pre-change snapshot',
-              '모든 가격 변경, 타임세일, 태그 수정 전 원본 스냅샷이 자동 기록됩니다',
-            )}
-          </p>
-        </div>
-      </div>
-
-      <div className="panel-body">
-        {jobs.length === 0 ? (
-          <div className="empty-state">
-            <h3>{t('No jobs applied yet', '아직 실행된 작업이 없습니다')}</h3>
-            <p>
+    <Card>
+      <BlockStack gap="400">
+        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+          <BlockStack gap="100">
+            <Text as="h2" variant="headingMd">
+              {t('1-Click Rollback & Job History', '1-클릭 복원 및 작업 이력')}
+            </Text>
+            <Text as="p" variant="bodySm" tone="subdued">
               {t(
-                'Apply a bulk price edit, start a flash sale, or edit product tags to create a reversible snapshot.',
-                '대량 가격 수정, 타임세일 시작, 태그 편집을 실행하면 복원 가능한 스냅샷이 생성됩니다.',
+                'Every price change, flash sale, and tag edit writes a compressed pre-change snapshot',
+                '모든 가격 변경, 타임세일, 태그 수정 전 원본 스냅샷이 자동 기록됩니다',
               )}
-            </p>
-          </div>
+            </Text>
+          </BlockStack>
+          <Badge tone="info">{t(`${jobs.length} jobs`, `총 ${jobs.length}건`)}</Badge>
+        </InlineStack>
+
+        <Divider />
+
+        {jobs.length === 0 ? (
+          <Box padding="600">
+            <BlockStack gap="200" inlineAlign="center">
+              <Text as="h3" variant="headingSm">
+                {t('No jobs applied yet', '아직 실행된 작업이 없습니다')}
+              </Text>
+              <Text as="p" variant="bodySm" tone="subdued">
+                {t(
+                  'Apply a bulk price edit, start a flash sale, or edit product tags to create a reversible snapshot.',
+                  '대량 가격 수정, 타임세일 시작, 태그 편집을 실행하면 복원 가능한 스냅샷이 생성됩니다.',
+                )}
+              </Text>
+            </BlockStack>
+          </Box>
         ) : (
-          <div className="list-stack">
+          <BlockStack gap="300">
             {jobs.map((job) => {
               const isOpen = expandedId === job.id;
               const detail = detailsById[job.id];
@@ -107,201 +132,245 @@ export function RollbackHistoryView({
               const isLoading = loadingId === job.id;
               const loadError = errorById[job.id];
               const snapshotAvailable = job.hasSnapshot && (detail ? detail.hasSnapshot : true);
+              const currency = job.marketMeta?.currencyCode ?? currencyCode;
+
+              const tableHeadings: string[] =
+                job.kind === 'tags'
+                  ? [
+                      t('Product / Variant', '상품 / 옵션'),
+                      t('Previous Tags', '이전 태그'),
+                      t('Applied Tags', '적용된 태그'),
+                    ]
+                  : job.kind === 'market_price'
+                    ? [
+                        t('Product / Variant', '상품 / 옵션'),
+                        t('Prev Price', '이전 가격'),
+                        t('Applied Price', '적용 가격'),
+                        t('Prev Compare-At', '이전 비교가'),
+                        t('Applied Compare-At', '적용 비교가'),
+                        t('Mode', '모드'),
+                      ]
+                    : [
+                        t('Product / Variant', '상품 / 옵션'),
+                        t('Prev Price', '이전 가격'),
+                        t('Applied Price', '적용 가격'),
+                        t('Prev Compare-At', '이전 비교가'),
+                        t('Applied Compare-At', '적용 비교가'),
+                      ];
+
+              const columnContentTypes: Array<'text' | 'numeric'> =
+                job.kind === 'tags'
+                  ? ['text', 'text', 'text']
+                  : job.kind === 'market_price'
+                    ? ['text', 'numeric', 'numeric', 'numeric', 'numeric', 'text']
+                    : ['text', 'numeric', 'numeric', 'numeric', 'numeric'];
+
+              const tableRows: ReactNode[][] = previewSnapshots.slice(0, 25).map((s) => {
+                const productCell = (
+                  <BlockStack gap="050">
+                    <Text as="span" variant="bodyMd" fontWeight="semibold">
+                      {s.productTitle}
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      {s.variantTitle}
+                    </Text>
+                  </BlockStack>
+                );
+
+                if (job.kind === 'tags') {
+                  return [
+                    productCell,
+                    <InlineStack gap="100" wrap key="prev">
+                      {s.prevTags.length > 0 ? (
+                        s.prevTags.map((tag) => <Badge key={tag}>{tag}</Badge>)
+                      ) : (
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          —
+                        </Text>
+                      )}
+                    </InlineStack>,
+                    <InlineStack gap="100" wrap key="new">
+                      {s.newTags.length > 0 ? (
+                        s.newTags.map((tag) => <Badge key={tag}>{tag}</Badge>)
+                      ) : (
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          —
+                        </Text>
+                      )}
+                    </InlineStack>,
+                  ];
+                }
+
+                const baseCells: ReactNode[] = [
+                  productCell,
+                  <span className="tabular" key="pp">
+                    {formatMoney(s.prevPrice, currency)}
+                  </span>,
+                  <Text as="span" variant="bodyMd" fontWeight="semibold" numeric key="np">
+                    {formatMoney(s.newPrice, currency)}
+                  </Text>,
+                  <span className="tabular" key="pc">
+                    {s.prevCompareAt !== null ? formatMoney(s.prevCompareAt, currency) : '—'}
+                  </span>,
+                  <span className="tabular" key="nc">
+                    {s.newCompareAt !== null ? formatMoney(s.newCompareAt, currency) : '—'}
+                  </span>,
+                ];
+
+                if (job.kind === 'market_price') {
+                  baseCells.push(
+                    <Badge tone={s.newMarketFixed ? 'success' : undefined} key="mode">
+                      {`${s.prevMarketFixed ? t('Fixed', '고정가') : t('Auto rate', '자동 환율')} → ${s.newMarketFixed ? t('Fixed', '고정가') : t('Auto rate', '자동 환율')}`}
+                    </Badge>,
+                  );
+                }
+
+                return baseCells;
+              });
+
+              const revertTooltip = snapshotAvailable
+                ? t('Restore all variants to pre-job values', '모든 옵션을 작업 전 값으로 복원')
+                : t(
+                    'Snapshot expired and can no longer be reverted',
+                    '스냅샷이 만료되어 복원할 수 없습니다',
+                  );
 
               return (
-                <div className="row-card" key={job.id}>
-                  <div className="row-card-top">
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 14 }}>{job.title}</strong>
-                        <span className="badge badge-neutral">
-                          {job.kind === 'flash_sale'
-                            ? t('Flash sale', '타임세일')
-                            : job.kind === 'tags'
-                              ? t('Bulk tags', '대량 태그')
-                              : job.kind === 'market_price'
-                                ? t('Market prices', '마켓 가격')
-                                : t('Bulk price', '대량 가격')}
-                        </span>
-                        {job.status === 'applied' ? (
-                          <span className="badge badge-success">{t('Applied', '적용됨')}</span>
-                        ) : (
-                          <span className="badge badge-neutral">{t('Reverted', '복원됨')}</span>
-                        )}
-                        {!snapshotAvailable && (
-                          <span className="badge badge-warning">{t('Snapshot expired', '스냅샷 만료')}</span>
-                        )}
-                      </div>
-                      <div className="product-meta tabular" style={{ marginTop: 4 }}>
-                        {t(`${job.affectedCount} variants`, `${job.affectedCount}개 옵션`)} · {job.ruleSummary} ·{' '}
-                        {formatDateTime(job.createdAt, lang)}
-                        {job.revertedAt &&
-                          ` · ${t('Reverted', '복원됨')} ${formatTime(job.revertedAt, lang)}`}
-                      </div>
-                    </div>
-
-                    <div className="row-card-actions">
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        disabled={!snapshotAvailable}
-                        onClick={() => handleToggleInspect(job)}
-                      >
-                        {isOpen ? (
-                          <ChevronDown size={13} aria-hidden="true" />
-                        ) : (
-                          <ChevronRight size={13} aria-hidden="true" />
-                        )}
-                        {t(`Inspect (${job.snapshotCount})`, `상세 보기 (${job.snapshotCount})`)}
-                      </button>
-
-                      {job.status === 'applied' && (
-                        <button
-                          type="button"
-                          className="btn btn-danger-outline btn-sm"
-                          disabled={busy || !snapshotAvailable}
-                          title={
-                            snapshotAvailable
-                              ? t('Restore all variants to pre-job values', '모든 옵션을 작업 전 값으로 복원')
-                              : t('Snapshot expired and can no longer be reverted', '스냅샷이 만료되어 복원할 수 없습니다')
-                          }
-                          onClick={() => void onRevert(job.id)}
-                        >
-                          <RotateCcw size={12} aria-hidden="true" />
-                          {t('1-Click Revert', '1-클릭 복원')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {isOpen && snapshotAvailable && (
-                    <div style={{ marginTop: 12 }}>
-                      {isLoading ? (
-                        <div className="snapshot-status" role="status">
-                          {t('Loading snapshot preview…', '스냅샷 미리보기를 불러오는 중…')}
-                        </div>
-                      ) : loadError ? (
-                        <div className="snapshot-status error" role="alert">
-                          <span>{loadError}</span>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => void loadDetail(job)}
-                          >
-                            {t('Retry', '다시 시도')}
-                          </button>
-                        </div>
-                      ) : previewSnapshots.length > 0 ? (
-                        <>
-                          {job.snapshotCount > previewSnapshots.length && (
-                            <p className="product-meta tabular" style={{ margin: '0 0 8px' }}>
-                              {t(
-                                `Showing first ${previewSnapshots.length} of ${job.snapshotCount.toLocaleString(intlLocale)} variants (1-Click Revert restores all ${job.snapshotCount.toLocaleString(intlLocale)}).`,
-                                `총 ${job.snapshotCount.toLocaleString(intlLocale)}개 중 처음 ${previewSnapshots.length}개 옵션만 표시됩니다 (1-클릭 복원은 전체 ${job.snapshotCount.toLocaleString(intlLocale)}개를 복원합니다).`,
-                              )}
-                            </p>
+                <Box
+                  key={job.id}
+                  padding="400"
+                  borderWidth="025"
+                  borderColor="border"
+                  borderRadius="200"
+                >
+                  <BlockStack gap="300">
+                    <InlineStack align="space-between" blockAlign="start" gap="300" wrap>
+                      <BlockStack gap="150">
+                        <InlineStack align="start" gap="200" blockAlign="center" wrap>
+                          <Text as="h3" variant="headingSm">
+                            {job.title}
+                          </Text>
+                          <Badge>
+                            {job.kind === 'flash_sale'
+                              ? t('Flash sale', '타임세일')
+                              : job.kind === 'tags'
+                                ? t('Bulk tags', '대량 태그')
+                                : job.kind === 'market_price'
+                                  ? t('Market prices', '마켓 가격')
+                                  : t('Bulk price', '대량 가격')}
+                          </Badge>
+                          {job.status === 'applied' ? (
+                            <Badge tone="success">{t('Applied', '적용됨')}</Badge>
+                          ) : (
+                            <Badge>{t('Reverted', '복원됨')}</Badge>
                           )}
-                          <div className="table-wrap">
-                            <table className="data-table">
-                              <thead>
-                                <tr>
-                                  <th>{t('Product / Variant', '상품 / 옵션')}</th>
-                                  {job.kind === 'tags' ? (
-                                    <>
-                                      <th>{t('Previous Tags', '이전 태그')}</th>
-                                      <th>{t('Applied Tags', '적용된 태그')}</th>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <th className="num-col">{t('Prev Price', '이전 가격')}</th>
-                                      <th className="num-col">{t('Applied Price', '적용 가격')}</th>
-                                      <th className="num-col">{t('Prev Compare-At', '이전 비교가')}</th>
-                                      <th className="num-col">{t('Applied Compare-At', '적용 비교가')}</th>
-                                      {job.kind === 'market_price' && <th>{t('Mode', '모드')}</th>}
-                                    </>
+                          {!snapshotAvailable && (
+                            <Badge tone="warning">
+                              {t('Snapshot expired', '스냅샷 만료')}
+                            </Badge>
+                          )}
+                        </InlineStack>
+
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          <span className="tabular">
+                            {t(`${job.affectedCount} variants`, `${job.affectedCount}개 옵션`)} ·{' '}
+                            {job.ruleSummary} · {formatDateTime(job.createdAt, lang)}
+                            {job.revertedAt &&
+                              ` · ${t('Reverted', '복원됨')} ${formatTime(job.revertedAt, lang)}`}
+                          </span>
+                        </Text>
+                      </BlockStack>
+
+                      <ButtonGroup>
+                        <Button
+                          size="slim"
+                          icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
+                          disabled={!snapshotAvailable}
+                          ariaExpanded={isOpen}
+                          onClick={() => handleToggleInspect(job)}
+                        >
+                          {t(`Inspect (${job.snapshotCount})`, `상세 보기 (${job.snapshotCount})`)}
+                        </Button>
+
+                        {job.status === 'applied' && (
+                          <Tooltip content={revertTooltip}>
+                            <Button
+                              size="slim"
+                              tone="critical"
+                              icon={UndoIcon}
+                              disabled={busy || !snapshotAvailable}
+                              onClick={() => void onRevert(job.id)}
+                            >
+                              {t('1-Click Revert', '1-클릭 복원')}
+                            </Button>
+                          </Tooltip>
+                        )}
+                      </ButtonGroup>
+                    </InlineStack>
+
+                    <Collapsible
+                      open={isOpen && snapshotAvailable}
+                      id={`snapshot-detail-${job.id}`}
+                      transition={{ duration: '150ms', timingFunction: 'ease-in-out' }}
+                    >
+                      <Box paddingBlockStart="200">
+                        {isLoading ? (
+                          <InlineStack gap="200" blockAlign="center">
+                            <Spinner size="small" />
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {t('Loading snapshot preview…', '스냅샷 미리보기를 불러오는 중…')}
+                            </Text>
+                          </InlineStack>
+                        ) : loadError ? (
+                          <Banner
+                            tone="critical"
+                            action={{
+                              content: t('Retry', '다시 시도'),
+                              onAction: () => void loadDetail(job),
+                            }}
+                          >
+                            <p>{loadError}</p>
+                          </Banner>
+                        ) : previewSnapshots.length > 0 ? (
+                          <BlockStack gap="200">
+                            {job.snapshotCount > previewSnapshots.length && (
+                              <Text as="p" variant="bodySm" tone="subdued">
+                                <span className="tabular">
+                                  {t(
+                                    `Showing first ${previewSnapshots.length} of ${job.snapshotCount.toLocaleString(intlLocale)} variants (1-Click Revert restores all ${job.snapshotCount.toLocaleString(intlLocale)}).`,
+                                    `총 ${job.snapshotCount.toLocaleString(intlLocale)}개 중 처음 ${previewSnapshots.length}개 옵션만 표시됩니다 (1-클릭 복원은 전체 ${job.snapshotCount.toLocaleString(intlLocale)}개를 복원합니다).`,
                                   )}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {previewSnapshots.slice(0, 25).map((s) => {
-                                  const currency = job.marketMeta?.currencyCode ?? currencyCode;
-                                  return (
-                                    <tr key={s.variantId}>
-                                      <td>
-                                        <span className="product-name">{s.productTitle}</span>{' '}
-                                        <span className="product-meta">({s.variantTitle})</span>
-                                      </td>
-                                      {job.kind === 'tags' ? (
-                                        <>
-                                          <td>
-                                            <div className="tag-list">
-                                              {s.prevTags.map((t) => (
-                                                <span className="tag-chip" key={t}>
-                                                  {t}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          </td>
-                                          <td>
-                                            <div className="tag-list">
-                                              {s.newTags.map((t) => (
-                                                <span className="tag-chip" key={t}>
-                                                  {t}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          </td>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <td className="num-col tabular">
-                                            {formatMoney(s.prevPrice, currency)}
-                                          </td>
-                                          <td className="num-col tabular">
-                                            <strong>{formatMoney(s.newPrice, currency)}</strong>
-                                          </td>
-                                          <td className="num-col tabular">
-                                            {s.prevCompareAt !== null
-                                              ? formatMoney(s.prevCompareAt, currency)
-                                              : '—'}
-                                          </td>
-                                          <td className="num-col tabular">
-                                            {s.newCompareAt !== null
-                                              ? formatMoney(s.newCompareAt, currency)
-                                              : '—'}
-                                          </td>
-                                          {job.kind === 'market_price' && (
-                                            <td>
-                                              <span
-                                                className={`badge ${s.newMarketFixed ? 'badge-success' : 'badge-neutral'}`}
-                                              >
-                                                {s.prevMarketFixed ? t('Fixed', '고정가') : t('Auto rate', '자동 환율')} →{' '}
-                                                {s.newMarketFixed ? t('Fixed', '고정가') : t('Auto rate', '자동 환율')}
-                                              </span>
-                                            </td>
-                                          )}
-                                        </>
-                                      )}
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="snapshot-status">
-                          {t('No snapshot rows available.', '스냅샷 행 데이터가 없습니다.')}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                                </span>
+                              </Text>
+                            )}
+                            <Box
+                              borderWidth="025"
+                              borderColor="border"
+                              borderRadius="200"
+                              overflowX="clip"
+                            >
+                              <DataTable
+                                columnContentTypes={columnContentTypes}
+                                headings={tableHeadings}
+                                rows={tableRows}
+                                verticalAlign="middle"
+                              />
+                            </Box>
+                          </BlockStack>
+                        ) : (
+                          <Text as="p" variant="bodySm" tone="subdued">
+                            {t('No snapshot rows available.', '스냅샷 행 데이터가 없습니다.')}
+                          </Text>
+                        )}
+                      </Box>
+                    </Collapsible>
+                  </BlockStack>
+                </Box>
               );
             })}
-          </div>
+          </BlockStack>
         )}
-      </div>
-    </section>
+      </BlockStack>
+    </Card>
   );
 }

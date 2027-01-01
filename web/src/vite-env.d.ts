@@ -10,12 +10,15 @@ declare global {
         locale?: string;
         shop?: string;
       };
+      toast?: {
+        show: (message: string, options?: { duration?: number; isError?: boolean }) => void;
+      };
     };
   }
 
   namespace JSX {
     interface IntrinsicElements {
-      's-app-nav': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
+      'ui-nav-menu': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
     }
   }
 }
