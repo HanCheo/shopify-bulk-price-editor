@@ -49,21 +49,55 @@
   const pricingTable = document.getElementById('pricingTable');
   const mobilePlanBtns = Array.from(document.querySelectorAll('.ry-mobile-plan-btn'));
 
+  const LANG_STORAGE_KEY = 'inkbevel_lang';
+
   function isSupported(lang) {
     return typeof lang === 'string' && SUPPORTED_LANGS.indexOf(lang) !== -1;
   }
 
+  function normalizeLangTag(raw) {
+    if (typeof raw !== 'string') return null;
+    const base = raw.trim().toLowerCase().split(/[-_]/)[0];
+    return /^[a-z]{2,3}$/.test(base) ? base : null;
+  }
+
+  function resolveExplicitLang(raw) {
+    const base = normalizeLangTag(raw);
+    if (!base) return null;
+    return isSupported(base) ? base : 'en';
+  }
+
   function detectInitialLang() {
     try {
-      const qs = new URLSearchParams(window.location.search).get('lang');
-      if (isSupported(qs)) return qs;
+      const params = new URLSearchParams(window.location.search);
+      const qs = resolveExplicitLang(params.get('lang') || params.get('locale'));
+      if (qs) return qs;
     } catch {}
     try {
-      const saved = window.localStorage.getItem('inkbevel_lang');
-      if (isSupported(saved)) return saved;
+      const saved = resolveExplicitLang(window.localStorage.getItem(LANG_STORAGE_KEY));
+      if (saved) return saved;
     } catch {}
-    const nav = (navigator.language || 'en').slice(0, 2).toLowerCase();
-    return isSupported(nav) ? nav : 'en';
+    const browserCandidates = []
+      .concat(Array.isArray(navigator.languages) ? navigator.languages : [])
+      .concat(navigator.language ? [navigator.language] : []);
+    for (let i = 0; i < browserCandidates.length; i++) {
+      const base = normalizeLangTag(browserCandidates[i]);
+      if (base && isSupported(base)) return base;
+    }
+    return 'en';
+  }
+
+  function syncSandboxLinks(lang) {
+    document.querySelectorAll('a[href^="./demo"]').forEach((link) => {
+      try {
+        const raw = link.getAttribute('href');
+        if (!raw) return;
+        const url = new URL(raw, window.location.href);
+        url.searchParams.set('lang', lang);
+        const basePath = raw.split(/[?#]/)[0];
+        link.setAttribute('href', basePath + url.search + url.hash);
+      } catch {}
+    });
   }
 
   async function fetchLocale(lang) {
@@ -243,6 +277,7 @@
 
   async function applyLanguage(lang, persist, syncUrl) {
     const target = isSupported(lang) ? lang : 'en';
+    syncSandboxLinks(target);
     const seq = ++loadSeq;
     let resolved = target;
     try {
@@ -273,25 +308,29 @@
       if (typeof text === 'string') el.textContent = text;
     });
 
+    syncSandboxLinks(resolved);
     renderProof();
     renderRollbackLedger();
     renderClock();
     renderPricing();
 
     if (persist) {
-      try { window.localStorage.setItem('inkbevel_lang', resolved); } catch {}
+      try { window.localStorage.setItem(LANG_STORAGE_KEY, resolved); } catch {}
     }
     if (syncUrl && window.history && window.history.replaceState) {
       try {
         const url = new URL(window.location.href);
         url.searchParams.set('lang', resolved);
+        url.searchParams.delete('locale');
         window.history.replaceState(null, '', url.pathname + url.search + url.hash);
       } catch {}
     }
   }
 
   // Event bindings
-  langSelect.addEventListener('change', (e) => applyLanguage(e.target.value, true, true));
+  if (langSelect) {
+    langSelect.addEventListener('change', (e) => applyLanguage(e.target.value, true, true));
+  }
   footerLangBtns.forEach((btn) => {
     btn.addEventListener('click', () => applyLanguage(btn.dataset.lang, true, true));
   });
@@ -386,6 +425,10 @@
       pricingTable.dataset.mobilePlan = plan;
       mobilePlanBtns.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
     });
+  });
+
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) applyLanguage(detectInitialLang(), false, false);
   });
 
   // Boot
