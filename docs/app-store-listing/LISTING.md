@@ -11,7 +11,7 @@ Submission-ready English listing copy, verified character counts, pricing table,
 | **App name** | `Inkbevel Price` | 14 | 30 | PASS |
 | **Tagline (App card subtitle)** | `Bulk price editor, scheduled flash sales & 1-click rollback` | 59 | 62 | PASS |
 | **App introduction** | `Edit Shopify prices in bulk, run recurring flash sales, guard margins, and revert in one click.` | 95 | 100 | PASS |
-| **Detailed description** | *(see verbatim text below)* | 492 | 500 | PASS |
+| **Detailed description** | *(see verbatim text below)* | 490 | 500 | PASS |
 | **Key benefit 1** | `Bulk-edit prices, compare-at anchors & charm rounding with live diff previews.` | 78 | 80 | PASS |
 | **Key benefit 2** | `Schedule one-time or weekly flash sales in store timezone with auto-revert.` | 75 | 80 | PASS |
 | **Key benefit 3** | `Protect profit with margin floor guardrails and 1-click snapshot rollback.` | 74 | 80 | PASS |
@@ -21,10 +21,10 @@ Submission-ready English listing copy, verified character counts, pricing table,
 | **Search term 4** | `compare at price` | 16 | 20 | PASS |
 | **Search term 5** | `margin protection` | 17 | 20 | PASS |
 
-### Detailed Description (492 / 500 chars)
+### Detailed Description (490 / 500 chars)
 
 ```text
-Inkbevel Price helps Shopify merchants run repeatable pricing operations inside Shopify Admin without risky CSV imports or theme edits. Filter products by collection, vendor, tag, inventory, or price range, preview exact variant deltas and gross margin impact, and apply percentage, fixed, or charm-rounding (.99/.95) rules. Schedule store-timezone flash sales with automatic end-of-sale revert, adjust Shopify Markets price lists and unit costs, and restore any batch with 1-click snapshots.
+Inkbevel Price helps Shopify merchants run repeatable pricing operations inside Shopify Admin without risky CSV imports or theme edits. Filter products by collection, vendor, tag, inventory, or price range, preview exact variant deltas and net margin impact, and apply percentage, fixed, or charm-rounding (.99/.95) rules. Schedule store-timezone flash sales with automatic end-of-sale revert, adjust Shopify Markets price lists and unit costs, and restore any batch with 1-click snapshots.
 ```
 
 ### Key Benefits (3 Items, <=80 chars each)
@@ -101,7 +101,7 @@ No separate external account or password is required to review Inkbevel Price. T
 Option A — Instant Interactive Sandbox (no store setup required):
 1. Open https://inkbevel.com/demo/
 2. The sandbox loads 67 sample variants across multiple collections, vendors, tags, and Shopify Markets.
-3. Click a Quick Command preset (e.g., "Winter -20% + 25% margin") to see live before/after price deltas, compare-at anchors, and gross margin floor protection, then click "Apply".
+3. Click a Quick Command preset (e.g., "Winter -20% + 25% margin") to see live before/after price deltas, compare-at anchors, and net-margin floor protection (optional payment fee and shipping deductions), then click "Apply".
 4. Open "Scheduled Flash Sales", switch cadence to "Weekly recurring" or click "Simulate Start" / "Simulate End & Auto-Revert" on the sample campaign.
 5. Open "1-Click Rollback", click "Inspect" to review captured pre-change prices, and click "1-Click Revert" to restore original prices.
 6. Open "Markets" and "Auto Discounts" to preview multi-currency overrides and native automatic discount creation.
@@ -119,7 +119,7 @@ Option B — Live Development Store Verification:
    - Under "Scheduled Flash Sales", create a short flash sale window (or trigger Start/Revert) and verify price changes and automatic restoration.
    - Under "Auto Discounts", create a native automatic product discount and verify it appears under Shopify Admin > Discounts.
 6. Billing Flow:
-   - Open "Plans", choose Monthly or Annual, and click any paid plan (Growth $6.99/mo, Pro $9.99/mo, or Scale $12.99/mo) to verify Shopify Billing approval redirection (7-day free trial; test charges automatically enabled on development stores).
+   - Open "Plans", choose Annual or Monthly, and click any paid plan (Growth $6.99/mo or $59/yr, Pro $14.99/mo or $119/yr, or Scale $29.99/mo or $239/yr) to verify Shopify Billing approval redirection (no trial required since Free is forever free for 200 edits/month; test charges automatically enabled on development stores).
 7. Privacy & Compliance Webhooks:
    - Inkbevel Price does not collect, process, or store customer personal data (PII).
    - Mandatory compliance webhooks (customers/data_request, customers/redact, shop/redact) and app/uninstalled are registered and HMAC-SHA256 verified. Uninstalling deletes all stored shop tokens, schedules, and snapshots.
