@@ -234,7 +234,14 @@ export function PriceEditorView({
     }
     setCompanionTagRule(parsed.tagRule);
     if (!jobTitle) {
-      setJobTitle(rawCommand.slice(0, 60));
+      const trimmed = rawCommand.trim();
+      let clean = trimmed;
+      if (trimmed.length > 60) {
+        const slice = trimmed.slice(0, 60);
+        const boundary = Math.max(slice.lastIndexOf(','), slice.lastIndexOf(' '));
+        clean = boundary >= 30 ? slice.slice(0, boundary) : slice;
+      }
+      setJobTitle(clean.replace(/[\s,;:/-]+$/, ''));
     }
   }
 

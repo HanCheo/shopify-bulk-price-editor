@@ -873,8 +873,20 @@ html:lang(ja) .ry-h1 {
   font-size: 0.9rem;
 }
 
-.ry-pricing-table tr:last-child td {
+.ry-pricing-table tfoot tr:last-child td {
   border-bottom: none;
+}
+
+.ry-pricing-cta-row td {
+  padding-top: 16px;
+  padding-bottom: 16px;
+  vertical-align: middle;
+}
+
+.ry-pricing-cta {
+  width: 100%;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .ry-pricing-table thead th {

@@ -31,6 +31,7 @@ import {
   createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
+  getBillingReturnParams,
   isEmbeddedShopify,
   loadWorkspace,
   resetSandboxState,
@@ -104,8 +105,29 @@ export default function App() {
   }
 
   useEffect(() => {
-    void loadWorkspace()
-      .then(setWorkspace)
+    const billingReturn = getBillingReturnParams();
+    const fromBilling = Boolean(billingReturn.plan || billingReturn.chargeId);
+    void loadWorkspace({ refreshBilling: fromBilling })
+      .then((snap) => {
+        setWorkspace(snap);
+        if (fromBilling && snap.mode === 'live') {
+          if (snap.plan !== 'free') {
+            showFeedback(
+              'ok',
+              t(
+                `${snap.limits.name} is now active.`,
+                `${snap.limits.name} 플랜이 활성화되었습니다.`,
+              ),
+            );
+          }
+          if (typeof window !== 'undefined' && window.history?.replaceState) {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('plan');
+            url.searchParams.delete('charge_id');
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          }
+        }
+      })
       .catch((err: Error) => showFeedback('error', err.message));
   }, []);
 

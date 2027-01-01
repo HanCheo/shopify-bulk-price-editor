@@ -109,6 +109,9 @@
   "val_snap_pro": "15件 · 30日間",
   "val_snap_scale": "25件 · 30日間",
   "val_included": "対応",
+  "cta_plan_free": "無料サンドボックス",
+  "cta_plan_pro": "Proで始める",
+  "cta_plan_paid": "プランを見る",
   "price_note": "表示価格はすべてUSDです。請求・プラン変更・解約はShopify上で完結します。",
   "studio_h2": "Inkbevel Studio",
   "studio_tag": "一貫した設計思想で展開するShopify運用アプリ群。",
@@ -127,5 +130,6 @@
   "footer_copy": "Inkbevel Studio · inkbevel.com · Shopifyマーチャント向けスタジオ",
   "link_sandbox": "ライブサンドボックス",
   "link_privacy": "プライバシーポリシー",
+  "link_terms": "利用規約",
   "link_support": "サポート"
 }

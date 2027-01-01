@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   computePriceChange,
   computeTagChange,
@@ -202,6 +203,7 @@ export async function getCatalogForShop(
 export async function applyBulkPriceJob(
   store: Store,
   params: {
+    id?: string;
     shop: string;
     title: string;
     kind: 'price' | 'flash_sale';
@@ -295,7 +297,7 @@ export async function applyBulkPriceJob(
     }
   }
   const job: PriceJob = {
-    id: `job_${crypto.randomBytes(6).toString('hex')}`,
+    id: params.id ?? `job_${crypto.randomBytes(6).toString('hex')}`,
     shop: params.shop,
     kind: params.kind,
     title: params.title,
@@ -684,15 +686,60 @@ export async function revertJob(
           }
           await pushShopifyProductTags(job.shop, accessToken, changes);
         } else {
-          await applyPriceSnapshotsToTarget(
-            job.shop,
-            accessToken,
-            variants,
-            job.snapshots,
-            'revert',
-            undefined,
-            currencyCode,
-          );
+          const revertedPrices = new Set<string>();
+          const revertedCosts = new Set<string>();
+          try {
+            await applyPriceSnapshotsToTarget(
+              job.shop,
+              accessToken,
+              variants,
+              job.snapshots,
+              'revert',
+              {
+                onPriceBatch: (ids) => {
+                  for (const id of ids) revertedPrices.add(id);
+                },
+                onCostItem: (id) => {
+                  revertedCosts.add(id);
+                },
+              },
+              currencyCode,
+            );
+          } catch (revertErr) {
+            if (revertedPrices.size > 0 || revertedCosts.size > 0) {
+              const remainingSnapshots = job.snapshots
+                .map((s) => {
+                  const priceDone = revertedPrices.has(s.variantId);
+                  const costDone = Boolean(s.inventoryItemId && revertedCosts.has(s.inventoryItemId));
+                  return {
+                    ...s,
+                    newPrice: priceDone ? s.prevPrice : s.newPrice,
+                    newCompareAt: priceDone ? s.prevCompareAt : s.newCompareAt,
+                    newCost: costDone ? s.prevCost : s.newCost,
+                  };
+                })
+                .filter(
+                  (s) =>
+                    s.newPrice !== s.prevPrice ||
+                    s.newCompareAt !== s.prevCompareAt ||
+                    (s.newCost !== s.prevCost && Boolean(s.inventoryItemId)),
+                );
+              if (remainingSnapshots.length > 0) {
+                await store
+                  .replaceJobSnapshots(job.shop, job.id, remainingSnapshots)
+                  .catch((saveErr) => {
+                    console.error(
+                      `[revert] failed to narrow remaining snapshots for ${job.id}:`,
+                      saveErr,
+                    );
+                  });
+                throw new Error(
+                  `${(revertErr as Error).message} (${revertedPrices.size} price(s) and ${revertedCosts.size} cost(s) already restored; retry 1-Click Revert to finish remaining ${remainingSnapshots.length} item(s))`,
+                );
+              }
+            }
+            throw revertErr;
+          }
         }
       } else if (job.snapshots.length > 0) {
         if (job.kind === 'tags') {
@@ -850,27 +897,50 @@ export async function activateScheduledSale(
       }
     }
 
-    const endMs = activeSale.endsAt ? new Date(activeSale.endsAt).getTime() : NaN;
-    const daysUntilEnd = Number.isFinite(endMs)
-      ? Math.max(0, Math.ceil((endMs - Date.now()) / 86_400_000))
-      : 7;
-    const job = await applyBulkPriceJob(store, {
-      shop: activeSale.shop,
-      title: `Flash Sale: ${activeSale.name}`,
-      kind: 'flash_sale',
-      filter: activeSale.filter,
-      rule: activeSale.rule,
-      sessionToken,
-      retentionDays: Math.max(limits.snapshotRetentionDays, daysUntilEnd + 7),
-      skipPrune: true,
-    });
+    const deterministicKey =
+      activeSale.scheduleType === 'weekly'
+        ? windowKey
+          ? `${activeSale.id}:${windowKey}`
+          : null
+        : `${activeSale.id}:once`;
+    const deterministicJobId = deterministicKey
+      ? `sched_${crypto.createHash('sha256').update(deterministicKey).digest('hex').slice(0, 16)}`
+      : undefined;
+
+    let job: PriceJob | null = deterministicJobId
+      ? await store.getJob(activeSale.shop, deterministicJobId)
+      : null;
+
+    if (!job || job.status !== 'applied') {
+      const endMs = activeSale.endsAt ? new Date(activeSale.endsAt).getTime() : NaN;
+      const daysUntilEnd = Number.isFinite(endMs)
+        ? Math.max(0, Math.ceil((endMs - Date.now()) / 86_400_000))
+        : 7;
+      job = await applyBulkPriceJob(store, {
+        id: deterministicJobId,
+        shop: activeSale.shop,
+        title: `Flash Sale: ${activeSale.name}`,
+        kind: 'flash_sale',
+        filter: activeSale.filter,
+        rule: activeSale.rule,
+        sessionToken,
+        retentionDays: Math.max(limits.snapshotRetentionDays, daysUntilEnd + 7),
+        skipPrune: true,
+      });
+    }
+
     const updated: ScheduledSale = {
       ...activeSale,
       status: 'active',
       jobId: job.id,
       lastTriggeredWindowKey: windowKey ?? activeSale.lastTriggeredWindowKey ?? null,
     };
-    await store.upsertSchedule(updated);
+    try {
+      await store.upsertSchedule(updated);
+    } catch {
+      await sleep(250);
+      await store.upsertSchedule(updated);
+    }
     await pruneShopSnapshots(store, activeSale.shop);
     return updated;
   } catch (err) {
@@ -931,19 +1001,28 @@ export async function syncActiveSchedulesForShop(
   let totalSynced = 0;
 
   for (const sale of activeSyncSales) {
+    const leaseToken = crypto.randomBytes(12).toString('hex');
+    const { claimed, current } = await store.claimScheduleTransition(
+      sale.id,
+      'active',
+      leaseToken,
+    );
+    if (!claimed || !current || !current.jobId || !current.syncNewProducts) {
+      continue;
+    }
     try {
-      const job = await store.getJob(shop, sale.jobId!);
+      const job = await store.getJob(shop, current.jobId);
       if (!job || job.status !== 'applied') continue;
 
       const existingIds = new Set(job.snapshots.map((s) => s.variantId));
       const newTargets = filterVariants(workingVariants, {
-        ...sale.filter,
+        ...current.filter,
         variantIds: undefined,
       }).filter((v) => !existingIds.has(v.id));
       if (newTargets.length === 0) continue;
 
       await enforceJobLimits(store, shop, newTargets.length, job.affectedCount + newTargets.length);
-      const newSnapshots = newTargets.map((v) => computePriceChange(v, sale.rule, currencyCode));
+      const newSnapshots = newTargets.map((v) => computePriceChange(v, current.rule, currencyCode));
       const accessToken = connected ? await getValidAccessToken(store, shop, sessionToken) : null;
       const mutatedPrices = new Set<string>();
       const mutatedCosts = new Set<string>();
@@ -979,7 +1058,7 @@ export async function syncActiveSchedulesForShop(
               await recordMonthlyUsage(store, shop, partialSnapshots.length);
               totalSynced += partialSnapshots.length;
             } catch (saveErr) {
-              console.error(`[scheduler] failed to append partial sync snapshots for ${sale.id}:`, saveErr);
+              console.error(`[scheduler] failed to append partial sync snapshots for ${current.id}:`, saveErr);
             }
           }
         }
@@ -990,7 +1069,9 @@ export async function syncActiveSchedulesForShop(
       await recordMonthlyUsage(store, shop, newSnapshots.length);
       totalSynced += newSnapshots.length;
     } catch (err) {
-      console.error(`[scheduler] sync failed for schedule ${sale.id} (${shop}):`, err);
+      console.error(`[scheduler] sync failed for schedule ${current.id} (${shop}):`, err);
+    } finally {
+      await store.releaseScheduleLease(sale.id, leaseToken).catch(() => {});
     }
   }
 

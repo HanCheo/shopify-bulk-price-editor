@@ -291,8 +291,23 @@ async function refreshWorkspace(
   return next;
 }
 
-export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
+export function getBillingReturnParams(): { plan: string | null; chargeId: string | null } {
+  if (typeof window === 'undefined') return { plan: null, chargeId: null };
+  const params = new URLSearchParams(window.location.search);
+  return {
+    plan: params.get('plan')?.trim() || null,
+    chargeId: params.get('charge_id')?.trim() || null,
+  };
+}
+
+export async function loadWorkspace(options?: {
+  refreshBilling?: boolean;
+}): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
+  const billingReturn = getBillingReturnParams();
+  const forceBillingRefresh =
+    options?.refreshBilling ?? Boolean(billingReturn.plan || billingReturn.chargeId);
+  const billingRefreshQuery = forceBillingRefresh ? '&refresh=1' : '';
 
   if (canUseBackend()) {
     try {
@@ -302,7 +317,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
         apiFetch(`/api/schedules?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/markets?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/discounts?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/billing/status?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/billing/status?shop=${encodeURIComponent(shop)}${billingRefreshQuery}`),
       ]);
       const isJson = (prodRes.headers.get('content-type') ?? '').includes('application/json');
       if (prodRes.ok && jobsRes.ok && schedRes.ok && isJson) {

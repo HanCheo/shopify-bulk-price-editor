@@ -203,6 +203,22 @@ function resolveHost(req: express.Request): string {
   return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
 }
 
+function buildEmbeddedAppUrl(
+  req: express.Request,
+  shop: string,
+  params?: Record<string, string>,
+): string {
+  const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
+  const search = new URLSearchParams(params ?? {});
+  if (apiKey && isValidShopDomain(shop)) {
+    const handle = shop.replace(/\.myshopify\.com$/i, '');
+    const qs = search.toString();
+    return `https://admin.shopify.com/store/${encodeURIComponent(handle)}/apps/${encodeURIComponent(apiKey)}/${qs ? `?${qs}` : ''}`;
+  }
+  search.set('shop', shop);
+  return `${resolveHost(req)}/?${search.toString()}`;
+}
+
 const OAUTH_STATE_COOKIE = 'inkbevel_oauth_state';
 const OAUTH_STATE_TTL_SEC = 600;
 const VALID_PRICE_OPS = new Set([
@@ -559,7 +575,45 @@ const PRIVACY_HTML = `<!doctype html>
       <h2>Retention &amp; Deletion</h2>
       <p>Rollback snapshots are retained for 3–30 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
       <h2>Contact</h2>
-      <p>Questions or privacy requests: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a></p>
+      <p>Questions or privacy requests: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a> · <a href="/terms">Terms of Service</a></p>
+    </main>
+  </body>
+</html>`;
+
+const TERMS_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="canonical" href="https://inkbevel.com/terms" />
+    <title>Inkbevel Price Terms of Service</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #faf8f4; color: #12211b; line-height: 1.6; }
+      main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #ddd7cb; border-radius: 8px; }
+      h1 { margin: 0 0 8px; font-size: 24px; }
+      h2 { margin: 24px 0 8px; font-size: 16px; }
+      p, li { font-size: 14px; color: #3a4d45; }
+      a { color: #114232; }
+      ul { padding-left: 20px; }
+      .meta { font-size: 12px; color: #52665d; margin-bottom: 20px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Inkbevel Price Terms of Service</h1>
+      <p class="meta">Inkbevel Price — Bulk Price Editor · Effective date: 2026-01-01</p>
+      <p>By installing or using Inkbevel Price ("the App"), you agree to these Terms of Service between your Shopify store organization ("Merchant") and Inkbevel ("we", "us").</p>
+      <h2>Service Scope &amp; Merchant Responsibility</h2>
+      <ul>
+        <li>The App modifies Shopify catalog prices, compare-at prices, Markets price lists, unit costs, product tags, and native automatic discounts strictly in response to Merchant-configured rules and schedules.</li>
+        <li>Merchants are responsible for reviewing live diff previews, margin floor thresholds, and campaign schedules before applying edits to a live storefront.</li>
+      </ul>
+      <h2>Plans, Billing &amp; Cancellation</h2>
+      <p>Inkbevel Price offers a Free tier and paid Monthly or Annual subscriptions billed exclusively through the Shopify Billing API. Upgrades, downgrades, and cancellations are managed inside Shopify Admin; uninstalling the App automatically cancels recurring billing through Shopify and deletes stored shop data.</p>
+      <h2>Rollback Snapshots &amp; Availability</h2>
+      <p>Pre-change rollback snapshots are retained according to your active plan tier (3–30 days) and purged 24 hours after revert. While we design for safe recovery, Inkbevel is not liable for indirect or consequential loss arising from pricing decisions, third-party API outages, or merchant-authored rules.</p>
+      <h2>Contact</h2>
+      <p>Support or legal inquiries: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a> · <a href="/privacy">Privacy Policy</a></p>
     </main>
   </body>
 </html>`;
@@ -646,6 +700,10 @@ app.get('/privacy', (_req, res) => {
   res.status(200).type('html').send(PRIVACY_HTML);
 });
 
+app.get('/terms', (_req, res) => {
+  res.status(200).type('html').send(TERMS_HTML);
+});
+
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
@@ -723,20 +781,30 @@ app.get('/api/auth/callback', async (req, res) => {
     const tokenResult = await exchangeAccessToken(shop, code);
     const existing = await store.getShop(shop, { bypassCache: true });
     const now = new Date().toISOString();
-    await store.upsertShop({
-      shop,
-      accessToken: tokenResult.accessToken,
-      scope: tokenResult.scope,
-      refreshToken: tokenResult.refreshToken,
-      tokenExpiresAt: tokenResult.tokenExpiresAt,
-      refreshTokenExpiresAt: tokenResult.refreshTokenExpiresAt,
-      plan: existing ? normalizePlan(existing.plan) : 'free',
-      monthlyVariantCount: existing?.monthlyVariantCount ?? 0,
-      usageMonth: existing?.usageMonth ?? null,
-      installedAt: existing?.installedAt ?? now,
-      updatedAt: now,
-    });
-    res.redirect(`/?shop=${encodeURIComponent(shop)}`);
+    if (existing) {
+      await store.updateShopTokens(shop, {
+        accessToken: tokenResult.accessToken,
+        scope: tokenResult.scope,
+        refreshToken: tokenResult.refreshToken,
+        tokenExpiresAt: tokenResult.tokenExpiresAt,
+        refreshTokenExpiresAt: tokenResult.refreshTokenExpiresAt,
+      });
+    } else {
+      await store.upsertShop({
+        shop,
+        accessToken: tokenResult.accessToken,
+        scope: tokenResult.scope,
+        refreshToken: tokenResult.refreshToken,
+        tokenExpiresAt: tokenResult.tokenExpiresAt,
+        refreshTokenExpiresAt: tokenResult.refreshTokenExpiresAt,
+        plan: 'free',
+        monthlyVariantCount: 0,
+        usageMonth: null,
+        installedAt: now,
+        updatedAt: now,
+      });
+    }
+    res.redirect(buildEmbeddedAppUrl(req, shop));
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
@@ -775,12 +843,7 @@ app.post('/api/webhooks/:topic', async (req, res) => {
           nextPlan = parseSubscriptionWebhookPlan(rawBody);
         }
         if (nextPlan && nextPlan !== normalizePlan(existing.plan)) {
-          const latest = (await store.getShop(shop, { bypassCache: true })) ?? existing;
-          await store.upsertShop({
-            ...latest,
-            plan: nextPlan,
-            updatedAt: new Date().toISOString(),
-          });
+          await store.updateShopPlan(shop, nextPlan);
         }
       }
     } catch (err) {
@@ -1326,8 +1389,7 @@ app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
         billingPlanCache.set(shop, { plan: livePlan, expiresAt: Date.now() + BILLING_SYNC_TTL_MS });
         if (livePlan !== plan) {
           plan = livePlan;
-          const latest = (await store.getShop(shop, { bypassCache: true })) ?? session;
-          await store.upsertShop({ ...latest, plan, updatedAt: new Date().toISOString() });
+          await store.updateShopPlan(shop, plan);
         }
       } catch {
         // Fall back gracefully to stored plan when Shopify Billing API is unreachable
@@ -1370,7 +1432,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   const session = await store.getShop(shop, { bypassCache: true });
   if (!session) {
     res.status(400).json({
-      error: 'Connect a Shopify store via OAuth before creating a Managed Billing subscription',
+      error: 'Connect a Shopify store via OAuth before creating a Shopify Billing API subscription',
     });
     return;
   }
@@ -1378,7 +1440,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
     const accessToken = await getValidAccessToken(store, shop, sessionToken);
     // Auto-enable test charges for Shopify Partner development stores (including App Review) when production billing is live
     const test = forceTest || (await fetchShopPartnerDevelopment(shop, accessToken));
-    const returnUrl = `${resolveHost(req)}/?shop=${encodeURIComponent(shop)}&plan=${tier}`;
+    const returnUrl = buildEmbeddedAppUrl(req, shop, { plan: tier });
     const result = await createShopifySubscription(shop, accessToken, tier, interval, returnUrl, test);
     res.json(result);
   } catch (err) {

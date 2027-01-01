@@ -331,7 +331,7 @@ export async function getValidAccessToken(
   if (inflight) return inflight;
 
   const refreshPromise = (async () => {
-    const latest = await store.getShop(shop);
+    const latest = await store.getShop(shop, { bypassCache: true });
     if (!latest) throw new Error(`Shop session not found for ${shop}`);
     if (!latest.refreshToken || !isExpiringSoon(latest.tokenExpiresAt)) {
       return latest.accessToken;
@@ -353,14 +353,12 @@ export async function getValidAccessToken(
       }
     }
 
-    await store.upsertShop({
-      ...latest,
+    await store.updateShopTokens(shop, {
       accessToken: rotated.accessToken,
       scope: rotated.scope || latest.scope,
       refreshToken: rotated.refreshToken,
       tokenExpiresAt: rotated.tokenExpiresAt,
       refreshTokenExpiresAt: rotated.refreshTokenExpiresAt,
-      updatedAt: new Date().toISOString(),
     });
     return rotated.accessToken;
   })().finally(() => {

@@ -102,7 +102,7 @@
 
   async function fetchLocale(lang) {
     if (localeCache[lang]) return localeCache[lang];
-    const res = await fetch('./locales/' + lang + '.json');
+    const res = await fetch('./locales/' + lang + '.json?v=4');
     if (!res.ok) throw new Error('Locale fetch failed: ' + lang);
     const data = await res.json();
     localeCache[lang] = data;
