@@ -1,6 +1,7 @@
+# Privacy Policy URL (configured in Shopify Partner Dashboard / App Listing): https://inkbevel.com/privacy
 client_id = ""
 name = "Inkbevel Price"
-application_url = "https://takt-cpiepno7la-uk.a.run.app"
+application_url = "https://price.inkbevel.com"
 embedded = true
 
 [build]
@@ -12,7 +13,7 @@ scopes = "read_products,write_products,read_inventory,write_inventory,read_marke
 
 [auth]
 redirect_urls = [
-  "https://takt-cpiepno7la-uk.a.run.app/api/auth/callback"
+  "https://price.inkbevel.com/api/auth/callback"
 ]
 
 [webhooks]
@@ -20,28 +21,28 @@ api_version = "2026-01"
 
   [[webhooks.subscriptions]]
   topics = [ "app/uninstalled" ]
-  uri = "/api/webhooks/uninstalled"
+  uri = "https://price.inkbevel.com/api/webhooks/uninstalled"
 
   [[webhooks.subscriptions]]
   topics = [ "app_subscriptions/update" ]
-  uri = "/api/webhooks/app-subscriptions-update"
+  uri = "https://price.inkbevel.com/api/webhooks/app-subscriptions-update"
 
   [[webhooks.subscriptions]]
   topics = [ "products/create" ]
-  uri = "/api/webhooks/products-create"
+  uri = "https://price.inkbevel.com/api/webhooks/products-create"
 
   [[webhooks.subscriptions]]
   topics = [ "products/update" ]
-  uri = "/api/webhooks/products-update"
+  uri = "https://price.inkbevel.com/api/webhooks/products-update"
 
   [[webhooks.subscriptions]]
   compliance_topics = [ "customers/data_request" ]
-  uri = "/api/webhooks/customers-data-request"
+  uri = "https://price.inkbevel.com/api/webhooks/customers-data-request"
 
   [[webhooks.subscriptions]]
   compliance_topics = [ "customers/redact" ]
-  uri = "/api/webhooks/customers-redact"
+  uri = "https://price.inkbevel.com/api/webhooks/customers-redact"
 
   [[webhooks.subscriptions]]
   compliance_topics = [ "shop/redact" ]
-  uri = "/api/webhooks/shop-redact"
+  uri = "https://price.inkbevel.com/api/webhooks/shop-redact"

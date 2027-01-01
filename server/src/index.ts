@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import express from 'express';
 import {
@@ -59,7 +60,116 @@ const SCOPES =
   'read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts';
 const PORT = Number(process.env.PORT) || 8080;
 const WEBHOOK_SYNC_TIMEOUT_MS = 3500;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const IP_RATE_LIMIT_MAX = 120;
+const SHOP_RATE_LIMIT_MAX = 60;
+const MAX_RATE_LIMIT_KEYS = 10_000;
 const tokenExchangeLocks = new Map<string, Promise<void>>();
+
+// Cloudflare published edge ranges (https://www.cloudflare.com/ips-v4, /ips-v6)
+const CLOUDFLARE_RANGES = new net.BlockList();
+for (const [addr, prefix] of [
+  ['173.245.48.0', 20],
+  ['103.21.244.0', 22],
+  ['103.22.200.0', 22],
+  ['103.31.4.0', 22],
+  ['141.101.64.0', 18],
+  ['108.162.192.0', 18],
+  ['190.93.240.0', 20],
+  ['188.114.96.0', 20],
+  ['197.234.240.0', 22],
+  ['198.41.128.0', 17],
+  ['162.158.0.0', 15],
+  ['104.16.0.0', 13],
+  ['104.24.0.0', 14],
+  ['172.64.0.0', 13],
+  ['131.0.72.0', 22],
+] as const) {
+  CLOUDFLARE_RANGES.addSubnet(addr, prefix, 'ipv4');
+}
+for (const [addr, prefix] of [
+  ['2400:cb00::', 32],
+  ['2606:4700::', 32],
+  ['2803:f800::', 32],
+  ['2405:b500::', 32],
+  ['2405:8100::', 32],
+  ['2a06:98c0::', 29],
+  ['2c0f:f248::', 32],
+] as const) {
+  CLOUDFLARE_RANGES.addSubnet(addr, prefix, 'ipv6');
+}
+
+interface RateBucket {
+  count: number;
+  resetAt: number;
+}
+
+// shortcut: in-memory per-instance window; upgrade to Redis/Cloudflare WAF if max-instances grows
+const ipRateBuckets = new Map<string, RateBucket>();
+const shopRateBuckets = new Map<string, RateBucket>();
+
+function normalizeIp(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.startsWith('::ffff:') ? trimmed.slice(7) : trimmed;
+}
+
+function isCloudflareIp(ip: string): boolean {
+  const version = net.isIP(ip);
+  if (version === 4) return CLOUDFLARE_RANGES.check(ip, 'ipv4');
+  if (version === 6) return CLOUDFLARE_RANGES.check(ip, 'ipv6');
+  return false;
+}
+
+function getClientIp(req: express.Request): string {
+  const peerIp = normalizeIp(req.ip || req.socket.remoteAddress || '');
+  // Only trust CF-Connecting-IP when GFE-verified peer IP belongs to Cloudflare
+  if (peerIp && isCloudflareIp(peerIp)) {
+    const cfIp = normalizeIp(req.header('cf-connecting-ip') ?? '');
+    if (cfIp && net.isIP(cfIp) !== 0) return cfIp;
+  }
+  return peerIp || 'unknown';
+}
+
+function consumeRateLimit(
+  buckets: Map<string, RateBucket>,
+  key: string,
+  limit: number,
+  windowMs: number,
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const existing = buckets.get(key);
+  if (existing && existing.resetAt > now) {
+    existing.count += 1;
+    if (existing.count > limit) {
+      return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)) };
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  if (buckets.size >= MAX_RATE_LIMIT_KEYS) {
+    for (const [k, v] of buckets) {
+      if (v.resetAt <= now) buckets.delete(k);
+    }
+    while (buckets.size >= MAX_RATE_LIMIT_KEYS) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  }
+
+  buckets.set(key, { count: 1, resetAt: now + windowMs });
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function parseOrigin(urlValue: string | undefined): string | null {
+  const raw = urlValue?.trim();
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
 
 function parseSubscriptionWebhookPlan(rawBody: Buffer): PlanKey | null {
   try {
@@ -81,7 +191,7 @@ function parseSubscriptionWebhookPlan(rawBody: Buffer): PlanKey | null {
 }
 
 function resolveHost(req: express.Request): string {
-  const configured = process.env.HOST?.trim();
+  const configured = process.env.SHOPIFY_APP_URL?.trim() || process.env.HOST?.trim();
   if (configured) return configured.replace(/\/$/, '');
   const host = req.get('host');
   return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
@@ -115,15 +225,41 @@ const store = createStore();
 await store.init();
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// Preserve raw body for Shopify webhook HMAC verification
-app.use('/api/webhooks', express.raw({ type: 'application/json' }));
-app.use(express.json({ limit: '1mb' }));
+// Baseline HTTP security headers (never set X-Frame-Options: DENY; embedded SPA overrides CSP frame-ancestors)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none';");
+  next();
+});
 
-// Permissive CORS when frontend and API run on separate origins in dev
+const STATIC_ALLOWED_ORIGINS = new Set<string>(
+  [
+    'https://price.inkbevel.com',
+    'https://inkbevel.com',
+    'https://admin.shopify.com',
+    parseOrigin(process.env.SHOPIFY_APP_URL),
+    parseOrigin(process.env.HOST),
+  ].filter((origin): origin is string => Boolean(origin)),
+);
+
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.header('origin');
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else if (origin) {
+    const reqHost = req.get('host');
+    const selfOrigin = reqHost ? `${req.protocol}://${reqHost}` : null;
+    if (STATIC_ALLOWED_ORIGINS.has(origin) || (selfOrigin && origin === selfOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
   res.setHeader('Access-Control-Expose-Headers', 'X-Shopify-Retry-Invalid-Session-Request');
@@ -133,6 +269,25 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// Per-IP rate limit on /api/* before body parsing (exempts /health and HMAC-verified /api/webhooks/*)
+app.use('/api', (req, res, next) => {
+  if (req.path === '/webhooks' || req.path.startsWith('/webhooks/')) {
+    next();
+    return;
+  }
+  const result = consumeRateLimit(ipRateBuckets, getClientIp(req), IP_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+  if (!result.allowed) {
+    res.setHeader('Retry-After', String(result.retryAfterSec));
+    res.status(429).json({ error: 'Too many requests' });
+    return;
+  }
+  next();
+});
+
+// Preserve raw body for Shopify webhook HMAC verification while capping payload size
+app.use('/api/webhooks', express.raw({ type: 'application/json', limit: '1mb' }));
+app.use(express.json({ limit: '1mb' }));
 
 function isAuthorizedCron(headerValue: string | undefined): boolean {
   const expected = process.env.CRON_SECRET;
@@ -156,6 +311,7 @@ const PRIVACY_HTML = `<!doctype html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="canonical" href="https://inkbevel.com/privacy" />
     <title>Inkbevel Price Privacy Policy</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #faf8f4; color: #12211b; line-height: 1.6; }
@@ -223,6 +379,13 @@ async function requireEmbeddedSession(
   res.locals.shop = verified.shop;
   res.locals.sessionToken = token;
 
+  const shopLimit = consumeRateLimit(shopRateBuckets, verified.shop, SHOP_RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS);
+  if (!shopLimit.allowed) {
+    res.setHeader('Retry-After', String(shopLimit.retryAfterSec));
+    res.status(429).json({ error: 'Too many requests for shop' });
+    return;
+  }
+
   try {
     const existing = await store.getShop(verified.shop);
     if (!existing) {
@@ -260,7 +423,6 @@ async function requireEmbeddedSession(
 }
 
 app.get('/privacy', (_req, res) => {
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'none';");
   res.status(200).type('html').send(PRIVACY_HTML);
 });
 
@@ -862,15 +1024,14 @@ app.get('/api/billing/status', requireEmbeddedSession, async (_req, res) => {
 app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const defaultTest = process.env.SHOPIFY_BILLING_TEST === 'true';
+  // Server-controlled only: never allow client payloads to force test billing in production
+  const test = process.env.SHOPIFY_BILLING_TEST === 'true';
   const {
     tier,
     interval = 'EVERY_30_DAYS',
-    test = defaultTest,
   } = req.body as {
     tier: BillingTier;
     interval?: BillingInterval;
-    test?: boolean;
   };
   if (tier !== 'growth' && tier !== 'pro' && tier !== 'scale') {
     res.status(400).json({ error: 'Invalid billing tier' });
@@ -930,6 +1091,28 @@ if (fs.existsSync(webDist)) {
   app.get('/', serveSpaHtml);
   app.get('*', serveSpaHtml);
 }
+
+app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  const status = typeof (err as { status?: unknown })?.status === 'number' ? (err as { status: number }).status : 500;
+  const type = typeof (err as { type?: unknown })?.type === 'string' ? (err as { type: string }).type : '';
+  if (type === 'entity.too.large' || status === 413) {
+    res.status(413).json({ error: 'Request payload too large' });
+    return;
+  }
+  if (type === 'entity.parse.failed' || status === 400) {
+    res.status(400).json({ error: 'Invalid JSON request body' });
+    return;
+  }
+  if (req.path.startsWith('/api/')) {
+    res.status(status).json({ error: 'Internal server error' });
+    return;
+  }
+  next(err);
+});
 
 const schedulerTimer = useExternalScheduler ? null : startScheduler(store);
 const server = app.listen(PORT, '0.0.0.0', () => {
