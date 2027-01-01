@@ -50,8 +50,8 @@ Inkbevel Price helps Shopify merchants run repeatable pricing operations inside 
 - **App interface language:** English (`en`)
 - **Developer / Publisher:** Inkbevel
 - **Website URL:** `https://inkbevel.com`
-- **Live Interactive Demo URL:** `https://hancheo.github.io/shopify-bulk-price-editor/demo/`
-- **Privacy policy URL:** `https://inkbevel.com/privacy` *(served by the app backend `/privacy` route once custom domain routing is bound)*
+- **Live Interactive Demo URL:** `https://inkbevel.com/demo/`
+- **Privacy policy URL:** `https://inkbevel.com/privacy` *(served directly at `https://inkbevel.com/privacy` and mirrored by the app backend `/privacy` route)*
 - **Support email:** `support@inkbevel.com`
 - **Works with:** Shopify Admin (Embedded App via Shopify App Bridge), Shopify Markets, Shopify Automatic Discounts, GraphQL Admin API `2026-01`
 - **Theme impact:** Zero theme Liquid modifications; all mutations execute through Shopify GraphQL Admin API.
@@ -99,7 +99,7 @@ Copy into the **App review instructions** field during submission:
 No separate external account or password is required to review Inkbevel Price. The app authenticates directly inside Shopify Admin using Shopify App Bridge session tokens and OAuth token exchange (expiring offline access tokens).
 
 Option A — Instant Interactive Sandbox (no store setup required):
-1. Open https://hancheo.github.io/shopify-bulk-price-editor/demo/
+1. Open https://inkbevel.com/demo/
 2. The sandbox loads 67 sample variants across multiple collections, vendors, tags, and Shopify Markets.
 3. Click a Quick Command preset (e.g., "Winter -20% + 25% margin") to see live before/after price deltas, compare-at anchors, and gross margin floor protection, then click "Apply".
 4. Open "Scheduled Flash Sales", switch cadence to "Weekly recurring" or click "Simulate Start" / "Simulate End & Auto-Revert" on the sample campaign.
