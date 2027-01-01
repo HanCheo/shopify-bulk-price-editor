@@ -96,13 +96,18 @@ export function MarketPriceEditorView({
   const { previews, fixedCount } = useMemo(() => {
     if (!selectedMarket) return { previews: [], fixedCount: 0 };
     let fixed = 0;
-    const items = activeTargets.map((variant) => {
+    const items = filtered.map((variant) => {
       const snapshot = computeMarketPriceSnapshot(variant, selectedMarket, rule);
-      if (snapshot.prevMarketFixed) fixed++;
+      if (
+        snapshot.prevMarketFixed &&
+        (selectedIds.size === 0 || selectedIds.has(variant.id))
+      ) {
+        fixed++;
+      }
       return { variant, snapshot };
     });
     return { previews: items, fixedCount: fixed };
-  }, [activeTargets, selectedMarket, rule]);
+  }, [filtered, selectedIds, selectedMarket, rule]);
 
   if (!selectedMarket) {
     return (

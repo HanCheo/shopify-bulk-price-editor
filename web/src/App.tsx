@@ -464,6 +464,8 @@ export default function App() {
               <Box paddingBlockEnd="600">
                 {tab === 'price' && (
                   <PriceEditorView
+                    shop={workspace.shop}
+                    mode={workspace.mode}
                     variants={workspace.variants}
                     currencyCode={workspace.currencyCode}
                     limits={workspace.limits}

@@ -21,15 +21,19 @@ import {
   filterVariants,
   formatMoney,
   hasNetCosts,
+  summarizeFilter,
   summarizePriceRule,
+  summarizeTagRule,
 } from '../lib/priceEngine';
-import type { ParsedCommand } from '../lib/commandParser';
+import type { ParsedCommand, UserPricePreset } from '../lib/commandParser';
 import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, TagRule } from '../types';
 import { CommandBar } from './CommandBar';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
+  shop: string;
+  mode: 'live' | 'sandbox';
   variants: ProductVariant[];
   currencyCode: string;
   limits: PlanLimits;
@@ -57,6 +61,8 @@ const DEFAULT_RULE: PriceRule = {
 };
 
 export function PriceEditorView({
+  shop,
+  mode,
   variants,
   currencyCode,
   limits,
@@ -98,14 +104,15 @@ export function PriceEditorView({
     monthlyVariantCount + activeTargets.length > limits.monthlyVariantLimit;
 
   const { previews, negativeMarginCount, protectedCount, profitProtected } = useMemo(() => {
-    const items = activeTargets.map((v) => ({
+    const items = filtered.map((v) => ({
       variant: v,
       diff: computePriceChange(v, rule),
     }));
     let neg = 0;
     let prot = 0;
     let saved = 0;
-    for (const { diff } of items) {
+    for (const { variant, diff } of items) {
+      if (selectedIds.size > 0 && !selectedIds.has(variant.id)) continue;
       const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
       if (mAfter !== null && mAfter < 0) neg++;
       if (diff.guardrail === 'clamped' || diff.guardrail === 'skipped') {
@@ -121,7 +128,7 @@ export function PriceEditorView({
       protectedCount: prot,
       profitProtected: saved,
     };
-  }, [activeTargets, rule, netCosts]);
+  }, [filtered, selectedIds, rule, netCosts]);
 
   const visiblePreviews = previews.slice(0, visibleCount);
   const remainingCount = Math.max(0, previews.length - visiblePreviews.length);
@@ -145,6 +152,23 @@ export function PriceEditorView({
       setJobTitle(rawCommand.slice(0, 60));
     }
   }
+
+  function handleApplyPreset(preset: UserPricePreset) {
+    setFilter({ ...EMPTY_FILTER, ...preset.filter, tags: [...(preset.filter.tags ?? [])] });
+    setRule({ ...DEFAULT_RULE, ...preset.rule });
+    setCompanionTagRule(preset.tagRule ? { ...preset.tagRule } : null);
+    setJobTitle(preset.name);
+    setSelectedIds(new Set());
+    setVisibleCount(PREVIEW_PAGE_SIZE);
+  }
+
+  const currentPresetSummary = useMemo(() => {
+    const parts = [summarizePriceRule(rule, currencyCode)];
+    const filterText = summarizeFilter(filter);
+    if (filterText && filterText !== 'All catalog variants') parts.push(filterText);
+    if (companionTagRule) parts.push(summarizeTagRule(companionTagRule));
+    return parts.join(' · ');
+  }, [rule, currencyCode, filter, companionTagRule]);
 
   function handleTableSelectionChange(
     selectionType: string,
@@ -190,7 +214,18 @@ export function PriceEditorView({
   return (
     <BlockStack gap="300">
       <div className="admin-surface">
-        <CommandBar variants={variants} onParseApply={handleCommandParsed} />
+        <CommandBar
+          shop={shop}
+          mode={mode}
+          variants={variants}
+          currentFilter={filter}
+          currentRule={rule}
+          currentTagRule={companionTagRule}
+          currentSummary={currentPresetSummary}
+          defaultPresetName={jobTitle.trim() || summarizePriceRule(rule, currencyCode)}
+          onParseApply={handleCommandParsed}
+          onApplyPreset={handleApplyPreset}
+        />
         <FilterBar
           embedded
           variants={variants}

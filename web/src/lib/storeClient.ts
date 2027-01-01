@@ -39,8 +39,8 @@ const DEFAULT_FREE_LIMITS: PlanLimits = {
   monthlyPrice: 0,
   annualPrice: 0,
   trialDays: 0,
-  maxVariantsPerJob: 200,
-  monthlyVariantLimit: 200,
+  maxVariantsPerJob: 100,
+  monthlyVariantLimit: 100,
   maxActiveSchedules: 2,
   maxAutoDiscounts: 2,
   allowWeeklySchedule: false,
@@ -49,7 +49,7 @@ const DEFAULT_FREE_LIMITS: PlanLimits = {
   allowMarketPrices: false,
   maxSnapshotJobs: 3,
   snapshotRetentionDays: 7,
-  maxSnapshotRows: 600,
+  maxSnapshotRows: 300,
 };
 
 interface SandboxState {
