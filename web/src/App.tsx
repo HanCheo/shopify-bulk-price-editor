@@ -5,6 +5,8 @@ import {
   Banner,
   BlockStack,
   Box,
+  Button,
+  ButtonGroup,
   Card,
   InlineStack,
   Layout,
@@ -80,7 +82,7 @@ function getInitialTab(): ConsoleTab {
 }
 
 export default function App() {
-  const { lang, t } = useLocale();
+  const { lang, setLocale, t } = useLocale();
   const [tab, setTab] = useState<ConsoleTab>(getInitialTab);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -371,6 +373,28 @@ export default function App() {
             )}
           </Badge>
         )}
+        {!embedded && (
+          <ButtonGroup variant="segmented">
+            <Button
+              size="micro"
+              variant={lang === 'en' ? 'primary' : 'secondary'}
+              pressed={lang === 'en'}
+              onClick={() => setLocale('en')}
+              accessibilityLabel="Switch language to English"
+            >
+              EN
+            </Button>
+            <Button
+              size="micro"
+              variant={lang === 'ko' ? 'primary' : 'secondary'}
+              pressed={lang === 'ko'}
+              onClick={() => setLocale('ko')}
+              accessibilityLabel="한국어로 언어 전환"
+            >
+              한국어
+            </Button>
+          </ButtonGroup>
+        )}
       </InlineStack>
     ) : undefined;
 
@@ -423,6 +447,14 @@ export default function App() {
         ) : (
           <Page
             fullWidth
+            backAction={
+              !embedded && !captureMode
+                ? {
+                    content: t('Inkbevel Home', 'Inkbevel 홈'),
+                    url: `../?lang=${lang}`,
+                  }
+                : undefined
+            }
             title={embedded ? activeNav.label : 'Inkbevel Price'}
             subtitle={embedded ? undefined : activeNav.subtitle}
             titleMetadata={titleMetadata}
