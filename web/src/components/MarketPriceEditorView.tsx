@@ -15,11 +15,13 @@ import {
   TextField,
 } from '@shopify/polaris';
 import { CheckIcon, MarketsIcon, ResetIcon } from '@shopify/polaris-icons';
-import { useLocale } from '../lib/i18n';
+import { useLocale, type UiLocale } from '../lib/i18n';
 import {
   computeMarketPriceSnapshot,
   filterVariants,
   formatMoney,
+  getCharmRoundingOptions,
+  isZeroDecimalCurrency,
   summarizeMarketPriceRule,
 } from '../lib/priceEngine';
 import type {
@@ -29,6 +31,7 @@ import type {
   PlanLimits,
   ProductVariant,
 } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import { SearchableSelect } from './SearchableSelect';
 
@@ -58,11 +61,11 @@ const DEFAULT_MARKET_RULE: MarketPriceRule = {
   rounding: '99',
 };
 
-function formatMarketAdjustment(market: MarketCatalogInfo): string {
+function formatMarketAdjustment(market: MarketCatalogInfo, lang: UiLocale): string {
   const val = market.adjustmentValue ?? 0;
-  if (!val) return 'Base rate (+0%)';
+  if (!val) return lang === 'ko' ? '기준 환율 (+0%)' : 'Base rate (+0%)';
   const sign = market.adjustmentType === 'PERCENTAGE_DECREASE' ? '-' : '+';
-  return `Auto ${sign}${val}%`;
+  return lang === 'ko' ? `자동 ${sign}${val}%` : `Auto ${sign}${val}%`;
 }
 
 export function MarketPriceEditorView({
@@ -74,7 +77,7 @@ export function MarketPriceEditorView({
   onApply,
   onOpenPlans,
 }: Props) {
-  const { t } = useLocale();
+  const { lang, t } = useLocale();
   const [selectedPriceListId, setSelectedPriceListId] = useState(
     markets[0]?.priceListId ?? '',
   );
@@ -83,6 +86,7 @@ export function MarketPriceEditorView({
   const [rule, setRule] = useState<MarketPriceRule>(DEFAULT_MARKET_RULE);
   const [jobTitle, setJobTitle] = useState('');
   const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const selectedMarket =
     markets.find((m) => m.priceListId === selectedPriceListId) ?? markets[0] ?? null;
@@ -93,21 +97,30 @@ export function MarketPriceEditorView({
     [filtered, selectedIds],
   );
 
-  const { previews, fixedCount } = useMemo(() => {
-    if (!selectedMarket) return { previews: [], fixedCount: 0 };
+  const { previews, fixedCount, fxUnavailableCount, skippedFxCount } = useMemo(() => {
+    if (!selectedMarket) {
+      return { previews: [], fixedCount: 0, fxUnavailableCount: 0, skippedFxCount: 0 };
+    }
     let fixed = 0;
+    let fxMissing = 0;
+    let skippedFx = 0;
     const items = filtered.map((variant) => {
-      const snapshot = computeMarketPriceSnapshot(variant, selectedMarket, rule);
-      if (
-        snapshot.prevMarketFixed &&
-        (selectedIds.size === 0 || selectedIds.has(variant.id))
-      ) {
-        fixed++;
+      const snapshot = computeMarketPriceSnapshot(variant, selectedMarket, rule, currencyCode);
+      const isTarget = selectedIds.size === 0 || selectedIds.has(variant.id);
+      if (isTarget) {
+        if (snapshot.prevMarketFixed) fixed++;
+        if (snapshot.fxUnavailable) fxMissing++;
+        if (snapshot.fxUnavailable && snapshot.guardrail === 'skipped') skippedFx++;
       }
       return { variant, snapshot };
     });
-    return { previews: items, fixedCount: fixed };
-  }, [filtered, selectedIds, selectedMarket, rule]);
+    return {
+      previews: items,
+      fixedCount: fixed,
+      fxUnavailableCount: fxMissing,
+      skippedFxCount: skippedFx,
+    };
+  }, [filtered, selectedIds, selectedMarket, rule, currencyCode]);
 
   if (!selectedMarket) {
     return (
@@ -138,10 +151,20 @@ export function MarketPriceEditorView({
     setVisibleCount(PREVIEW_PAGE_SIZE);
   }
 
+  const isCrossCurrency =
+    selectedMarket.currencyCode.toUpperCase() !== currencyCode.toUpperCase();
+  const applicableCount =
+    rule.mode === 'reset' ? activeTargets.length : Math.max(0, activeTargets.length - skippedFxCount);
+  const marketStep = isZeroDecimalCurrency(selectedMarket.currencyCode) ? 1 : 0.01;
+  const roundingOptions = useMemo(
+    () => getCharmRoundingOptions(selectedMarket.currencyCode, lang),
+    [selectedMarket.currencyCode, lang],
+  );
   const summaryText = summarizeMarketPriceRule(
     rule,
     selectedMarket.title,
     selectedMarket.currencyCode,
+    lang,
   );
 
   function handleTableSelectionChange(
@@ -201,11 +224,28 @@ export function MarketPriceEditorView({
         </Banner>
       )}
 
+      {isCrossCurrency && fxUnavailableCount > 0 && (
+        <Banner tone="warning">
+          <p>
+            {rule.mode === 'apply' && rule.op !== 'fixed'
+              ? t(
+                  `${skippedFxCount} target variant(s) do not have a fixed ${selectedMarket.currencyCode} price yet. Relative adjustments cannot use ${currencyCode} store prices directly and will be skipped — switch to "Set fixed price (${selectedMarket.currencyCode})" to assign ${selectedMarket.currencyCode} prices safely.`,
+                  `대상 옵션 중 ${skippedFxCount}개는 기존 ${selectedMarket.currencyCode} 고정가가 없습니다. 스토어 기준 통화(${currencyCode})를 그대로 계산할 수 없어 정률·정액 변경 시 자동 건너뛰기 됩니다. 안전하게 설정하려면 "고정 가격 지정 (${selectedMarket.currencyCode})"을 선택하세요.`,
+                )
+              : t(
+                  `${fxUnavailableCount} target variant(s) currently follow Shopify's live ${currencyCode} → ${selectedMarket.currencyCode} auto exchange rate.`,
+                  `대상 옵션 중 ${fxUnavailableCount}개는 현재 Shopify 자동 환율(${currencyCode} → ${selectedMarket.currencyCode})을 따르고 있습니다.`,
+                )}
+          </p>
+        </Banner>
+      )}
+
       <FilterBar
         variants={variants}
         filtered={filtered}
         selectedIds={selectedIds}
         filter={filter}
+        hideSelectAll
         onChange={handleFilterChange}
         onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
@@ -233,7 +273,7 @@ export function MarketPriceEditorView({
                   value={selectedMarket.priceListId}
                   options={markets.map((m) => ({
                     value: m.priceListId,
-                    label: `${m.title} (${m.currencyCode}) · ${formatMarketAdjustment(m)}`,
+                    label: `${m.title} (${m.currencyCode}) · ${formatMarketAdjustment(m, lang)}`,
                     keywords: `${m.title} ${m.currencyCode}`,
                   }))}
                   onChange={setSelectedPriceListId}
@@ -311,7 +351,7 @@ export function MarketPriceEditorView({
                       }
                       type="number"
                       min={0}
-                      step={0.01}
+                      step={rule.op.endsWith('_pct') ? 0.1 : marketStep}
                       autoComplete="off"
                       value={String(rule.value)}
                       onChange={(val) => setRule({ ...rule, value: Number(val) })}
@@ -363,12 +403,7 @@ export function MarketPriceEditorView({
                       id="market-round"
                       label={t('Charm rounding', '끝자리 반올림')}
                       value={rule.rounding}
-                      options={[
-                        { value: 'none', label: t('None (exact decimals)', '사용 안 함 (정확한 값)') },
-                        { value: '99', label: t('End in .99', '.99 끝자리') },
-                        { value: '95', label: t('End in .95', '.95 끝자리') },
-                        { value: '00', label: t('Whole unit (.00)', '정수 단위 (.00)') },
-                      ]}
+                      options={roundingOptions}
                       onChange={(rounding) =>
                         setRule({ ...rule, rounding: rounding as MarketPriceRule['rounding'] })
                       }
@@ -381,19 +416,17 @@ export function MarketPriceEditorView({
                   fullWidth
                   icon={rule.mode === 'reset' ? ResetIcon : CheckIcon}
                   loading={busy}
-                  disabled={busy || activeTargets.length === 0}
-                  onClick={() =>
-                    void onApply({
-                      title: jobTitle.trim() || summaryText,
-                      priceListId: selectedMarket.priceListId,
-                      targets: activeTargets,
-                      rule,
-                    })
+                  disabled={
+                    busy ||
+                    !limits.allowMarketPrices ||
+                    activeTargets.length === 0 ||
+                    (rule.mode === 'apply' && applicableCount === 0)
                   }
+                  onClick={() => setConfirmOpen(true)}
                 >
                   {rule.mode === 'reset'
                     ? t(`Reset ${activeTargets.length} overrides`, `${activeTargets.length}개 고정가 초기화`)
-                    : t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
+                    : t(`Apply to ${applicableCount} variants`, `${applicableCount}개 옵션에 적용`)}
                 </Button>
               </FormLayout>
             </BlockStack>
@@ -458,8 +491,12 @@ export function MarketPriceEditorView({
                   ]}
                 >
                   {visiblePreviews.map(({ variant, snapshot }, index) => {
+                    const fxSkipped = Boolean(snapshot.fxUnavailable && snapshot.guardrail === 'skipped');
+                    const prevAutoFx = Boolean(snapshot.fxUnavailable && !snapshot.prevMarketFixed);
+                    const newAutoFx = Boolean(snapshot.fxUnavailable && !snapshot.newMarketFixed);
                     const delta = snapshot.newPrice - snapshot.prevPrice;
                     const deltaPct = snapshot.prevPrice > 0 ? (delta / snapshot.prevPrice) * 100 : 0;
+                    const showNumericDelta = !prevAutoFx && !newAutoFx && !fxSkipped;
 
                     return (
                       <IndexTable.Row
@@ -474,7 +511,13 @@ export function MarketPriceEditorView({
                               {variant.productTitle}
                             </Text>
                             <Text as="span" variant="bodySm" tone="subdued">
-                              {variant.variantTitle} · <span className="mono">{variant.sku}</span>
+                              {variant.variantTitle}
+                              {variant.sku ? (
+                                <>
+                                  {' · '}
+                                  <span className="mono">{variant.sku}</span>
+                                </>
+                              ) : null}
                             </Text>
                           </BlockStack>
                         </IndexTable.Cell>
@@ -486,14 +529,33 @@ export function MarketPriceEditorView({
                         </IndexTable.Cell>
 
                         <IndexTable.Cell>
-                          <Text as="span" variant="bodyMd" alignment="end" numeric>
-                            {formatMoney(snapshot.prevPrice, selectedMarket.currencyCode)}
+                          <Text
+                            as="span"
+                            variant="bodyMd"
+                            alignment="end"
+                            numeric
+                            tone={prevAutoFx ? 'subdued' : undefined}
+                          >
+                            {prevAutoFx
+                              ? t('Auto FX', '자동 환율')
+                              : formatMoney(snapshot.prevPrice, selectedMarket.currencyCode)}
                           </Text>
                         </IndexTable.Cell>
 
                         <IndexTable.Cell>
-                          <Text as="span" variant="bodyMd" fontWeight="semibold" alignment="end" numeric>
-                            {formatMoney(snapshot.newPrice, selectedMarket.currencyCode)}
+                          <Text
+                            as="span"
+                            variant="bodyMd"
+                            fontWeight={newAutoFx || fxSkipped ? 'regular' : 'semibold'}
+                            alignment="end"
+                            numeric
+                            tone={newAutoFx || fxSkipped ? 'subdued' : undefined}
+                          >
+                            {fxSkipped
+                              ? t('Skipped', '건너뜀')
+                              : newAutoFx
+                                ? t('Auto FX', '자동 환율')
+                                : formatMoney(snapshot.newPrice, selectedMarket.currencyCode)}
                           </Text>
                         </IndexTable.Cell>
 
@@ -503,11 +565,19 @@ export function MarketPriceEditorView({
                             variant="bodySm"
                             alignment="end"
                             numeric
-                            tone={Math.abs(delta) < 0.005 ? 'subdued' : delta < 0 ? 'critical' : 'success'}
+                            tone={
+                              !showNumericDelta || Math.abs(delta) < 0.005
+                                ? 'subdued'
+                                : delta < 0
+                                  ? 'critical'
+                                  : 'success'
+                            }
                           >
-                            {Math.abs(delta) < 0.005
-                              ? formatMoney(0, selectedMarket.currencyCode)
-                              : `${delta > 0 ? '+' : ''}${formatMoney(delta, selectedMarket.currencyCode)} (${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%)`}
+                            {!showNumericDelta
+                              ? '—'
+                              : Math.abs(delta) < 0.005
+                                ? formatMoney(0, selectedMarket.currencyCode)
+                                : `${delta > 0 ? '+' : ''}${formatMoney(delta, selectedMarket.currencyCode)} (${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%)`}
                           </Text>
                         </IndexTable.Cell>
 
@@ -524,7 +594,9 @@ export function MarketPriceEditorView({
                         </IndexTable.Cell>
 
                         <IndexTable.Cell>
-                          {snapshot.newMarketFixed ? (
+                          {fxSkipped ? (
+                            <Badge tone="warning">{t('Skipped (no FX)', '건너뜀 (환율 없음)')}</Badge>
+                          ) : snapshot.newMarketFixed ? (
                             <Badge tone="success">{t('Fixed', '고정가')}</Badge>
                           ) : (
                             <Badge>{t('Auto rate', '자동 환율')}</Badge>
@@ -565,6 +637,48 @@ export function MarketPriceEditorView({
             )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title={
+          rule.mode === 'reset'
+            ? t('Confirm Market Price Reset', '마켓 고정가 초기화 확인')
+            : t('Confirm Market Price Update', '마켓 가격 변경 확인')
+        }
+        confirmLabel={
+          rule.mode === 'reset'
+            ? t(`Reset ${activeTargets.length} overrides`, `${activeTargets.length}개 고정가 초기화`)
+            : t(`Apply to ${applicableCount} variants`, `${applicableCount}개 옵션에 적용`)
+        }
+        loading={busy}
+        warningText={
+          rule.mode === 'apply' && skippedFxCount > 0
+            ? t(
+                `${skippedFxCount} variant(s) without an existing ${selectedMarket.currencyCode} fixed price will be skipped automatically.`,
+                `기존 ${selectedMarket.currencyCode} 고정가가 없는 ${skippedFxCount}개 옵션은 자동으로 건너뛰기 됩니다.`,
+              )
+            : undefined
+        }
+        summaryLines={[
+          `${t('Target market', '대상 마켓')}: ${selectedMarket.title} (${selectedMarket.currencyCode})`,
+          `${t('Affected variants', '적용 대상 옵션')}: ${applicableCount}`,
+          `${t('Rule', '규칙')}: ${summaryText}`,
+          t(
+            'A pre-change snapshot will be recorded for 1-Click Rollback.',
+            '1-클릭 복원용 변경 전 스냅샷이 자동 저장됩니다.',
+          ),
+        ]}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={async () => {
+          setConfirmOpen(false);
+          await onApply({
+            title: jobTitle.trim() || summaryText,
+            priceListId: selectedMarket.priceListId,
+            targets: activeTargets,
+            rule,
+          });
+        }}
+      />
     </BlockStack>
   );
 }

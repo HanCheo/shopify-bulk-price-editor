@@ -1,3 +1,4 @@
+import type { UiLocale } from './i18n';
 import type {
   CharmRounding,
   CreateAutoDiscountInput,
@@ -11,20 +12,106 @@ import type {
   TagRule,
 } from '../types';
 
-export function roundMoney(value: number): number {
-  return Math.max(0.01, Math.round(value * 100) / 100);
+const currencyDecimalsCache = new Map<string, number>();
+
+export function getCurrencyDecimals(currencyCode = 'USD'): number {
+  const code = (currencyCode || 'USD').toUpperCase();
+  const cached = currencyDecimalsCache.get(code);
+  if (cached !== undefined) return cached;
+  let decimals = 2;
+  try {
+    const opts = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+    }).resolvedOptions();
+    if (typeof opts.maximumFractionDigits === 'number') {
+      decimals = opts.maximumFractionDigits;
+    }
+  } catch {
+    decimals = 2;
+  }
+  currencyDecimalsCache.set(code, decimals);
+  return decimals;
 }
 
-export function applyCharmRounding(price: number, rounding: CharmRounding): number {
-  if (rounding === 'none') return roundMoney(price);
+export function isZeroDecimalCurrency(currencyCode = 'USD'): boolean {
+  return getCurrencyDecimals(currencyCode) === 0;
+}
+
+export function roundMoney(value: number, currencyCode = 'USD'): number {
+  const decimals = getCurrencyDecimals(currencyCode);
+  if (decimals === 0) {
+    return Math.max(1, Math.round(value));
+  }
+  const factor = 10 ** decimals;
+  const minVal = 1 / factor;
+  return Math.max(minVal, Math.round(value * factor) / factor);
+}
+
+export function formatMoneyAmount(value: number, currencyCode = 'USD'): string {
+  const decimals = getCurrencyDecimals(currencyCode);
+  return roundMoney(value, currencyCode).toFixed(decimals);
+}
+
+export function applyCharmRounding(
+  price: number,
+  rounding: CharmRounding,
+  currencyCode = 'USD',
+): number {
+  if (rounding === 'none') return roundMoney(price, currencyCode);
+  const decimals = getCurrencyDecimals(currencyCode);
+  if (decimals === 0) {
+    const safePrice = Math.max(1, price);
+    if (rounding === '00') {
+      const step = safePrice >= 100 ? 100 : 10;
+      return Math.max(step, Math.round(safePrice / step) * step);
+    }
+    if (rounding === '99') {
+      if (safePrice >= 1000) {
+        return Math.max(900, Math.round((safePrice - 900) / 1000) * 1000 + 900);
+      }
+      if (safePrice >= 100) {
+        return Math.max(90, Math.round((safePrice - 90) / 100) * 100 + 90);
+      }
+      return Math.max(9, Math.round((safePrice - 9) / 10) * 10 + 9);
+    }
+    if (safePrice >= 1000) {
+      return Math.max(500, Math.round((safePrice - 500) / 1000) * 1000 + 500);
+    }
+    if (safePrice >= 100) {
+      return Math.max(50, Math.round((safePrice - 50) / 100) * 100 + 50);
+    }
+    return Math.max(5, Math.round((safePrice - 5) / 10) * 10 + 5);
+  }
   const whole = Math.max(0, Math.floor(price));
   if (rounding === '99') {
-    return roundMoney(whole === 0 ? 0.99 : whole - 0.01 + (price >= whole + 0.5 ? 1 : 0));
+    return roundMoney(whole === 0 ? 0.99 : whole - 0.01 + (price >= whole + 0.5 ? 1 : 0), currencyCode);
   }
   if (rounding === '95') {
-    return roundMoney(whole === 0 ? 0.95 : whole - 0.05 + (price >= whole + 0.5 ? 1 : 0));
+    return roundMoney(whole === 0 ? 0.95 : whole - 0.05 + (price >= whole + 0.5 ? 1 : 0), currencyCode);
   }
-  return roundMoney(Math.max(1, Math.round(price)));
+  return roundMoney(Math.max(1, Math.round(price)), currencyCode);
+}
+
+export function getCharmRoundingOptions(
+  currencyCode: string,
+  lang: UiLocale = 'en',
+): Array<{ value: CharmRounding; label: string }> {
+  const ko = lang === 'ko';
+  if (isZeroDecimalCurrency(currencyCode)) {
+    return [
+      { value: 'none', label: ko ? '사용 안 함 (정수)' : 'None (whole unit)' },
+      { value: '99', label: ko ? '끝자리 900 / 90' : 'Charm 900 / 90' },
+      { value: '95', label: ko ? '끝자리 500 / 50' : 'Half-step 500 / 50' },
+      { value: '00', label: ko ? '100 단위 반올림' : 'Round to 100' },
+    ];
+  }
+  return [
+    { value: 'none', label: ko ? '사용 안 함 (정확한 값)' : 'None (exact)' },
+    { value: '99', label: ko ? '.99 끝자리' : 'End in .99' },
+    { value: '95', label: ko ? '.95 끝자리' : 'End in .95' },
+    { value: '00', label: ko ? '정수 단위 (.00)' : 'Whole unit (.00)' },
+  ];
 }
 
 function parseOptNum(value: number | string | undefined): number | null {
@@ -118,6 +205,7 @@ export function computeFloorPrice(
   unitCost: number | null,
   marginFloorPct: number | null,
   costs?: NetCostAssumptions,
+  currencyCode = 'USD',
 ): number | null {
   if (
     unitCost === null ||
@@ -133,10 +221,17 @@ export function computeFloorPrice(
   const denom = 1 - (marginFloorPct + paymentFeePct) / 100;
   if (denom <= 0.01) return null;
   const raw = (unitCost + shippingCost + paymentFeeFixed) / denom;
-  return Math.max(0.01, Math.ceil((raw - 1e-9) * 100) / 100);
+  const decimals = getCurrencyDecimals(currencyCode);
+  const factor = 10 ** decimals;
+  const minVal = 1 / factor;
+  return Math.max(minVal, Math.ceil((raw - 1e-9) * factor) / factor);
 }
 
-export function computePriceChange(variant: ProductVariant, rule: PriceRule): SnapshotItem {
+export function computePriceChange(
+  variant: ProductVariant,
+  rule: PriceRule,
+  currencyCode = 'USD',
+): SnapshotItem {
   const val = Number.isFinite(rule.value) ? rule.value : 0;
   let rawPrice = variant.price;
   switch (rule.op) {
@@ -161,16 +256,18 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
   }
 
   const unclampedPrice =
-    rule.op === 'keep' ? roundMoney(variant.price) : applyCharmRounding(rawPrice, rule.rounding);
+    rule.op === 'keep'
+      ? roundMoney(variant.price, currencyCode)
+      : applyCharmRounding(rawPrice, rule.rounding, currencyCode);
   let newPrice = unclampedPrice;
   let guardrail: 'none' | 'skipped' | 'clamped' = 'none';
 
   let newCost = variant.unitCost;
   const costVal = Number.isFinite(rule.unitCostValue) ? rule.unitCostValue : 0;
   if (rule.unitCostOp === 'set' && costVal >= 0) {
-    newCost = roundMoney(costVal);
+    newCost = roundMoney(costVal, currencyCode);
   } else if (rule.unitCostOp === 'adjust_pct' && variant.unitCost !== null) {
-    newCost = roundMoney(variant.unitCost * (1 + costVal / 100));
+    newCost = roundMoney(variant.unitCost * (1 + costVal / 100), currencyCode);
   }
 
   const netCosts = normalizeNetCosts(rule);
@@ -200,7 +297,7 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
     };
   }
 
-  const floorPrice = computeFloorPrice(newCost, rule.marginFloorPct, netCosts);
+  const floorPrice = computeFloorPrice(newCost, rule.marginFloorPct, netCosts, currencyCode);
   if (floorPrice !== null && unclampedPrice < floorPrice) {
     if (rule.marginFloorMode === 'skip') {
       return {
@@ -220,8 +317,28 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
         newTags: variant.tags,
       };
     }
-    let clamped = applyCharmRounding(floorPrice, rule.rounding);
-    if (clamped < floorPrice) clamped = roundMoney(clamped + 1);
+    let clamped = applyCharmRounding(floorPrice, rule.rounding, currencyCode);
+    if (clamped < floorPrice) {
+      if (isZeroDecimalCurrency(currencyCode)) {
+        const bump =
+          rule.rounding === 'none'
+            ? 1
+            : rule.rounding === '00'
+              ? floorPrice >= 100
+                ? 100
+                : 10
+              : floorPrice >= 1000
+                ? 1000
+                : floorPrice >= 100
+                  ? 100
+                  : 10;
+        while (clamped < floorPrice) {
+          clamped = roundMoney(clamped + bump, currencyCode);
+        }
+      } else {
+        clamped = roundMoney(clamped + 1, currencyCode);
+      }
+    }
     newPrice = clamped;
     guardrail = 'clamped';
   }
@@ -233,7 +350,7 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
     newCompareAt = null;
   } else if (rule.compareAtMode === 'add_pct') {
     const pct = Number.isFinite(rule.compareAtPct) ? rule.compareAtPct : 25;
-    newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding);
+    newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding, currencyCode);
   }
 
   return {
@@ -319,28 +436,39 @@ export function formatMoney(amount: number, currencyCode = 'USD'): string {
 }
 
 export function computeAutoMarketPrice(basePrice: number, market: MarketCatalogInfo): number {
+  const currency = market.currencyCode || 'USD';
   const val = market.adjustmentValue ?? 0;
   if (market.adjustmentType === 'PERCENTAGE_INCREASE' && val) {
-    return roundMoney(basePrice * (1 + val / 100));
+    return roundMoney(basePrice * (1 + val / 100), currency);
   }
   if (market.adjustmentType === 'PERCENTAGE_DECREASE' && val) {
-    return roundMoney(basePrice * (1 - val / 100));
+    return roundMoney(basePrice * (1 - val / 100), currency);
   }
-  return roundMoney(basePrice);
+  return roundMoney(basePrice, currency);
 }
 
 export function computeMarketPriceSnapshot(
   variant: ProductVariant,
   market: MarketCatalogInfo,
   rule: MarketPriceRule,
+  storeCurrencyCode?: string,
 ): SnapshotItem {
+  const marketCurrency = market.currencyCode || 'USD';
+  const isCrossCurrency = Boolean(
+    storeCurrencyCode && marketCurrency.toUpperCase() !== storeCurrencyCode.toUpperCase(),
+  );
   const existing = market.fixedPrices[variant.id];
   const prevMarketFixed = existing?.originType === 'FIXED';
-  const prevPrice = existing ? existing.price : computeAutoMarketPrice(variant.price, market);
+  const missingCrossFx = !existing && isCrossCurrency;
+  const prevPrice = existing
+    ? existing.price
+    : missingCrossFx
+      ? 0
+      : computeAutoMarketPrice(variant.price, market);
   const prevCompareAt = existing ? existing.compareAtPrice : null;
 
   if (rule.mode === 'reset') {
-    const autoPrice = computeAutoMarketPrice(variant.price, market);
+    const autoPrice = isCrossCurrency ? prevPrice : computeAutoMarketPrice(variant.price, market);
     return {
       productId: variant.productId,
       variantId: variant.id,
@@ -356,6 +484,28 @@ export function computeMarketPriceSnapshot(
       newTags: variant.tags,
       prevMarketFixed,
       newMarketFixed: false,
+      fxUnavailable: isCrossCurrency || undefined,
+    };
+  }
+
+  if (missingCrossFx && rule.op !== 'fixed') {
+    return {
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice: 0,
+      newPrice: 0,
+      guardrail: 'skipped',
+      prevCompareAt: null,
+      newCompareAt: null,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+      prevMarketFixed: false,
+      newMarketFixed: false,
+      fxUnavailable: true,
     };
   }
 
@@ -382,15 +532,15 @@ export function computeMarketPriceSnapshot(
       break;
   }
 
-  const newPrice = applyCharmRounding(rawPrice, rule.rounding);
+  const newPrice = applyCharmRounding(rawPrice, rule.rounding, marketCurrency);
   let newCompareAt = prevCompareAt;
   if (rule.compareAtMode === 'move_current') {
-    newCompareAt = prevPrice > newPrice ? prevPrice : prevCompareAt;
+    newCompareAt = !missingCrossFx && prevPrice > newPrice ? prevPrice : prevCompareAt;
   } else if (rule.compareAtMode === 'clear') {
     newCompareAt = null;
   } else if (rule.compareAtMode === 'add_pct') {
     const pct = Number.isFinite(rule.compareAtPct) ? rule.compareAtPct! : 25;
-    newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding);
+    newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding, marketCurrency);
   }
 
   return {
@@ -408,113 +558,213 @@ export function computeMarketPriceSnapshot(
     newTags: variant.tags,
     prevMarketFixed,
     newMarketFixed: true,
+    fxUnavailable: missingCrossFx || undefined,
   };
+}
+
+function roundingSummaryLabel(
+  rounding: CharmRounding,
+  currencyCode: string,
+  lang: UiLocale,
+): string {
+  const ko = lang === 'ko';
+  if (isZeroDecimalCurrency(currencyCode)) {
+    if (rounding === '99') return ko ? '끝자리 900/90' : 'charm 900/90';
+    if (rounding === '95') return ko ? '끝자리 500/50' : 'charm 500/50';
+    return ko ? '100 단위' : 'round 100';
+  }
+  return `.${rounding}`;
 }
 
 export function summarizeMarketPriceRule(
   rule: MarketPriceRule,
   marketTitle: string,
   currencyCode: string,
+  lang: UiLocale = 'en',
 ): string {
+  const ko = lang === 'ko';
   if (rule.mode === 'reset') {
-    return `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`;
+    return ko
+      ? `${marketTitle} (${currencyCode}) · 고정 가격 해제 (자동 환율 복원)`
+      : `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`;
   }
+  const formattedAmt = formatMoney(rule.value, currencyCode);
   const opMap: Record<MarketPriceRule['op'], string> = {
-    keep: 'Keep price',
+    keep: ko ? '가격 유지' : 'Keep price',
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
-    decrease_amt: `-${rule.value.toFixed(2)} ${currencyCode}`,
-    increase_amt: `+${rule.value.toFixed(2)} ${currencyCode}`,
-    fixed: `Set ${rule.value.toFixed(2)} ${currencyCode}`,
+    decrease_amt: `-${formattedAmt}`,
+    increase_amt: `+${formattedAmt}`,
+    fixed: ko ? `고정 ${formattedAmt}` : `Set ${formattedAmt}`,
   };
   const parts = [`${marketTitle} (${currencyCode})`, opMap[rule.op]];
-  if (rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
+  if (rule.rounding !== 'none') {
+    parts.push(roundingSummaryLabel(rule.rounding, currencyCode, lang));
+  }
   return parts.join(' · ');
 }
 
 export function summarizeAutoDiscount(
   input: CreateAutoDiscountInput,
   currencyCode = 'USD',
+  lang: UiLocale = 'en',
 ): string {
+  const ko = lang === 'ko';
+  const count = Array.from(new Set(input.productIds)).length;
+  if (ko) {
+    const valueText =
+      input.valueType === 'percentage'
+        ? `${input.value}% 할인`
+        : `품목당 ${formatMoney(Number(input.value), currencyCode)} 할인`;
+    const scopeText = input.scope === 'all' ? '전체 상품' : `${count}개 상품`;
+    return `${scopeText} · ${valueText}`;
+  }
   const valueText =
     input.valueType === 'percentage'
       ? `${input.value}% off`
       : `${formatMoney(Number(input.value), currencyCode)} off each item`;
-  const scopeText =
-    input.scope === 'all'
-      ? 'all products'
-      : `${Array.from(new Set(input.productIds)).length} product(s)`;
+  const scopeText = input.scope === 'all' ? 'all products' : `${count} product(s)`;
   return `${valueText} on ${scopeText}`;
 }
 
-export function summarizeFilter(filter: FilterSpec, selectedCount?: number): string {
+export function summarizeFilter(
+  filter: FilterSpec,
+  selectedCount?: number,
+  lang: UiLocale = 'en',
+  currencyCode = 'USD',
+): string {
+  const ko = lang === 'ko';
   const parts: string[] = [];
-  if (filter.collection) parts.push(`Collection: ${filter.collection}`);
-  if (filter.vendor) parts.push(`Vendor: ${filter.vendor}`);
-  if (filter.productType) parts.push(`Type: ${filter.productType}`);
-  if (filter.status) parts.push(`Status: ${filter.status}`);
-  if (filter.tag) parts.push(`Tag: ${filter.tag}`);
+  if (filter.collection) parts.push(`${ko ? '컬렉션' : 'Collection'}: ${filter.collection}`);
+  if (filter.vendor) parts.push(`${ko ? '공급업체' : 'Vendor'}: ${filter.vendor}`);
+  if (filter.productType) parts.push(`${ko ? '유형' : 'Type'}: ${filter.productType}`);
+  if (filter.status) parts.push(`${ko ? '상태' : 'Status'}: ${filter.status}`);
+  if (filter.tag) parts.push(`${ko ? '태그' : 'Tag'}: ${filter.tag}`);
   if (filter.tags && filter.tags.length > 0) {
-    parts.push(`Tags (${filter.tagMatchMode ?? 'any'}): ${filter.tags.join(', ')}`);
+    const modeLabel =
+      filter.tagMatchMode === 'all' ? (ko ? '모두 포함' : 'all') : ko ? '하나라도' : 'any';
+    parts.push(`${ko ? '태그' : 'Tags'} (${modeLabel}): ${filter.tags.join(', ')}`);
   }
-  if (filter.excludeTag) parts.push(`Exclude: ${filter.excludeTag}`);
-  if (filter.search) parts.push(`Query: "${filter.search}"`);
+  if (filter.excludeTag) parts.push(`${ko ? '제외' : 'Exclude'}: ${filter.excludeTag}`);
+  if (filter.search) parts.push(`${ko ? '검색' : 'Query'}: "${filter.search}"`);
   if (filter.minPrice || filter.maxPrice) {
-    parts.push(`$${filter.minPrice || '0'}-$${filter.maxPrice || '∞'}`);
+    const minStr = filter.minPrice ? formatMoney(Number(filter.minPrice), currencyCode) : '0';
+    const maxStr = filter.maxPrice ? formatMoney(Number(filter.maxPrice), currencyCode) : '∞';
+    parts.push(`${minStr}–${maxStr}`);
   }
   if (filter.minInventory || filter.maxInventory) {
-    parts.push(`Inv: ${filter.minInventory || '0'}-${filter.maxInventory || '∞'}`);
+    parts.push(
+      `${ko ? '재고' : 'Inv'}: ${filter.minInventory || '0'}–${filter.maxInventory || '∞'}`,
+    );
   }
   if (filter.minMarginPct || filter.maxMarginPct) {
-    parts.push(`Margin: ${filter.minMarginPct || '-∞'}%-${filter.maxMarginPct || '∞'}%`);
+    parts.push(
+      `${ko ? '마진' : 'Margin'}: ${filter.minMarginPct || '-∞'}%–${filter.maxMarginPct || '∞'}%`,
+    );
   }
-  if (filter.hasCompareAt) parts.push(`Compare-at: ${filter.hasCompareAt}`);
-  if (selectedCount !== undefined) parts.push(`${selectedCount} variants`);
-  return parts.length > 0 ? parts.join(' · ') : 'All catalog variants';
+  if (filter.hasCompareAt) {
+    parts.push(
+      `${ko ? '비교가' : 'Compare-at'}: ${
+        filter.hasCompareAt === 'yes' ? (ko ? '있음' : 'yes') : ko ? '없음' : 'no'
+      }`,
+    );
+  }
+  if (selectedCount !== undefined) {
+    parts.push(ko ? `${selectedCount}개 옵션` : `${selectedCount} variants`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : ko ? '전체 카탈로그 옵션' : 'All catalog variants';
 }
 
-export function summarizePriceRule(rule: PriceRule, currencyCode = 'USD'): string {
+export function summarizePriceRule(
+  rule: PriceRule,
+  currencyCode = 'USD',
+  lang: UiLocale = 'en',
+): string {
+  const ko = lang === 'ko';
   const opMap: Record<PriceRule['op'], string> = {
-    keep: 'Keep price',
+    keep: ko ? '가격 유지' : 'Keep price',
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
     decrease_amt: `-${formatMoney(rule.value, currencyCode)}`,
     increase_amt: `+${formatMoney(rule.value, currencyCode)}`,
-    fixed: `Set ${formatMoney(rule.value, currencyCode)}`,
+    fixed: ko ? `고정 ${formatMoney(rule.value, currencyCode)}` : `Set ${formatMoney(rule.value, currencyCode)}`,
   };
   const parts = [opMap[rule.op]];
-  if (rule.op !== 'keep' && rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
-  if (rule.compareAtMode === 'move_current') parts.push('compare-at <- current');
-  if (rule.compareAtMode === 'clear') parts.push('clear compare-at');
-  if (rule.compareAtMode === 'add_pct') parts.push(`compare-at +${rule.compareAtPct}%`);
+  if (rule.op !== 'keep' && rule.rounding !== 'none') {
+    parts.push(roundingSummaryLabel(rule.rounding, currencyCode, lang));
+  }
+  if (rule.compareAtMode === 'move_current') {
+    parts.push(ko ? '비교가 ← 현재가' : 'compare-at <- current');
+  }
+  if (rule.compareAtMode === 'clear') {
+    parts.push(ko ? '비교가 삭제' : 'clear compare-at');
+  }
+  if (rule.compareAtMode === 'add_pct') {
+    parts.push(ko ? `비교가 +${rule.compareAtPct}%` : `compare-at +${rule.compareAtPct}%`);
+  }
   if (rule.marginFloorPct && rule.marginFloorPct > 0) {
+    const modeLabel =
+      rule.marginFloorMode === 'skip' ? (ko ? '건너뜀' : 'skip') : ko ? '하한 고정' : 'clamp';
     const c = normalizeNetCosts(rule);
     if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0 || c.shippingCost > 0) {
       const feeParts: string[] = [];
       if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0) {
         const pct = c.paymentFeePct > 0 ? `${c.paymentFeePct}%` : '';
         const fix = c.paymentFeeFixed > 0 ? formatMoney(c.paymentFeeFixed, currencyCode) : '';
-        feeParts.push(`fee ${[pct, fix].filter(Boolean).join('+')}`);
+        feeParts.push(`${ko ? '수수료' : 'fee'} ${[pct, fix].filter(Boolean).join('+')}`);
       }
-      if (c.shippingCost > 0) feeParts.push(`ship ${formatMoney(c.shippingCost, currencyCode)}`);
+      if (c.shippingCost > 0) {
+        feeParts.push(`${ko ? '배송' : 'ship'} ${formatMoney(c.shippingCost, currencyCode)}`);
+      }
       parts.push(
-        `min ${rule.marginFloorPct}% net margin (${rule.marginFloorMode}, ${feeParts.join(', ')})`,
+        ko
+          ? `최소 순마진 ${rule.marginFloorPct}% (${modeLabel}, ${feeParts.join(', ')})`
+          : `min ${rule.marginFloorPct}% net margin (${modeLabel}, ${feeParts.join(', ')})`,
       );
     } else {
-      parts.push(`min ${rule.marginFloorPct}% margin (${rule.marginFloorMode})`);
+      parts.push(
+        ko
+          ? `최소 마진 ${rule.marginFloorPct}% (${modeLabel})`
+          : `min ${rule.marginFloorPct}% margin (${modeLabel})`,
+      );
     }
   }
   if (rule.unitCostOp === 'set') {
-    parts.push(`cost ${formatMoney(rule.unitCostValue, currencyCode)}`);
+    parts.push(`${ko ? '원가' : 'cost'} ${formatMoney(rule.unitCostValue, currencyCode)}`);
   } else if (rule.unitCostOp === 'adjust_pct') {
-    parts.push(`cost ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`);
+    parts.push(`${ko ? '원가' : 'cost'} ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`);
   }
   return parts.join(' · ');
 }
 
-export function summarizeTagRule(rule: TagRule): string {
+export function summarizeTagRule(rule: TagRule, lang: UiLocale = 'en'): string {
+  const ko = lang === 'ko';
   if (rule.op === 'replace') {
-    return `Replace "${rule.replaceFrom}" -> "${rule.replaceTo}"`;
+    return ko
+      ? `치환 "${rule.replaceFrom}" → "${rule.replaceTo}"`
+      : `Replace "${rule.replaceFrom}" -> "${rule.replaceTo}"`;
   }
-  return `${rule.op === 'add' ? 'Add' : 'Remove'} [${rule.tagsInput}]`;
+  return ko
+    ? `${rule.op === 'add' ? '추가' : '제거'} [${rule.tagsInput}]`
+    : `${rule.op === 'add' ? 'Add' : 'Remove'} [${rule.tagsInput}]`;
+}
+
+export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number | null | undefined>>): void {
+  const escapeCell = (val: string | number | null | undefined) => {
+    const str = val === null || val === undefined ? '' : String(val);
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const lines = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

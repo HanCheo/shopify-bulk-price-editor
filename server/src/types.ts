@@ -192,6 +192,7 @@ export interface SnapshotItem {
   inventoryItemId?: string;
   prevMarketFixed?: boolean;
   newMarketFixed?: boolean;
+  fxUnavailable?: boolean;
 }
 
 export interface PriceJob {

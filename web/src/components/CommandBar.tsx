@@ -53,6 +53,7 @@ export function CommandBar({
   const { t } = useLocale();
   const [command, setCommand] = useState('');
   const [lastTokens, setLastTokens] = useState<string[]>([]);
+  const [unmatchedCommand, setUnmatchedCommand] = useState(false);
   const [loadedPresetName, setLoadedPresetName] = useState<string | null>(null);
   const [userPresets, setUserPresets] = useState<UserPricePreset[]>(() => loadUserPresets(shop));
   const [saveOpen, setSaveOpen] = useState(false);
@@ -69,7 +70,10 @@ export function CommandBar({
     const parsed = parseQuickCommand(text, variants);
     setLoadedPresetName(null);
     setLastTokens(parsed.matchedTokens);
-    onParseApply(parsed, text.trim());
+    setUnmatchedCommand(parsed.matchedTokens.length === 0);
+    if (parsed.matchedTokens.length > 0) {
+      onParseApply(parsed, text.trim());
+    }
   }
 
   function openSavePopover() {
@@ -116,6 +120,7 @@ export function CommandBar({
     saveUserPresets(shop, next);
     setLoadedPresetName(entry.name);
     setLastTokens([]);
+    setUnmatchedCommand(false);
     setSaveError(null);
     setSaveOpen(false);
   }
@@ -123,6 +128,7 @@ export function CommandBar({
   function handleLoadUserPreset(preset: UserPricePreset) {
     setCommand(preset.command ?? '');
     setLastTokens([]);
+    setUnmatchedCommand(false);
     setLoadedPresetName(preset.name);
     onApplyPreset(preset);
   }
@@ -164,10 +170,13 @@ export function CommandBar({
               prefix={<Icon source={CodeIcon} tone="subdued" />}
               placeholder={t(
                 'Quick command: "20% off, round .99, min 25% margin"',
-                '빠른 명령어: "20% off, round .99, min 25% margin"',
+                '빠른 명령어: "20% 할인, 끝자리 900, 최소 마진 25%"',
               )}
               value={command}
-              onChange={setCommand}
+              onChange={(val) => {
+                setCommand(val);
+                if (unmatchedCommand) setUnmatchedCommand(false);
+              }}
               connectedRight={
                 <Button disabled={!command.trim()} onClick={() => executeCommand(command)}>
                   {t('Load', '불러오기')}
@@ -191,7 +200,7 @@ export function CommandBar({
             <Box padding="300" maxWidth="340px">
               <BlockStack gap="150">
                 <Text as="h3" variant="headingXs">
-                  {t('Quick command syntax (English)', '빠른 명령어 문법 (영문 키워드)')}
+                  {t('Quick command syntax (EN / KO)', '빠른 명령어 문법 (한국어 / 영문)')}
                 </Text>
                 <Text as="p" variant="bodySm" tone="subdued">
                   {t(
@@ -201,25 +210,29 @@ export function CommandBar({
                 </Text>
                 <BlockStack gap="100">
                   <Text as="p" variant="bodySm">
-                    <span className="mono">20% off</span> / <span className="mono">+10%</span> /{' '}
-                    <span className="mono">+$12</span> / <span className="mono">set $34.99</span>
+                    <span className="mono">{t('20% off', '20% 할인')}</span> /{' '}
+                    <span className="mono">{t('+10%', '10% 인상')}</span> /{' '}
+                    <span className="mono">{t('+$12', '+3000원')}</span> /{' '}
+                    <span className="mono">{t('set $34.99', '고정가 29900원')}</span>
                   </Text>
                   <Text as="p" variant="bodySm">
-                    <span className="mono">round .99</span> / <span className="mono">.95</span> /{' '}
-                    <span className="mono">.00</span>
+                    <span className="mono">{t('round .99', '끝자리 900')}</span> /{' '}
+                    <span className="mono">{t('.95', '끝자리 500')}</span> /{' '}
+                    <span className="mono">{t('.00', '100 단위')}</span>
                   </Text>
                   <Text as="p" variant="bodySm">
-                    <span className="mono">min 25% margin</span>{' '}
-                    {t('(add "skip" to skip instead of clamp)', '("skip" 추가 시 제외 모드)')}
+                    <span className="mono">{t('min 25% margin', '최소 마진 25%')}</span> /{' '}
+                    <span className="mono">{t('no margin', '마진 끄기')}</span>{' '}
+                    {t('(add "skip" to skip instead of clamp)', '("건너뛰기" 추가 시 제외 모드)')}
                   </Text>
                   <Text as="p" variant="bodySm">
-                    <span className="mono">move compare-at</span> /{' '}
-                    <span className="mono">clear compare-at</span> /{' '}
-                    <span className="mono">compare-at +20%</span>
+                    <span className="mono">{t('move compare-at', '비교가 이동')}</span> /{' '}
+                    <span className="mono">{t('clear compare-at', '비교가 삭제')}</span> /{' '}
+                    <span className="mono">{t('compare-at +20%', '비교가 +20%')}</span>
                   </Text>
                   <Text as="p" variant="bodySm">
-                    <span className="mono">add tag sale</span> /{' '}
-                    <span className="mono">remove tag clearance</span>
+                    <span className="mono">{t('add tag sale', '태그 추가 sale')}</span> /{' '}
+                    <span className="mono">{t('remove tag clearance', '태그 삭제 clearance')}</span>
                   </Text>
                 </BlockStack>
               </BlockStack>
@@ -315,6 +328,14 @@ export function CommandBar({
           {lastTokens.length > 0 && (
             <Badge tone="info">
               {`${t('Parsed:', '해석:')} ${lastTokens.join(' · ')}`}
+            </Badge>
+          )}
+          {unmatchedCommand && (
+            <Badge tone="warning">
+              {t(
+                'No rule recognized — check syntax (?) or fill form below',
+                '인식된 규칙이 없습니다 — 문법(?)을 확인하거나 아래 폼을 직접 입력하세요',
+              )}
             </Badge>
           )}
         </InlineStack>

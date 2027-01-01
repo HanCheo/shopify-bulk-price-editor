@@ -180,6 +180,7 @@ export interface SnapshotItem {
   newTags: string[];
   prevMarketFixed?: boolean;
   newMarketFixed?: boolean;
+  fxUnavailable?: boolean;
 }
 
 export interface PriceJob {

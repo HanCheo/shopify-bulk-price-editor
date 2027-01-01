@@ -79,6 +79,10 @@ export function saveUserPresets(shop: string, presets: UserPricePreset[]): void 
   }
 }
 
+function parseAmountNumber(raw: string): number {
+  return Number(raw.replace(/,/g, ''));
+}
+
 export function parseQuickCommand(input: string, variants: ProductVariant[]): ParsedCommand {
   const lower = input.toLowerCase();
   const filter: Partial<FilterSpec> = {};
@@ -86,17 +90,45 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
   let tagRule: TagRule | null = null;
   const matchedTokens: string[] = [];
 
-  // 1. Price operation (deterministic regex priority)
-  const offPct = lower.match(/(?:decrease|drop|cut|-)?\s*(\d+(?:\.\d+)?)\s*%\s*off|-\s*(\d+(?:\.\d+)?)\s*%|decrease\s+(?:by\s+)?(\d+(?:\.\d+)?)\s*%/i);
-  const incPct = lower.match(/(?:increase|raise|\+)\s*(?:by\s+)?(\d+(?:\.\d+)?)\s*%/i);
-  const decAmt = lower.match(/(?:-\s*\$|\$\s*(\d+(?:\.\d+)?)\s*off|decrease\s+(?:by\s+)?\$)(\d+(?:\.\d+)?)?/i);
-  const incAmt = lower.match(/(?:\+|increase\s+(?:by\s+)?)\$\s*(\d+(?:\.\d+)?)/i);
-  const setFixed = lower.match(/(?:set|fixed)\s+[^$]*\$\s*(\d+(?:\.\d+)?)/i);
+  // 1. Price operation (deterministic regex priority, EN + KO + multi-currency)
+  const currPrefix = '[\\$₩¥€£]';
+  const numPat = '(\\d+(?:,\\d{3})*(?:\\.\\d+)?)';
+
+  const setFixed =
+    lower.match(new RegExp(`(?:set|fixed)\\s+[^$₩¥€£]*${currPrefix}\\s*${numPat}`, 'i')) ||
+    lower.match(new RegExp(`(?:고정가?|정가)\\s*${currPrefix}?\\s*${numPat}\\s*원?`, 'i')) ||
+    lower.match(new RegExp(`${currPrefix}?\\s*${numPat}\\s*원?\\s*(?:으로\\s*)?(?:고정|설정)`, 'i'));
+
+  const offPct =
+    lower.match(
+      /(?:decrease|drop|cut|-)?\s*(\d+(?:\.\d+)?)\s*%\s*(?:off|할인|인하|내림|내려)|-\s*(\d+(?:\.\d+)?)\s*%|decrease\s+(?:by\s+)?(\d+(?:\.\d+)?)\s*%/i,
+    );
+  const incPct =
+    lower.match(/(?:increase|raise|\+)\s*(?:by\s+)?(\d+(?:\.\d+)?)\s*%/i) ||
+    lower.match(/(\d+(?:\.\d+)?)\s*%\s*(?:인상|올림|올려|추가)/i);
+
+  const incAmt =
+    lower.match(new RegExp(`(?:\\+|increase\\s+(?:by\\s+)?)${currPrefix}\\s*${numPat}`, 'i')) ||
+    lower.match(new RegExp(`\\+\\s*${numPat}\\s*원`, 'i')) ||
+    lower.match(new RegExp(`${currPrefix}?\\s*${numPat}\\s*원?\\s*(?:인상|올림|올려|추가)`, 'i'));
+
+  const decAmt =
+    lower.match(
+      new RegExp(
+        `-\\s*${currPrefix}\\s*${numPat}|${currPrefix}\\s*${numPat}\\s*(?:off|할인|인하)|decrease\\s+(?:by\\s+)?${currPrefix}\\s*${numPat}`,
+        'i',
+      ),
+    ) ||
+    lower.match(new RegExp(`-\\s*${numPat}\\s*원`, 'i')) ||
+    lower.match(new RegExp(`${currPrefix}?\\s*${numPat}\\s*원\\s*(?:할인|인하|내림|내려)`, 'i'));
 
   if (setFixed) {
-    rule.op = 'fixed';
-    rule.value = Number(setFixed[1]);
-    matchedTokens.push(`Set $${rule.value}`);
+    const val = parseAmountNumber(setFixed[1]);
+    if (Number.isFinite(val) && val > 0) {
+      rule.op = 'fixed';
+      rule.value = val;
+      matchedTokens.push(`Set ${val}`);
+    }
   } else if (offPct) {
     const num = Number(offPct[1] ?? offPct[2] ?? offPct[3]);
     rule.op = 'decrease_pct';
@@ -108,52 +140,67 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     rule.value = num;
     matchedTokens.push(`+${num}%`);
   } else if (incAmt) {
-    const num = Number(incAmt[1]);
-    rule.op = 'increase_amt';
-    rule.value = num;
-    matchedTokens.push(`+$${num}`);
+    const num = parseAmountNumber(incAmt[1]);
+    if (Number.isFinite(num) && num > 0) {
+      rule.op = 'increase_amt';
+      rule.value = num;
+      matchedTokens.push(`+${num}`);
+    }
   } else if (decAmt) {
-    const numMatch = lower.match(/-\s*\$\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*off|decrease\s+(?:by\s+)?\$\s*(\d+(?:\.\d+)?)/i);
-    const num = Number(numMatch?.[1] ?? numMatch?.[2] ?? numMatch?.[3] ?? 0);
-    if (num > 0) {
+    const raw = decAmt[1] ?? decAmt[2] ?? decAmt[3];
+    const num = raw ? parseAmountNumber(raw) : 0;
+    if (Number.isFinite(num) && num > 0) {
       rule.op = 'decrease_amt';
       rule.value = num;
-      matchedTokens.push(`-$${num}`);
+      matchedTokens.push(`-${num}`);
     }
   }
 
   // 2. Rounding
-  if (/(?:round\s+)?\.99\b/.test(lower)) {
+  if (/(?:round\s+)?\.99\b|끝자리\s*(?:99|900|90)|900\s*원?\s*끝자리/.test(lower)) {
     rule.rounding = '99';
-    matchedTokens.push('Round .99');
-  } else if (/(?:round\s+)?\.95\b/.test(lower)) {
+    matchedTokens.push('Round 99/900');
+  } else if (/(?:round\s+)?\.95\b|끝자리\s*(?:95|500|50)|500\s*원?\s*끝자리/.test(lower)) {
     rule.rounding = '95';
-    matchedTokens.push('Round .95');
-  } else if (/(?:round\s+)?\.00\b/.test(lower)) {
+    matchedTokens.push('Round 95/500');
+  } else if (/(?:round\s+)?\.00\b|정수\s*(?:반올림|단위)|100\s*단위/.test(lower)) {
     rule.rounding = '00';
-    matchedTokens.push('Round .00');
+    matchedTokens.push('Round .00/100');
+  } else if (/반올림\s*(?:없음|끄기|해제)|no\s+round(?:ing)?/.test(lower)) {
+    rule.rounding = 'none';
+    matchedTokens.push('No rounding');
   }
 
-  // 3. Margin Floor Guardrail
-  const marginMatch = lower.match(/(?:min(?:imum)?|floor)\s*(\d+(?:\.\d+)?)\s*%?(?:\s*margin)?|(\d+(?:\.\d+)?)\s*%\s*margin/i);
-  if (marginMatch) {
-    const floor = Number(marginMatch[1] ?? marginMatch[2]);
-    if (floor > 0 && floor < 99) {
-      rule.marginFloorPct = floor;
-      rule.marginFloorMode = /\bskip\b/.test(lower) ? 'skip' : 'clamp';
-      matchedTokens.push(`Margin >= ${floor}% (${rule.marginFloorMode})`);
+  // 3. Margin Floor Guardrail (ON or OFF)
+  if (/no\s+margin|margin\s*(?:floor\s*)?off|마진\s*(?:하한\s*)?(?:끄기|끔|없음|해제|무시)/.test(lower)) {
+    rule.marginFloorPct = null;
+    matchedTokens.push('Margin floor OFF');
+  } else {
+    const marginMatch =
+      lower.match(
+        /(?:min(?:imum)?|floor)\s*(\d+(?:\.\d+)?)\s*%?(?:\s*margin)?|(\d+(?:\.\d+)?)\s*%\s*margin/i,
+      ) ||
+      lower.match(/(?:최소\s*)?(?:순?마진\s*(?:하한)?)\s*(\d+(?:\.\d+)?)\s*%?/i) ||
+      lower.match(/(\d+(?:\.\d+)?)\s*%\s*(?:최소\s*)?순?마진/i);
+    if (marginMatch) {
+      const floor = Number(marginMatch[1] ?? marginMatch[2]);
+      if (floor > 0 && floor < 99) {
+        rule.marginFloorPct = floor;
+        rule.marginFloorMode = /\bskip\b|건너뛰|스킵/.test(lower) ? 'skip' : 'clamp';
+        matchedTokens.push(`Margin >= ${floor}% (${rule.marginFloorMode})`);
+      }
     }
   }
 
   // 4. Compare-at mode
-  if (/move\s+compare-?at|strike-?through/.test(lower)) {
+  if (/move\s+compare-?at|strike-?through|비교가\s*(?:이동|유지|설정)|정가\s*이동/.test(lower)) {
     rule.compareAtMode = 'move_current';
     matchedTokens.push('Compare-at <- current');
-  } else if (/clear\s+compare-?at/.test(lower)) {
+  } else if (/clear\s+compare-?at|비교가\s*(?:삭제|제거|초기화)|정가\s*삭제/.test(lower)) {
     rule.compareAtMode = 'clear';
     matchedTokens.push('Clear compare-at');
   } else {
-    const compPct = lower.match(/compare-?at\s*\+?\s*(\d+(?:\.\d+)?)\s*%/i);
+    const compPct = lower.match(/(?:compare-?at|비교가)\s*\+?\s*(\d+(?:\.\d+)?)\s*%/i);
     if (compPct) {
       rule.compareAtMode = 'add_pct';
       rule.compareAtPct = Number(compPct[1]);
@@ -162,9 +209,9 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
   }
 
   // 5. Match collection, vendor, or tag deterministically from catalog values
-  const collections = Array.from(new Set(variants.flatMap((v) => v.collections))).sort(
-    (a, b) => b.length - a.length,
-  );
+  const collections = Array.from(new Set(variants.flatMap((v) => v.collections)))
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
   for (const col of collections) {
     const colLower = col.toLowerCase();
     const firstWord = colLower.split(' ')[0];
@@ -175,9 +222,9 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     }
   }
 
-  const vendors = Array.from(new Set(variants.map((v) => v.vendor))).sort(
-    (a, b) => b.length - a.length,
-  );
+  const vendors = Array.from(new Set(variants.map((v) => v.vendor)))
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
   for (const vendor of vendors) {
     const vLower = vendor.toLowerCase();
     const firstWord = vLower.split(' ')[0];
@@ -188,9 +235,15 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     }
   }
 
-  // 6. Tag action
-  const addTag = input.match(/add\s+tags?\s+([a-z0-9_,-]+)/i);
-  const rmTag = input.match(/remove\s+tags?\s+([a-z0-9_,-]+)/i);
+  // 6. Tag action (EN + KO)
+  const addTag =
+    input.match(/add\s+tags?\s+([a-z0-9_가-힣,-]+)/i) ||
+    input.match(/태그\s*(?:추가)\s+([a-z0-9_가-힣,-]+)/i) ||
+    input.match(/([a-z0-9_가-힣,-]+)\s*태그\s*추가/i);
+  const rmTag =
+    input.match(/remove\s+tags?\s+([a-z0-9_가-힣,-]+)/i) ||
+    input.match(/태그\s*(?:제거|삭제)\s+([a-z0-9_가-힣,-]+)/i) ||
+    input.match(/([a-z0-9_가-힣,-]+)\s*태그\s*(?:제거|삭제)/i);
   if (addTag) {
     tagRule = { op: 'add', tagsInput: addTag[1].trim(), replaceFrom: '', replaceTo: '' };
     matchedTokens.push(`Add tag: ${addTag[1].trim()}`);

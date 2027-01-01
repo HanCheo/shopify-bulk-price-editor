@@ -23,6 +23,13 @@ interface Props {
   currentPlan?: PlanKey;
 }
 
+const TIER_RANK: Record<PlanKey, number> = {
+  free: 0,
+  growth: 1,
+  pro: 2,
+  scale: 3,
+};
+
 interface TierSpec {
   key: 'free' | BillingTier;
   name: string;
@@ -298,7 +305,13 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
                     </Text>
                   ) : (
                     <Button
-                      variant={tier.recommended && !isCurrent ? 'primary' : 'secondary'}
+                      variant={
+                        tier.recommended &&
+                        !isCurrent &&
+                        (!currentPlan || TIER_RANK[tier.key] > TIER_RANK[currentPlan])
+                          ? 'primary'
+                          : 'secondary'
+                      }
                       fullWidth
                       icon={!isCurrent && upgradingTier !== tier.key ? ArrowDiagonalIcon : undefined}
                       loading={upgradingTier === tier.key}
