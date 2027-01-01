@@ -24,6 +24,7 @@ import {
 } from './shopify.js';
 import type { Store } from './store.js';
 import {
+  ConflictError,
   PlanLimitError,
   type FilterSpec,
   type MarketCatalogInfo,
@@ -46,7 +47,7 @@ function currentUsageMonth(): string {
 }
 
 async function getShopLimits(store: Store, shop: string): Promise<PlanLimits> {
-  const session = await store.getShop(shop);
+  const session = await store.getShop(shop, { bypassCache: true });
   return PLAN_LIMITS[normalizePlan(session?.plan)];
 }
 
@@ -57,7 +58,7 @@ async function enforceJobLimits(
   jobTotalCount = targetCount,
 ): Promise<void> {
   if (!isPlanEnforced()) return;
-  const session = await store.getShop(shop);
+  const session = await store.getShop(shop, { bypassCache: true });
   const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
 
   if (jobTotalCount > limits.maxVariantsPerJob) {
@@ -130,12 +131,12 @@ async function applyPriceSnapshotsToTarget(
 
     const costUpdates = snapshots
       .filter((s) => {
-        const targetCost = direction === 'apply' ? s.newCost : s.prevCost;
-        return targetCost !== null && s.newCost !== s.prevCost && Boolean(s.inventoryItemId);
+        if (s.newCost === s.prevCost || !s.inventoryItemId) return false;
+        return direction === 'apply' ? s.newCost !== null : true;
       })
       .map((s) => ({
         inventoryItemId: s.inventoryItemId!,
-        cost: (direction === 'apply' ? s.newCost : s.prevCost)!,
+        cost: direction === 'apply' ? s.newCost : s.prevCost,
       }));
     if (costUpdates.length > 0) {
       await pushShopifyInventoryCosts(
@@ -161,16 +162,7 @@ async function applyPriceSnapshotsToTarget(
 
 async function recordMonthlyUsage(store: Store, shop: string, count: number): Promise<void> {
   if (count <= 0) return;
-  const session = await store.getShop(shop);
-  if (!session) return;
-  const month = currentUsageMonth();
-  const prev = session.usageMonth === month ? (session.monthlyVariantCount ?? 0) : 0;
-  await store.upsertShop({
-    ...session,
-    usageMonth: month,
-    monthlyVariantCount: prev + count,
-    updatedAt: new Date().toISOString(),
-  });
+  await store.incrementMonthlyUsage(shop, currentUsageMonth(), count);
 }
 
 export async function pruneShopSnapshots(store: Store, shop: string): Promise<number> {
@@ -611,119 +603,128 @@ export async function revertJob(
   jobId: string,
   sessionToken?: string,
 ): Promise<PriceJob | null> {
-  const job = await store.getJob(shop, jobId);
+  const leaseToken = crypto.randomBytes(12).toString('hex');
+  const { claimed, job } = await store.claimJobRevert(shop, jobId, leaseToken);
   if (!job || job.shop !== shop) return null;
   if (job.status === 'reverted') return job;
-
-  if (job.affectedCount > 0 && (!job.hasSnapshot || job.snapshots.length === 0)) {
-    throw new Error('Rollback snapshot has expired and is no longer available for this job');
+  if (!claimed) {
+    throw new ConflictError('This job is already being reverted. Please wait a moment and try again.');
   }
 
-  if (job.kind === 'market_price' && job.marketMeta && job.snapshots.length > 0) {
-    const isLive = job.shop !== 'demo-sandbox.myshopify.com' && Boolean(await store.getShop(job.shop));
-    if (isLive) {
-      const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
-      const toRestore = job.snapshots.filter((s) => s.prevMarketFixed);
-      const toDelete = job.snapshots.filter((s) => !s.prevMarketFixed).map((s) => s.variantId);
-      if (toRestore.length > 0) {
-        await pushShopifyMarketFixedPrices(
-          job.shop,
-          accessToken,
-          job.marketMeta.priceListId,
-          job.marketMeta.currencyCode,
-          toRestore.map((s) => ({
-            variantId: s.variantId,
-            price: s.prevPrice,
-            compareAtPrice: s.prevCompareAt,
-          })),
-        );
-      }
-      if (toDelete.length > 0) {
-        await deleteShopifyMarketFixedPrices(
-          job.shop,
-          accessToken,
-          job.marketMeta.priceListId,
-          toDelete,
-        );
-      }
-    } else {
-      const demoMarkets = await store.getDemoMarkets();
-      const updatedMarkets = demoMarkets.map((m) => {
-        if (m.priceListId !== job.marketMeta!.priceListId) return m;
-        const nextFixed = { ...m.fixedPrices };
-        for (const s of job.snapshots) {
-          if (s.prevMarketFixed) {
-            nextFixed[s.variantId] = {
+  try {
+    if (job.affectedCount > 0 && (!job.hasSnapshot || job.snapshots.length === 0)) {
+      throw new Error('Rollback snapshot has expired and is no longer available for this job');
+    }
+
+    if (job.kind === 'market_price' && job.marketMeta && job.snapshots.length > 0) {
+      const isLive = job.shop !== 'demo-sandbox.myshopify.com' && Boolean(await store.getShop(job.shop));
+      if (isLive) {
+        const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
+        const toRestore = job.snapshots.filter((s) => s.prevMarketFixed);
+        const toDelete = job.snapshots.filter((s) => !s.prevMarketFixed).map((s) => s.variantId);
+        if (toRestore.length > 0) {
+          await pushShopifyMarketFixedPrices(
+            job.shop,
+            accessToken,
+            job.marketMeta.priceListId,
+            job.marketMeta.currencyCode,
+            toRestore.map((s) => ({
               variantId: s.variantId,
               price: s.prevPrice,
               compareAtPrice: s.prevCompareAt,
-              originType: 'FIXED',
-            };
-          } else {
-            delete nextFixed[s.variantId];
+            })),
+          );
+        }
+        if (toDelete.length > 0) {
+          await deleteShopifyMarketFixedPrices(
+            job.shop,
+            accessToken,
+            job.marketMeta.priceListId,
+            toDelete,
+          );
+        }
+      } else {
+        const demoMarkets = await store.getDemoMarkets();
+        const updatedMarkets = demoMarkets.map((m) => {
+          if (m.priceListId !== job.marketMeta!.priceListId) return m;
+          const nextFixed = { ...m.fixedPrices };
+          for (const s of job.snapshots) {
+            if (s.prevMarketFixed) {
+              nextFixed[s.variantId] = {
+                variantId: s.variantId,
+                price: s.prevPrice,
+                compareAtPrice: s.prevCompareAt,
+                originType: 'FIXED',
+              };
+            } else {
+              delete nextFixed[s.variantId];
+            }
+          }
+          return { ...m, fixedPrices: nextFixed };
+        });
+        await store.saveDemoMarkets(updatedMarkets);
+      }
+    } else {
+      const { variants, connected, currencyCode } = await getCatalogForShop(store, job.shop, sessionToken);
+      if (connected && job.snapshots.length > 0) {
+        const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
+        if (job.kind === 'tags') {
+          const seen = new Set<string>();
+          const changes: Array<{ productId: string; add: string[]; remove: string[] }> = [];
+          for (const s of job.snapshots) {
+            if (seen.has(s.productId)) continue;
+            seen.add(s.productId);
+            const prevSet = new Set(s.prevTags);
+            const newSet = new Set(s.newTags);
+            changes.push({
+              productId: s.productId,
+              add: s.prevTags.filter((t) => !newSet.has(t)),
+              remove: s.newTags.filter((t) => !prevSet.has(t)),
+            });
+          }
+          await pushShopifyProductTags(job.shop, accessToken, changes);
+        } else {
+          await applyPriceSnapshotsToTarget(
+            job.shop,
+            accessToken,
+            variants,
+            job.snapshots,
+            'revert',
+            undefined,
+            currencyCode,
+          );
+        }
+      } else if (job.snapshots.length > 0) {
+        if (job.kind === 'tags') {
+          const byId = new Map<string, SnapshotItem>(job.snapshots.map((s) => [s.variantId, s]));
+          const nextCatalog = variants.map((v) => {
+            const s = byId.get(v.id);
+            return s ? { ...v, tags: s.prevTags } : v;
+          });
+          await store.saveDemoCatalog(nextCatalog);
+        } else {
+          const nextCatalog = await applyPriceSnapshotsToTarget(
+            job.shop,
+            null,
+            variants,
+            job.snapshots,
+            'revert',
+          );
+          if (nextCatalog) {
+            await store.saveDemoCatalog(nextCatalog);
           }
         }
-        return { ...m, fixedPrices: nextFixed };
-      });
-      await store.saveDemoMarkets(updatedMarkets);
-    }
-  } else {
-    const { variants, connected, currencyCode } = await getCatalogForShop(store, job.shop, sessionToken);
-    if (connected && job.snapshots.length > 0) {
-      const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
-      if (job.kind === 'tags') {
-        const seen = new Set<string>();
-        const changes: Array<{ productId: string; add: string[]; remove: string[] }> = [];
-        for (const s of job.snapshots) {
-          if (seen.has(s.productId)) continue;
-          seen.add(s.productId);
-          const prevSet = new Set(s.prevTags);
-          const newSet = new Set(s.newTags);
-          changes.push({
-            productId: s.productId,
-            add: s.prevTags.filter((t) => !newSet.has(t)),
-            remove: s.newTags.filter((t) => !prevSet.has(t)),
-          });
-        }
-        await pushShopifyProductTags(job.shop, accessToken, changes);
-      } else {
-        await applyPriceSnapshotsToTarget(
-          job.shop,
-          accessToken,
-          variants,
-          job.snapshots,
-          'revert',
-          undefined,
-          currencyCode,
-        );
-      }
-    } else if (job.snapshots.length > 0) {
-      if (job.kind === 'tags') {
-        const byId = new Map<string, SnapshotItem>(job.snapshots.map((s) => [s.variantId, s]));
-        const nextCatalog = variants.map((v) => {
-          const s = byId.get(v.id);
-          return s ? { ...v, tags: s.prevTags } : v;
-        });
-        await store.saveDemoCatalog(nextCatalog);
-      } else {
-        const nextCatalog = await applyPriceSnapshotsToTarget(
-          job.shop,
-          null,
-          variants,
-          job.snapshots,
-          'revert',
-        );
-        if (nextCatalog) {
-          await store.saveDemoCatalog(nextCatalog);
-        }
       }
     }
-  }
 
-  const revertedAt = new Date().toISOString();
-  await store.markJobReverted(job.shop, job.id, revertedAt);
-  await pruneShopSnapshots(store, job.shop);
-  return { ...job, status: 'reverted', revertedAt };
+    const revertedAt = new Date().toISOString();
+    await store.markJobReverted(job.shop, job.id, revertedAt);
+    await pruneShopSnapshots(store, job.shop);
+    return { ...job, status: 'reverted', revertedAt };
+  } catch (err) {
+    await store.releaseJobRevertLease(shop, jobId, leaseToken).catch(() => {});
+    throw err;
+  }
 }
 
 const WEEKDAY_MAP: Record<string, number> = {
@@ -817,30 +818,65 @@ export async function activateScheduledSale(
   windowKey?: string | null,
 ): Promise<ScheduledSale> {
   if (sale.status !== 'scheduled') return sale;
-  const limits = await getShopLimits(store, sale.shop);
-  const endMs = sale.endsAt ? new Date(sale.endsAt).getTime() : NaN;
-  const daysUntilEnd = Number.isFinite(endMs)
-    ? Math.max(0, Math.ceil((endMs - Date.now()) / 86_400_000))
-    : 7;
-  const job = await applyBulkPriceJob(store, {
-    shop: sale.shop,
-    title: `Flash Sale: ${sale.name}`,
-    kind: 'flash_sale',
-    filter: sale.filter,
-    rule: sale.rule,
-    sessionToken,
-    retentionDays: Math.max(limits.snapshotRetentionDays, daysUntilEnd + 7),
-    skipPrune: true,
-  });
-  const updated: ScheduledSale = {
-    ...sale,
-    status: 'active',
-    jobId: job.id,
-    lastTriggeredWindowKey: windowKey ?? sale.lastTriggeredWindowKey ?? null,
-  };
-  await store.upsertSchedule(updated);
-  await pruneShopSnapshots(store, sale.shop);
-  return updated;
+  const leaseToken = crypto.randomBytes(12).toString('hex');
+  const { claimed, current } = await store.claimScheduleTransition(sale.id, 'scheduled', leaseToken);
+  if (!claimed) {
+    if (current && current.status !== 'scheduled') return current;
+    throw new ConflictError('This scheduled sale is already starting. Please wait a moment.');
+  }
+  const activeSale = current!;
+
+  try {
+    const limits = await getShopLimits(store, activeSale.shop);
+    if (isPlanEnforced()) {
+      if (activeSale.scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
+        throw new PlanLimitError(
+          `${limits.name} does not include recurring weekly schedules. Upgrade to Inkbevel Price Pro or Scale.`,
+        );
+      }
+      if (limits.maxActiveSchedules <= 0) {
+        throw new PlanLimitError(
+          `${limits.name} does not include scheduled flash sales. Upgrade to Inkbevel Price Growth or higher.`,
+        );
+      }
+      const existingSchedules = await store.listSchedules(activeSale.shop);
+      const activeOtherCount = existingSchedules.filter(
+        (s) => s.id !== activeSale.id && s.status === 'active',
+      ).length;
+      if (activeOtherCount >= limits.maxActiveSchedules) {
+        throw new PlanLimitError(
+          `${limits.name} supports up to ${limits.maxActiveSchedules} active flash sales. Upgrade your plan or end another active sale.`,
+        );
+      }
+    }
+
+    const endMs = activeSale.endsAt ? new Date(activeSale.endsAt).getTime() : NaN;
+    const daysUntilEnd = Number.isFinite(endMs)
+      ? Math.max(0, Math.ceil((endMs - Date.now()) / 86_400_000))
+      : 7;
+    const job = await applyBulkPriceJob(store, {
+      shop: activeSale.shop,
+      title: `Flash Sale: ${activeSale.name}`,
+      kind: 'flash_sale',
+      filter: activeSale.filter,
+      rule: activeSale.rule,
+      sessionToken,
+      retentionDays: Math.max(limits.snapshotRetentionDays, daysUntilEnd + 7),
+      skipPrune: true,
+    });
+    const updated: ScheduledSale = {
+      ...activeSale,
+      status: 'active',
+      jobId: job.id,
+      lastTriggeredWindowKey: windowKey ?? activeSale.lastTriggeredWindowKey ?? null,
+    };
+    await store.upsertSchedule(updated);
+    await pruneShopSnapshots(store, activeSale.shop);
+    return updated;
+  } catch (err) {
+    await store.releaseScheduleLease(activeSale.id, leaseToken).catch(() => {});
+    throw err;
+  }
 }
 
 export async function revertScheduledSale(
@@ -849,16 +885,29 @@ export async function revertScheduledSale(
   sessionToken?: string,
 ): Promise<ScheduledSale> {
   if (sale.status !== 'active') return sale;
-  if (sale.jobId) {
-    await revertJob(store, sale.shop, sale.jobId, sessionToken);
+  const leaseToken = crypto.randomBytes(12).toString('hex');
+  const { claimed, current } = await store.claimScheduleTransition(sale.id, 'active', leaseToken);
+  if (!claimed) {
+    if (current && current.status !== 'active') return current;
+    throw new ConflictError('This scheduled sale is already reverting. Please wait a moment.');
   }
-  const updated: ScheduledSale =
-    sale.scheduleType === 'weekly'
-      ? { ...sale, status: 'scheduled', jobId: null }
-      : { ...sale, status: 'reverted' };
-  await store.upsertSchedule(updated);
-  await pruneShopSnapshots(store, sale.shop);
-  return updated;
+  const activeSale = current!;
+
+  try {
+    if (activeSale.jobId) {
+      await revertJob(store, activeSale.shop, activeSale.jobId, sessionToken);
+    }
+    const updated: ScheduledSale =
+      activeSale.scheduleType === 'weekly'
+        ? { ...activeSale, status: 'scheduled', jobId: null }
+        : { ...activeSale, status: 'reverted' };
+    await store.upsertSchedule(updated);
+    await pruneShopSnapshots(store, activeSale.shop);
+    return updated;
+  } catch (err) {
+    await store.releaseScheduleLease(activeSale.id, leaseToken).catch(() => {});
+    throw err;
+  }
 }
 
 export async function syncActiveSchedulesForShop(
@@ -866,6 +915,10 @@ export async function syncActiveSchedulesForShop(
   shop: string,
   sessionToken?: string,
 ): Promise<number> {
+  if (isPlanEnforced()) {
+    const limits = await getShopLimits(store, shop);
+    if (!limits.allowNewProductSync) return 0;
+  }
   const sales = await store.listSchedules(shop);
   const activeSyncSales = sales.filter(
     (s) => s.status === 'active' && Boolean(s.syncNewProducts) && Boolean(s.jobId),
@@ -971,30 +1024,58 @@ export async function runSchedulerTick(store: Store): Promise<{
       if (sale.scheduleType === 'weekly') {
         const windowKey = getActiveWeeklyWindowKey(nowDate, sale);
         if (sale.status === 'scheduled' && windowKey && windowKey !== sale.lastTriggeredWindowKey) {
-          await activateScheduledSale(store, sale, undefined, windowKey);
-          started += 1;
-          becameActive = true;
-        } else if (sale.status === 'active' && sale.autoRevert && windowKey !== sale.lastTriggeredWindowKey) {
-          await revertScheduledSale(store, sale);
-          reverted += 1;
-          becameReverted = true;
+          const updated = await activateScheduledSale(store, sale, undefined, windowKey);
+          if (updated.status === 'active' && updated.jobId !== sale.jobId) {
+            started += 1;
+            becameActive = true;
+          }
+        } else if (sale.status === 'active' && windowKey !== sale.lastTriggeredWindowKey) {
+          if (sale.autoRevert) {
+            const updated = await revertScheduledSale(store, sale);
+            if (updated.status !== 'active') {
+              reverted += 1;
+              becameReverted = true;
+            }
+          } else {
+            const leaseToken = crypto.randomBytes(12).toString('hex');
+            const { claimed, current } = await store.claimScheduleTransition(
+              sale.id,
+              'active',
+              leaseToken,
+            );
+            if (claimed && current) {
+              try {
+                await store.upsertSchedule({ ...current, status: 'scheduled', jobId: null });
+                becameReverted = true;
+              } catch (resetErr) {
+                await store.releaseScheduleLease(sale.id, leaseToken).catch(() => {});
+                throw resetErr;
+              }
+            }
+          }
         }
       } else if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
-        await activateScheduledSale(store, sale);
-        started += 1;
-        becameActive = true;
+        const updated = await activateScheduledSale(store, sale);
+        if (updated.status === 'active' && updated.jobId !== sale.jobId) {
+          started += 1;
+          becameActive = true;
+        }
       } else if (
         sale.status === 'active' &&
         sale.autoRevert &&
         sale.endsAt &&
         new Date(sale.endsAt).getTime() <= now
       ) {
-        await revertScheduledSale(store, sale);
-        reverted += 1;
-        becameReverted = true;
+        const updated = await revertScheduledSale(store, sale);
+        if (updated.status !== 'active') {
+          reverted += 1;
+          becameReverted = true;
+        }
       }
     } catch (err) {
-      console.error(`[scheduler] schedule ${sale.id} (${sale.shop}) failed:`, err);
+      if (!(err instanceof ConflictError)) {
+        console.error(`[scheduler] schedule ${sale.id} (${sale.shop}) failed:`, err);
+      }
     }
 
     if (becameActive || becameReverted) {

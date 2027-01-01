@@ -44,9 +44,51 @@ export function roundMoney(value: number, currencyCode = 'USD'): number {
   return Math.max(minVal, Math.round(value * factor) / factor);
 }
 
+export function roundNonNegativeMoney(value: number, currencyCode = 'USD'): number {
+  const decimals = getCurrencyDecimals(currencyCode);
+  if (decimals === 0) {
+    return Math.max(0, Math.round(value));
+  }
+  const factor = 10 ** decimals;
+  return Math.max(0, Math.round(value * factor) / factor);
+}
+
 export function formatMoneyAmount(value: number, currencyCode = 'USD'): string {
   const decimals = getCurrencyDecimals(currencyCode);
-  return roundMoney(value, currencyCode).toFixed(decimals);
+  return roundNonNegativeMoney(value, currencyCode).toFixed(decimals);
+}
+
+function clampToCharmFloor(
+  floorPrice: number,
+  rounding: CharmRounding,
+  currencyCode: string,
+): number {
+  const clamped = applyCharmRounding(floorPrice, rounding, currencyCode);
+  if (clamped >= floorPrice) return clamped;
+  if (!isZeroDecimalCurrency(currencyCode)) {
+    return roundMoney(clamped + 1, currencyCode);
+  }
+  if (rounding === 'none') {
+    return Math.ceil(floorPrice);
+  }
+  if (rounding === '00') {
+    const step = floorPrice >= 100 ? 100 : 10;
+    return Math.ceil(floorPrice / step) * step;
+  }
+  const digit = rounding === '99' ? 9 : 5;
+  const tiers: Array<[number, number, number]> = [
+    [10, digit, 100],
+    [100, digit * 10, 1000],
+    [1000, digit * 100, Infinity],
+  ];
+  for (const [step, offset, upperBound] of tiers) {
+    if (floorPrice >= upperBound) continue;
+    const candidate = Math.max(offset, Math.ceil((floorPrice - offset) / step) * step + offset);
+    if (candidate >= floorPrice && candidate < upperBound) {
+      return candidate;
+    }
+  }
+  return Math.ceil(floorPrice);
 }
 
 export function applyCharmRounding(
@@ -211,40 +253,42 @@ export function computePriceChange(
   rule: PriceRule,
   currencyCode = 'USD',
 ): SnapshotItem {
+  const val = Number.isFinite(rule.value) ? rule.value : 0;
   let rawPrice = variant.price;
   switch (rule.op) {
     case 'keep':
       rawPrice = variant.price;
       break;
     case 'decrease_pct':
-      rawPrice = variant.price * (1 - rule.value / 100);
+      rawPrice = variant.price * (1 - val / 100);
       break;
     case 'increase_pct':
-      rawPrice = variant.price * (1 + rule.value / 100);
+      rawPrice = variant.price * (1 + val / 100);
       break;
     case 'decrease_amt':
-      rawPrice = variant.price - rule.value;
+      rawPrice = variant.price - val;
       break;
     case 'increase_amt':
-      rawPrice = variant.price + rule.value;
+      rawPrice = variant.price + val;
       break;
     case 'fixed':
-      rawPrice = rule.value;
+      rawPrice = val;
       break;
   }
 
   const unclampedPrice =
     rule.op === 'keep'
-      ? roundMoney(variant.price, currencyCode)
+      ? roundNonNegativeMoney(variant.price, currencyCode)
       : applyCharmRounding(rawPrice, rule.rounding, currencyCode);
   let newPrice = unclampedPrice;
   let guardrail: 'none' | 'skipped' | 'clamped' = 'none';
 
   let newCost = variant.unitCost;
-  if (rule.unitCostOp === 'set' && rule.unitCostValue !== undefined) {
-    newCost = roundMoney(rule.unitCostValue, currencyCode);
-  } else if (rule.unitCostOp === 'adjust_pct' && rule.unitCostValue !== undefined && variant.unitCost !== null) {
-    newCost = roundMoney(variant.unitCost * (1 + rule.unitCostValue / 100), currencyCode);
+  const costVal = Number.isFinite(rule.unitCostValue) ? Number(rule.unitCostValue) : NaN;
+  if (rule.unitCostOp === 'set' && Number.isFinite(costVal) && costVal >= 0) {
+    newCost = roundNonNegativeMoney(costVal, currencyCode);
+  } else if (rule.unitCostOp === 'adjust_pct' && Number.isFinite(costVal) && variant.unitCost !== null) {
+    newCost = roundNonNegativeMoney(variant.unitCost * (1 + costVal / 100), currencyCode);
   }
 
   const netCosts = normalizeNetCosts(rule);
@@ -297,29 +341,7 @@ export function computePriceChange(
         inventoryItemId: variant.inventoryItemId,
       };
     }
-    let clamped = applyCharmRounding(floorPrice, rule.rounding, currencyCode);
-    if (clamped < floorPrice) {
-      if (isZeroDecimalCurrency(currencyCode)) {
-        const bump =
-          rule.rounding === 'none'
-            ? 1
-            : rule.rounding === '00'
-              ? floorPrice >= 100
-                ? 100
-                : 10
-              : floorPrice >= 1000
-                ? 1000
-                : floorPrice >= 100
-                  ? 100
-                  : 10;
-        while (clamped < floorPrice) {
-          clamped = roundMoney(clamped + bump, currencyCode);
-        }
-      } else {
-        clamped = roundMoney(clamped + 1, currencyCode);
-      }
-    }
-    newPrice = clamped;
+    newPrice = clampToCharmFloor(floorPrice, rule.rounding, currencyCode);
     guardrail = 'clamped';
   }
 
@@ -329,8 +351,9 @@ export function computePriceChange(
   } else if (rule.compareAtMode === 'clear') {
     newCompareAt = null;
   } else if (rule.compareAtMode === 'add_pct') {
+    const comparePct = Number.isFinite(rule.compareAtPct) ? Number(rule.compareAtPct) : 25;
     newCompareAt = applyCharmRounding(
-      newPrice * (1 + (rule.compareAtPct ?? 25) / 100),
+      newPrice * (1 + comparePct / 100),
       rule.rounding,
       currencyCode,
     );

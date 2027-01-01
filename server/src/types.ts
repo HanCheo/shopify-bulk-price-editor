@@ -51,6 +51,24 @@ export class PlanLimitError extends Error {
   }
 }
 
+export class ValidationError extends Error {
+  readonly statusCode = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}
+
+export class ConflictError extends Error {
+  readonly statusCode = 409;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConflictError';
+  }
+}
+
 export interface ProductVariant {
   id: string;
   productId: string;

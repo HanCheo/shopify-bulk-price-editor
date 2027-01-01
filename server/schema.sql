@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS price_jobs (
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS snapshot_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS market_meta JSONB;
+ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS revert_lease_token TEXT;
+ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS revert_lease_until TIMESTAMPTZ;
 ALTER TABLE price_jobs DROP CONSTRAINT IF EXISTS price_jobs_kind_check;
 ALTER TABLE price_jobs ADD CONSTRAINT price_jobs_kind_check CHECK (kind IN ('price', 'tags', 'flash_sale', 'market_price'));
 
@@ -97,6 +99,8 @@ ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS weekly_start_time TEXT;
 ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS weekly_end_time TEXT;
 ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS last_triggered_window_key TEXT;
 ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS sync_new_products BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS lease_token TEXT;
+ALTER TABLE scheduled_sales ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ;
 ALTER TABLE scheduled_sales ALTER COLUMN starts_at DROP NOT NULL;
 ALTER TABLE scheduled_sales ALTER COLUMN ends_at DROP NOT NULL;
 

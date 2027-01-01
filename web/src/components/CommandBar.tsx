@@ -50,7 +50,7 @@ export function CommandBar({
   onParseApply,
   onApplyPreset,
 }: Props) {
-  const { t } = useLocale();
+  const { lang, t } = useLocale();
   const [command, setCommand] = useState('');
   const [lastTokens, setLastTokens] = useState<string[]>([]);
   const [unmatchedCommand, setUnmatchedCommand] = useState(false);
@@ -67,7 +67,7 @@ export function CommandBar({
 
   function executeCommand(text: string) {
     if (!text.trim()) return;
-    const parsed = parseQuickCommand(text, variants);
+    const parsed = parseQuickCommand(text, variants, lang);
     setLoadedPresetName(null);
     setLastTokens(parsed.matchedTokens);
     setUnmatchedCommand(parsed.matchedTokens.length === 0);

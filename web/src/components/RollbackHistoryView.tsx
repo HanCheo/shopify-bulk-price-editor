@@ -26,7 +26,10 @@ interface Props {
   currencyCode: string;
   busy: boolean;
   onRevert: (jobId: string) => Promise<void>;
-  onLoadJobDetail: (jobId: string) => Promise<PriceJob | null>;
+  onLoadJobDetail: (
+    jobId: string,
+    opts?: number | { limit?: number; all?: boolean },
+  ) => Promise<PriceJob | null>;
 }
 
 export function RollbackHistoryView({
@@ -42,10 +45,50 @@ export function RollbackHistoryView({
   const [detailsById, setDetailsById] = useState<Record<string, PriceJob>>({});
   const [visibleRowsById, setVisibleRowsById] = useState<Record<string, number>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
   const [errorById, setErrorById] = useState<Record<string, string>>({});
   const [pendingRevertJob, setPendingRevertJob] = useState<PriceJob | null>(null);
 
-  function handleExportSnapshotCsv(job: PriceJob, snapshots: PriceJob['snapshots'], currency: string) {
+  async function handleExportSnapshotCsv(
+    job: PriceJob,
+    previewSnapshots: PriceJob['snapshots'],
+    currency: string,
+  ) {
+    let snapshots = previewSnapshots;
+    if (job.snapshotCount > previewSnapshots.length) {
+      setExportingId(job.id);
+      setErrorById((prev) => {
+        const next = { ...prev };
+        delete next[job.id];
+        return next;
+      });
+      try {
+        const fullDetail = await onLoadJobDetail(job.id, { all: true });
+        if (!fullDetail || fullDetail.snapshots.length === 0) {
+          setErrorById((prev) => ({
+            ...prev,
+            [job.id]: t(
+              'Unable to load full snapshot rows for CSV export.',
+              'CSV 내보내기용 전체 스냅샷을 불러올 수 없습니다.',
+            ),
+          }));
+          return;
+        }
+        setDetailsById((prev) => ({ ...prev, [job.id]: fullDetail }));
+        snapshots = fullDetail.snapshots;
+      } catch (err) {
+        setErrorById((prev) => ({
+          ...prev,
+          [job.id]: t(
+            `Unable to export full snapshot CSV: ${(err as Error).message}`,
+            `전체 스냅샷 CSV를 내보낼 수 없습니다: ${(err as Error).message}`,
+          ),
+        }));
+        return;
+      } finally {
+        setExportingId((current) => (current === job.id ? null : current));
+      }
+    }
     const safeSlug = job.id.replace(/[^a-zA-Z0-9_-]/g, '');
     if (job.kind === 'tags') {
       downloadCsv(
@@ -408,7 +451,8 @@ export function RollbackHistoryView({
                               </Text>
                               <Button
                                 size="micro"
-                                onClick={() => handleExportSnapshotCsv(job, previewSnapshots, currency)}
+                                loading={exportingId === job.id}
+                                onClick={() => void handleExportSnapshotCsv(job, previewSnapshots, currency)}
                               >
                                 {t('Export CSV', 'CSV 내보내기')}
                               </Button>

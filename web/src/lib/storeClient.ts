@@ -4,6 +4,7 @@ import {
   createSeedMarkets,
   createSeedSchedules,
 } from '../data/sandboxCatalog';
+import { detectUiLocale } from './i18n';
 import {
   computeMarketPriceSnapshot,
   computePriceChange,
@@ -368,12 +369,18 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   };
 }
 
-export async function fetchJobDetail(jobId: string, limit = 25): Promise<PriceJob | null> {
+export async function fetchJobDetail(
+  jobId: string,
+  opts: number | { limit?: number; all?: boolean } = 25,
+): Promise<PriceJob | null> {
   const shop = getShopParam();
+  const all = typeof opts === 'object' && Boolean(opts.all);
+  const limit = typeof opts === 'number' ? opts : (opts.limit ?? 25);
 
   if (shouldUseBackend()) {
+    const query = all ? 'all=1' : `limit=${limit}`;
     const res = await apiFetch(
-      `/api/jobs/${encodeURIComponent(jobId)}?shop=${encodeURIComponent(shop)}&limit=${limit}`,
+      `/api/jobs/${encodeURIComponent(jobId)}?shop=${encodeURIComponent(shop)}&${query}`,
     );
     if (res.status === 404) return null;
     if (!res.ok) throw await readApiError(res);
@@ -385,7 +392,7 @@ export async function fetchJobDetail(jobId: string, limit = 25): Promise<PriceJo
   const job = sb.jobs.find((j) => j.id === jobId);
   if (!job) return null;
   const normalized = normalizeJob(job);
-  return { ...normalized, snapshots: normalized.snapshots.slice(0, limit) };
+  return all ? normalized : { ...normalized, snapshots: normalized.snapshots.slice(0, limit) };
 }
 
 export function resetSandboxState(): WorkspaceSnapshot {
@@ -449,7 +456,7 @@ export async function runBulkPriceEdit(
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'price',
     title: params.title || 'Bulk Price Update',
-    ruleSummary: summarizePriceRule(params.rule, currencyCode),
+    ruleSummary: summarizePriceRule(params.rule, currencyCode, detectUiLocale()),
     status: 'applied',
     affectedCount: snapshots.length,
     hasSnapshot: snapshots.length > 0,
@@ -508,7 +515,7 @@ export async function runBulkTagEdit(
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'tags',
     title: params.title || 'Bulk Tag Update',
-    ruleSummary: summarizeTagRule(params.rule),
+    ruleSummary: summarizeTagRule(params.rule, detectUiLocale()),
     status: 'applied',
     affectedCount: snapshots.length,
     hasSnapshot: snapshots.length > 0,
@@ -649,7 +656,7 @@ export async function runMarketPriceEdit(
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'market_price',
     title: params.title || 'Market Price Update',
-    ruleSummary: summarizeMarketPriceRule(params.rule, market.title, market.currencyCode),
+    ruleSummary: summarizeMarketPriceRule(params.rule, market.title, market.currencyCode, detectUiLocale()),
     status: 'applied',
     affectedCount: snapshots.length,
     hasSnapshot: snapshots.length > 0,
@@ -702,7 +709,7 @@ export async function createAutoDiscount(
     startsAt: new Date(input.startsAt).toISOString(),
     endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
     combinesWith: input.combinesWith,
-    summary: summarizeAutoDiscount(input),
+    summary: summarizeAutoDiscount(input, current?.currencyCode || 'USD', detectUiLocale()),
   };
   sb.discounts = [discount, ...(sb.discounts ?? createSeedDiscounts())];
   saveSandbox(sb);
@@ -795,7 +802,12 @@ export async function createScheduledCampaign(
   const sale: ScheduledSale = {
     id: `sale_${Math.random().toString(36).slice(2, 10)}`,
     name: params.name,
-    filterSummary: summarizeFilter(params.filter, params.targets.length),
+    filterSummary: summarizeFilter(
+      params.filter,
+      params.targets.length,
+      detectUiLocale(),
+      current?.currencyCode || 'USD',
+    ),
     filter: params.filter,
     variantIds,
     rule: params.rule,
@@ -870,7 +882,7 @@ export async function triggerScheduleAction(
       id: `job_${Math.random().toString(36).slice(2, 10)}`,
       kind: 'flash_sale',
       title: `Flash Sale: ${sale.name}`,
-      ruleSummary: summarizePriceRule(sale.rule, currencyCode),
+      ruleSummary: summarizePriceRule(sale.rule, currencyCode, detectUiLocale()),
       status: 'applied',
       affectedCount: snapshots.length,
       hasSnapshot: snapshots.length > 0,

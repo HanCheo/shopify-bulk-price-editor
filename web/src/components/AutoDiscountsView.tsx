@@ -22,7 +22,7 @@ import {
   toDatetimeLocalInputValue,
   useLocale,
 } from '../lib/i18n';
-import { summarizeAutoDiscount } from '../lib/priceEngine';
+import { isZeroDecimalCurrency, summarizeAutoDiscount } from '../lib/priceEngine';
 import type { AutoDiscount, CreateAutoDiscountInput, PlanLimits, ProductVariant } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { SearchableSelect } from './SearchableSelect';
@@ -123,6 +123,7 @@ export function AutoDiscountsView({
     });
   }
 
+  const amountStep = isZeroDecimalCurrency(currencyCode) ? 1 : 0.01;
   const productIds = scope === 'all' ? [] : Array.from(selectedProductIds);
   const parsedStart = parseLocalDatetime(startsAt);
   const parsedEnd = endsAt.trim() ? parseLocalDatetime(endsAt) : null;
@@ -240,9 +241,9 @@ export function AutoDiscountsView({
                       : t('Amount off', '할인 금액')
                   }
                   type="number"
-                  min={0.01}
+                  min={valueType === 'percentage' ? 0.01 : amountStep}
                   max={valueType === 'percentage' ? 100 : undefined}
-                  step={0.01}
+                  step={valueType === 'percentage' ? 0.1 : amountStep}
                   autoComplete="off"
                   error={valueError}
                   value={String(value)}

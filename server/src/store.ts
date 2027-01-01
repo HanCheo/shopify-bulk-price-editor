@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -22,6 +23,7 @@ const FIRESTORE_BATCH_LIMIT = 400;
 const JOB_LIST_LIMIT = 50;
 const REVERTED_GRACE_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
+const DEFAULT_LEASE_TTL_MS = 5 * 60 * 1000;
 
 interface JsonDb {
   shops: Record<string, ShopSession>;
@@ -36,8 +38,9 @@ export interface Store {
   mode: 'firestore' | 'postgres' | 'json';
   init(): Promise<void>;
   close(): Promise<void>;
-  getShop(shop: string): Promise<ShopSession | null>;
+  getShop(shop: string, options?: { bypassCache?: boolean }): Promise<ShopSession | null>;
   upsertShop(session: ShopSession): Promise<void>;
+  incrementMonthlyUsage(shop: string, month: string, delta: number): Promise<void>;
   deleteShop(shop: string): Promise<void>;
   getDemoCatalog(): Promise<ProductVariant[]>;
   saveDemoCatalog(variants: ProductVariant[]): Promise<void>;
@@ -49,10 +52,24 @@ export interface Store {
   getJob(shop: string, id: string): Promise<PriceJob | null>;
   createJob(job: PriceJob, retentionDays?: number): Promise<void>;
   appendJobSnapshots(shop: string, jobId: string, newSnapshots: SnapshotItem[]): Promise<void>;
+  claimJobRevert(
+    shop: string,
+    id: string,
+    leaseToken: string,
+    ttlMs?: number,
+  ): Promise<{ claimed: boolean; job: PriceJob | null }>;
+  releaseJobRevertLease(shop: string, id: string, leaseToken: string): Promise<void>;
   markJobReverted(shop: string, id: string, revertedAt: string): Promise<void>;
   pruneSnapshots(shop: string, limits: PlanLimits, protectedJobIds: Set<string>): Promise<number>;
   listSchedules(shop?: string): Promise<ScheduledSale[]>;
   getSchedule(id: string): Promise<ScheduledSale | null>;
+  claimScheduleTransition(
+    id: string,
+    expectedStatus: ScheduledSale['status'],
+    leaseToken: string,
+    ttlMs?: number,
+  ): Promise<{ claimed: boolean; current: ScheduledSale | null }>;
+  releaseScheduleLease(id: string, leaseToken: string): Promise<void>;
   upsertSchedule(sale: ScheduledSale): Promise<void>;
   deleteSchedule(id: string): Promise<void>;
 }
@@ -115,6 +132,8 @@ function toBuffer(value: unknown): Buffer | null {
 
 function createJsonStore(filePath: string): Store {
   let cache: JsonDb | null = null;
+  const scheduleLeases = new Map<string, { token: string; until: number }>();
+  const jobRevertLeases = new Map<string, { token: string; until: number }>();
 
   async function load(): Promise<JsonDb> {
     if (cache) return cache;
@@ -155,6 +174,20 @@ function createJsonStore(filePath: string): Store {
     async upsertShop(session) {
       const db = await load();
       db.shops[session.shop] = { ...session, plan: normalizePlan(session.plan) };
+      await save(db);
+    },
+    async incrementMonthlyUsage(shop, month, delta) {
+      if (delta <= 0) return;
+      const db = await load();
+      const s = db.shops[shop];
+      if (!s) return;
+      const prev = s.usageMonth === month ? (s.monthlyVariantCount ?? 0) : 0;
+      db.shops[shop] = {
+        ...s,
+        usageMonth: month,
+        monthlyVariantCount: prev + delta,
+        updatedAt: new Date().toISOString(),
+      };
       await save(db);
     },
     async deleteShop(shop) {
@@ -243,7 +276,37 @@ function createJsonStore(filePath: string): Store {
       job.hasSnapshot = job.snapshots.length > 0;
       await save(db);
     },
+    async claimJobRevert(shop, id, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
+      const db = await load();
+      const job = db.jobs.find((j) => j.id === id && j.shop === shop);
+      if (!job) return { claimed: false, job: null };
+      const normalized: PriceJob = {
+        ...job,
+        hasSnapshot: job.hasSnapshot ?? job.snapshots.length > 0,
+        snapshotCount: job.snapshotCount ?? job.snapshots.length,
+        snapshots: job.snapshots ?? [],
+      };
+      if (normalized.status === 'reverted') {
+        return { claimed: false, job: normalized };
+      }
+      const key = `${shop}:${id}`;
+      const now = Date.now();
+      const existing = jobRevertLeases.get(key);
+      if (existing && existing.until > now) {
+        return { claimed: false, job: normalized };
+      }
+      jobRevertLeases.set(key, { token: leaseToken, until: now + ttlMs });
+      return { claimed: true, job: normalized };
+    },
+    async releaseJobRevertLease(shop, id, leaseToken) {
+      const key = `${shop}:${id}`;
+      const existing = jobRevertLeases.get(key);
+      if (existing && existing.token === leaseToken) {
+        jobRevertLeases.delete(key);
+      }
+    },
     async markJobReverted(shop, id, revertedAt) {
+      jobRevertLeases.delete(`${shop}:${id}`);
       const db = await load();
       const job = db.jobs.find((j) => j.id === id && j.shop === shop);
       if (job) {
@@ -285,7 +348,28 @@ function createJsonStore(filePath: string): Store {
       const db = await load();
       return db.schedules.find((s) => s.id === id) ?? null;
     },
+    async claimScheduleTransition(id, expectedStatus, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
+      const db = await load();
+      const current = db.schedules.find((s) => s.id === id) ?? null;
+      if (!current || current.status !== expectedStatus) {
+        return { claimed: false, current };
+      }
+      const now = Date.now();
+      const existing = scheduleLeases.get(id);
+      if (existing && existing.until > now) {
+        return { claimed: false, current };
+      }
+      scheduleLeases.set(id, { token: leaseToken, until: now + ttlMs });
+      return { claimed: true, current };
+    },
+    async releaseScheduleLease(id, leaseToken) {
+      const existing = scheduleLeases.get(id);
+      if (existing && existing.token === leaseToken) {
+        scheduleLeases.delete(id);
+      }
+    },
     async upsertSchedule(sale) {
+      scheduleLeases.delete(sale.id);
       const db = await load();
       const idx = db.schedules.findIndex((s) => s.id === sale.id);
       if (idx >= 0) db.schedules[idx] = sale;
@@ -293,6 +377,7 @@ function createJsonStore(filePath: string): Store {
       await save(db);
     },
     async deleteSchedule(id) {
+      scheduleLeases.delete(id);
       const db = await load();
       db.schedules = db.schedules.filter((s) => s.id !== id);
       await save(db);
@@ -344,8 +429,9 @@ function createFirestoreStore(): Store {
     if (chunkCount === 0) {
       compressed = toBuffer(sd.data);
     } else {
+      const chunkPrefix = typeof sd.chunkPrefix === 'string' && sd.chunkPrefix ? sd.chunkPrefix : '';
       const refs = Array.from({ length: chunkCount }, (_, i) =>
-        snapRef.collection('chunks').doc(String(i)),
+        snapRef.collection('chunks').doc(chunkPrefix ? `${chunkPrefix}_${i}` : String(i)),
       );
       const chunkDocs = await db.getAll(...refs);
       const buffers: Buffer[] = [];
@@ -385,30 +471,71 @@ function createFirestoreStore(): Store {
         expiresAt,
         data: compressed,
       });
+      const oldChunks = await snapRef.collection('chunks').listDocuments();
+      if (oldChunks.length > 0) {
+        await commitDeletes(oldChunks);
+      }
       return;
     }
 
     const chunkCount = Math.ceil(compressed.byteLength / SNAPSHOT_CHUNK_BYTES);
-    await snapRef.set({
-      jobId,
-      shop,
-      chunkCount,
-      itemCount: snapshotCount,
-      createdAt,
-      expiresAt,
-    });
+    const chunkPrefix = crypto.randomBytes(6).toString('hex');
+    const keepIds = new Set<string>();
 
     for (let i = 0; i < chunkCount; i += FIRESTORE_BATCH_LIMIT) {
       const batch = db.batch();
       const end = Math.min(i + FIRESTORE_BATCH_LIMIT, chunkCount);
       for (let idx = i; idx < end; idx++) {
+        const docId = `${chunkPrefix}_${idx}`;
+        keepIds.add(docId);
         const slice = Buffer.from(
           compressed.subarray(idx * SNAPSHOT_CHUNK_BYTES, (idx + 1) * SNAPSHOT_CHUNK_BYTES),
         );
-        batch.set(snapRef.collection('chunks').doc(String(idx)), { index: idx, data: slice });
+        batch.set(snapRef.collection('chunks').doc(docId), { index: idx, data: slice });
       }
       await batch.commit();
     }
+
+    await snapRef.set({
+      jobId,
+      shop,
+      chunkCount,
+      chunkPrefix,
+      itemCount: snapshotCount,
+      createdAt,
+      expiresAt,
+    });
+
+    const existingChunks = await snapRef.collection('chunks').listDocuments();
+    const staleChunks = existingChunks.filter((ref) => !keepIds.has(ref.id));
+    if (staleChunks.length > 0) {
+      await commitDeletes(staleChunks);
+    }
+  }
+
+  function stripScheduleLease(raw: Record<string, unknown>): ScheduledSale {
+    const copy = { ...raw };
+    delete copy.leaseToken;
+    delete copy.leaseUntil;
+    return copy as unknown as ScheduledSale;
+  }
+
+  function mapFirestoreJobDoc(shop: string, docId: string, d: Record<string, unknown>): PriceJob {
+    return {
+      id: String(d.id ?? docId),
+      shop: String(d.shop ?? shop),
+      kind: d.kind as PriceJob['kind'],
+      title: String(d.title ?? ''),
+      ruleSummary: String(d.ruleSummary ?? ''),
+      status: d.status as PriceJob['status'],
+      affectedCount: Number(d.affectedCount ?? 0),
+      hasSnapshot: Boolean(d.hasSnapshot),
+      snapshotCount: Number(d.snapshotCount ?? d.affectedCount ?? 0),
+      createdAt: String(d.createdAt ?? ''),
+      revertedAt: d.revertedAt ? String(d.revertedAt) : null,
+      ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
+      snapshots: [],
+    };
   }
 
   // Short-TTL in-memory cache avoids 3-5 redundant Firestore reads per API request
@@ -422,10 +549,12 @@ function createFirestoreStore(): Store {
       shopCache.clear();
       await db.terminate();
     },
-    async getShop(shop) {
-      const cached = shopCache.get(shop);
-      if (cached && cached.expiresAt > Date.now()) {
-        return cached.value ? { ...cached.value } : null;
+    async getShop(shop, options) {
+      if (!options?.bypassCache) {
+        const cached = shopCache.get(shop);
+        if (cached && cached.expiresAt > Date.now()) {
+          return cached.value ? { ...cached.value } : null;
+        }
       }
       const doc = await db.collection('shops').doc(shop).get();
       if (!doc.exists) {
@@ -465,6 +594,39 @@ function createFirestoreStore(): Store {
       };
       await db.collection('shops').doc(session.shop).set(normalized, { merge: true });
       shopCache.set(session.shop, { value: normalized, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+    },
+    async incrementMonthlyUsage(shop, month, delta) {
+      if (delta <= 0) return;
+      const shopRef = db.collection('shops').doc(shop);
+      const updated = await db.runTransaction(async (tx) => {
+        const doc = await tx.get(shopRef);
+        if (!doc.exists) return null;
+        const d = doc.data() as ShopSession;
+        const prev = d.usageMonth === month ? Number(d.monthlyVariantCount ?? 0) : 0;
+        const nextCount = prev + delta;
+        const updatedAt = new Date().toISOString();
+        tx.set(
+          shopRef,
+          { usageMonth: month, monthlyVariantCount: nextCount, updatedAt },
+          { merge: true },
+        );
+        return {
+          shop: d.shop ?? shop,
+          accessToken: d.accessToken,
+          scope: d.scope ?? '',
+          plan: normalizePlan(d.plan),
+          installedAt: d.installedAt,
+          updatedAt,
+          refreshToken: d.refreshToken ?? null,
+          tokenExpiresAt: d.tokenExpiresAt ?? null,
+          refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
+          monthlyVariantCount: nextCount,
+          usageMonth: month,
+        } satisfies ShopSession;
+      });
+      if (updated) {
+        shopCache.set(shop, { value: updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      }
     },
     async deleteShop(shop) {
       shopCache.delete(shop);
@@ -598,9 +760,51 @@ function createFirestoreStore(): Store {
         hasSnapshot: true,
       });
     },
+    async claimJobRevert(shop, id, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
+      const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(id);
+      const res = await db.runTransaction(async (tx) => {
+        const doc = await tx.get(jobRef);
+        if (!doc.exists) return { claimed: false, base: null as PriceJob | null };
+        const d = doc.data()!;
+        const base = mapFirestoreJobDoc(shop, doc.id, d);
+        if (base.status === 'reverted') {
+          return { claimed: false, base };
+        }
+        const now = Date.now();
+        const leaseUntilMs = d.revertLeaseUntil ? Date.parse(String(d.revertLeaseUntil)) : 0;
+        if (d.revertLeaseToken && Number.isFinite(leaseUntilMs) && leaseUntilMs > now) {
+          return { claimed: false, base };
+        }
+        tx.update(jobRef, {
+          revertLeaseToken: leaseToken,
+          revertLeaseUntil: new Date(now + ttlMs).toISOString(),
+        });
+        return { claimed: true, base };
+      });
+      if (!res.base) return { claimed: false, job: null };
+      if (!res.claimed) return { claimed: false, job: res.base };
+      if (!res.base.hasSnapshot) return { claimed: true, job: res.base };
+      const { snapshots } = await readFirestoreSnapshots(id);
+      if (!snapshots) return { claimed: true, job: { ...res.base, hasSnapshot: false } };
+      return { claimed: true, job: { ...res.base, snapshots } };
+    },
+    async releaseJobRevertLease(shop, id, leaseToken) {
+      const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(id);
+      await db.runTransaction(async (tx) => {
+        const doc = await tx.get(jobRef);
+        if (!doc.exists) return;
+        const d = doc.data()!;
+        if (d.revertLeaseToken === leaseToken) {
+          tx.update(jobRef, { revertLeaseToken: null, revertLeaseUntil: null });
+        }
+      });
+    },
     async markJobReverted(shop, id, revertedAt) {
       const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(id);
-      await jobRef.set({ status: 'reverted', revertedAt }, { merge: true });
+      await jobRef.set(
+        { status: 'reverted', revertedAt, revertLeaseToken: null, revertLeaseUntil: null },
+        { merge: true },
+      );
 
       const snapRef = db.collection('job_snapshots').doc(id);
       const snapDoc = await snapRef.get();
@@ -648,12 +852,45 @@ function createFirestoreStore(): Store {
         ? await db.collection('schedules').where('shop', '==', shop).get()
         : await db.collection('schedules').get();
       return snap.docs
-        .map((doc) => doc.data() as ScheduledSale)
+        .map((doc) => stripScheduleLease(doc.data()))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async getSchedule(id) {
       const doc = await db.collection('schedules').doc(id).get();
-      return doc.exists ? (doc.data() as ScheduledSale) : null;
+      return doc.exists ? stripScheduleLease(doc.data()!) : null;
+    },
+    async claimScheduleTransition(id, expectedStatus, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
+      const ref = db.collection('schedules').doc(id);
+      return db.runTransaction(async (tx) => {
+        const doc = await tx.get(ref);
+        if (!doc.exists) return { claimed: false, current: null };
+        const d = doc.data()!;
+        const current = stripScheduleLease(d);
+        if (current.status !== expectedStatus) {
+          return { claimed: false, current };
+        }
+        const now = Date.now();
+        const leaseUntilMs = d.leaseUntil ? Date.parse(String(d.leaseUntil)) : 0;
+        if (d.leaseToken && Number.isFinite(leaseUntilMs) && leaseUntilMs > now) {
+          return { claimed: false, current };
+        }
+        tx.update(ref, {
+          leaseToken,
+          leaseUntil: new Date(now + ttlMs).toISOString(),
+        });
+        return { claimed: true, current };
+      });
+    },
+    async releaseScheduleLease(id, leaseToken) {
+      const ref = db.collection('schedules').doc(id);
+      await db.runTransaction(async (tx) => {
+        const doc = await tx.get(ref);
+        if (!doc.exists) return;
+        const d = doc.data()!;
+        if (d.leaseToken === leaseToken) {
+          tx.update(ref, { leaseToken: null, leaseUntil: null });
+        }
+      });
     },
     async upsertSchedule(sale) {
       await db.collection('schedules').doc(sale.id).set(sale);
@@ -850,6 +1087,20 @@ function createPgStore(connectionString: string): Store {
         ],
       );
     },
+    async incrementMonthlyUsage(shop, month, delta) {
+      if (delta <= 0) return;
+      await pool.query(
+        `UPDATE shops
+         SET monthly_variant_count = CASE
+               WHEN usage_month = $2 THEN monthly_variant_count + $3
+               ELSE $3
+             END,
+             usage_month = $2,
+             updated_at = $4
+         WHERE shop = $1`,
+        [shop, month, delta, new Date().toISOString()],
+      );
+    },
     async deleteShop(shop) {
       await pool.query('DELETE FROM price_jobs WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM scheduled_sales WHERE shop = $1', [shop]);
@@ -973,9 +1224,77 @@ function createPgStore(connectionString: string): Store {
         client.release();
       }
     },
+    async claimJobRevert(shop, id, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
+      const leaseUntil = new Date(Date.now() + ttlMs).toISOString();
+      const claimRes = await pool.query(
+        `UPDATE price_jobs
+         SET revert_lease_token = $3, revert_lease_until = $4
+         WHERE id = $1 AND shop = $2 AND status = 'applied'
+           AND (revert_lease_until IS NULL OR revert_lease_until <= NOW())
+         RETURNING *`,
+        [id, shop, leaseToken, leaseUntil],
+      );
+      if (claimRes.rows[0]) {
+        const r = claimRes.rows[0];
+        const hasSnapshot = Boolean(r.has_snapshot ?? true);
+        const snapshots = hasSnapshot ? (await loadSnapshots([r.id])).get(r.id) ?? [] : [];
+        return {
+          claimed: true,
+          job: {
+            id: r.id,
+            shop: r.shop,
+            kind: r.kind,
+            title: r.title,
+            ruleSummary: r.rule_summary,
+            status: r.status,
+            affectedCount: r.affected_count,
+            hasSnapshot: hasSnapshot && snapshots.length > 0,
+            snapshotCount: Number(r.snapshot_count ?? r.affected_count ?? snapshots.length),
+            createdAt: new Date(r.created_at).toISOString(),
+            revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
+            ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
+            snapshots,
+          },
+        };
+      }
+      const existingRes = await pool.query(
+        'SELECT * FROM price_jobs WHERE id = $1 AND shop = $2',
+        [id, shop],
+      );
+      const r = existingRes.rows[0];
+      if (!r) return { claimed: false, job: null };
+      return {
+        claimed: false,
+        job: {
+          id: r.id,
+          shop: r.shop,
+          kind: r.kind,
+          title: r.title,
+          ruleSummary: r.rule_summary,
+          status: r.status,
+          affectedCount: r.affected_count,
+          hasSnapshot: Boolean(r.has_snapshot ?? true),
+          snapshotCount: Number(r.snapshot_count ?? r.affected_count ?? 0),
+          createdAt: new Date(r.created_at).toISOString(),
+          revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
+          ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
+          snapshots: [],
+        },
+      };
+    },
+    async releaseJobRevertLease(shop, id, leaseToken) {
+      await pool.query(
+        `UPDATE price_jobs
+         SET revert_lease_token = NULL, revert_lease_until = NULL
+         WHERE id = $1 AND shop = $2 AND revert_lease_token = $3`,
+        [id, shop, leaseToken],
+      );
+    },
     async markJobReverted(shop, id, revertedAt) {
       await pool.query(
-        'UPDATE price_jobs SET status = $3, reverted_at = $4 WHERE id = $1 AND shop = $2',
+        `UPDATE price_jobs
+         SET status = $3, reverted_at = $4, revert_lease_token = NULL, revert_lease_until = NULL
+         WHERE id = $1 AND shop = $2`,
         [id, shop, 'reverted', revertedAt],
       );
     },
@@ -1025,6 +1344,33 @@ function createPgStore(connectionString: string): Store {
       const r = res.rows[0];
       return r ? mapPgSchedule(r) : null;
     },
+    async claimScheduleTransition(id, expectedStatus, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
+      const leaseUntil = new Date(Date.now() + ttlMs).toISOString();
+      const res = await pool.query(
+        `UPDATE scheduled_sales
+         SET lease_token = $3, lease_until = $4
+         WHERE id = $1 AND status = $2
+           AND (lease_until IS NULL OR lease_until <= NOW())
+         RETURNING *`,
+        [id, expectedStatus, leaseToken, leaseUntil],
+      );
+      if (res.rows[0]) {
+        return { claimed: true, current: mapPgSchedule(res.rows[0]) };
+      }
+      const existing = await pool.query('SELECT * FROM scheduled_sales WHERE id = $1', [id]);
+      return {
+        claimed: false,
+        current: existing.rows[0] ? mapPgSchedule(existing.rows[0]) : null,
+      };
+    },
+    async releaseScheduleLease(id, leaseToken) {
+      await pool.query(
+        `UPDATE scheduled_sales
+         SET lease_token = NULL, lease_until = NULL
+         WHERE id = $1 AND lease_token = $2`,
+        [id, leaseToken],
+      );
+    },
     async upsertSchedule(sale) {
       await pool.query(
         `INSERT INTO scheduled_sales (
@@ -1048,7 +1394,9 @@ function createPgStore(connectionString: string): Store {
            ends_at = EXCLUDED.ends_at,
            auto_revert = EXCLUDED.auto_revert,
            status = EXCLUDED.status,
-           job_id = EXCLUDED.job_id`,
+           job_id = EXCLUDED.job_id,
+           lease_token = NULL,
+           lease_until = NULL`,
         [
           sale.id,
           sale.shop,

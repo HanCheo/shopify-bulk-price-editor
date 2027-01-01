@@ -107,7 +107,9 @@ export function PriceEditorView({
   const netActive = hasNetCosts(netCosts);
   const marginFloorEnabled = rule.marginFloorPct !== null && rule.marginFloorPct > 0;
   const isUsd = currencyCode.toUpperCase() === 'USD';
-  const amountStep = isZeroDecimalCurrency(currencyCode) ? 1 : 0.01;
+  const isZeroDecimal = isZeroDecimalCurrency(currencyCode);
+  const amountStep = isZeroDecimal ? 1 : 0.01;
+  const amountPlaceholder = isZeroDecimal ? '0' : '0.00';
   const roundingOptions = useMemo(
     () => getCharmRoundingOptions(currencyCode, lang),
     [currencyCode, lang],
@@ -558,9 +560,9 @@ export function PriceEditorView({
                           label={t('Fixed fee', '고정 수수료')}
                           type="number"
                           min={0}
-                          step={0.05}
+                          step={amountStep}
                           autoComplete="off"
-                          placeholder="0.00"
+                          placeholder={amountPlaceholder}
                           value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
                           onChange={(val) =>
                             setRule({
@@ -574,9 +576,9 @@ export function PriceEditorView({
                           label={t('Shipping', '배송비')}
                           type="number"
                           min={0}
-                          step={0.5}
+                          step={amountStep}
                           autoComplete="off"
-                          placeholder="0.00"
+                          placeholder={amountPlaceholder}
                           value={rule.shippingCost ? String(rule.shippingCost) : ''}
                           onChange={(val) =>
                             setRule({
@@ -629,7 +631,7 @@ export function PriceEditorView({
                         label={t('Unit cost value', '원가 값')}
                         labelHidden
                         type="number"
-                        step={0.01}
+                        step={rule.unitCostOp === 'adjust_pct' ? 0.1 : amountStep}
                         autoComplete="off"
                         value={String(rule.unitCostValue)}
                         onChange={(val) => setRule({ ...rule, unitCostValue: Number(val) })}
