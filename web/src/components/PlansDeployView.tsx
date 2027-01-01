@@ -49,28 +49,24 @@ const TIERS: TierSpec[] = [
     annualMonthlyEq: '$0',
     annualBillingNote: null,
     limitSummary: [
-      'Up to 100 variants/job · 100 monthly edits',
-      '작업당 최대 100개 옵션 · 월 100건 수정',
+      'Unlimited live previews · 10 monthly edits',
+      '실시간 미리보기 무제한 · 월 10건 수정',
     ],
     recommended: false,
     features: [
-      ['Up to 100 variants per job', '작업당 최대 100개 옵션'],
-      ['100 monthly variant edits', '월 100건 옵션 가격 수정'],
-      ['Up to 2 active flash sales', '진행 중 타임세일 최대 2개'],
-      ['Up to 2 automatic product discounts', '자동 상품 할인 최대 2개'],
-      ['3 rollback snapshots · 7-day retention', '복원 스냅샷 3개 · 7일 보관'],
-      [
-        'Net-margin floor guardrail (fees & shipping) & bulk tags',
-        '순마진 하한 가드레일(수수료·배송비) · 대량 태그',
-      ],
+      ['Unlimited live price & net-margin previews', '실시간 가격·순마진 미리보기 무제한'],
+      ['Up to 10 variants/job · 10 monthly edits', '작업당 최대 10개 옵션 · 월 10건 수정'],
+      ['1 rollback snapshot · 3-day retention', '복원 스냅샷 1개 · 3일 보관'],
+      ['Net-margin floor guardrail & bulk tag preview', '순마진 하한 가드레일 · 대량 태그'],
+      ['Scheduled flash sales & auto discounts: Paid plans', '예약 타임세일·자동 할인: 유료 플랜 전용'],
     ],
   },
   {
     key: 'growth',
     name: 'Inkbevel Price Growth',
-    monthlyPrice: '$6.99',
-    annualMonthlyEq: '$4.92',
-    annualBillingNote: ['Billed $59/yr · Save 30%', '연 $59 일시 결제 · 30% 절약'],
+    monthlyPrice: '$9.99',
+    annualMonthlyEq: '$7.00',
+    annualBillingNote: ['Billed $84/yr · Save 30%', '연 $84 일시 결제 · 30% 절약'],
     limitSummary: [
       'Up to 1,000 variants/job · Unlimited monthly',
       '작업당 최대 1,000개 옵션 · 월 무제한',
@@ -91,9 +87,9 @@ const TIERS: TierSpec[] = [
   {
     key: 'pro',
     name: 'Inkbevel Price Pro',
-    monthlyPrice: '$14.99',
-    annualMonthlyEq: '$9.92',
-    annualBillingNote: ['Billed $119/yr · Save 34%', '연 $119 일시 결제 · 34% 절약'],
+    monthlyPrice: '$19.99',
+    annualMonthlyEq: '$14.00',
+    annualBillingNote: ['Billed $168/yr · Save 30%', '연 $168 일시 결제 · 30% 절약'],
     limitSummary: [
       'Up to 2,500 variants/job · Unlimited monthly',
       '작업당 최대 2,500개 옵션 · 월 무제한',
@@ -111,9 +107,9 @@ const TIERS: TierSpec[] = [
   {
     key: 'scale',
     name: 'Inkbevel Price Scale',
-    monthlyPrice: '$29.99',
-    annualMonthlyEq: '$19.92',
-    annualBillingNote: ['Billed $239/yr · Save 34%', '연 $239 일시 결제 · 34% 절약'],
+    monthlyPrice: '$39.99',
+    annualMonthlyEq: '$28.00',
+    annualBillingNote: ['Billed $336/yr · Save 30%', '연 $336 일시 결제 · 30% 절약'],
     limitSummary: [
       'Up to 5,000 variants/job · Unlimited monthly',
       '작업당 최대 5,000개 옵션 · 월 무제한',
@@ -198,7 +194,7 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
                   pressed={interval === 'ANNUAL'}
                   onClick={() => setInterval('ANNUAL')}
                 >
-                  {t('Annual (Save up to 34%)', '연간 (최대 34% 할인)')}
+                  {t('Annual (Save 30%)', '연간 (30% 할인)')}
                 </Button>
               </ButtonGroup>
 

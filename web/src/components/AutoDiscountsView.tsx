@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Button,
@@ -22,7 +23,7 @@ import {
   useLocale,
 } from '../lib/i18n';
 import { summarizeAutoDiscount } from '../lib/priceEngine';
-import type { AutoDiscount, CreateAutoDiscountInput, ProductVariant } from '../types';
+import type { AutoDiscount, CreateAutoDiscountInput, PlanLimits, ProductVariant } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { SearchableSelect } from './SearchableSelect';
 
@@ -30,10 +31,12 @@ interface Props {
   variants: ProductVariant[];
   discounts: AutoDiscount[];
   currencyCode: string;
+  limits: PlanLimits;
   mode: 'live' | 'sandbox';
   busy: boolean;
   onCreate: (input: CreateAutoDiscountInput) => Promise<void>;
   onAction: (id: string, action: 'activate' | 'deactivate' | 'delete') => Promise<void>;
+  onOpenPlans: () => void;
 }
 
 interface ProductOption {
@@ -48,10 +51,12 @@ export function AutoDiscountsView({
   variants,
   discounts,
   currencyCode,
+  limits,
   mode,
   busy,
   onCreate,
   onAction,
+  onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
   const [title, setTitle] = useState(() =>
@@ -138,8 +143,10 @@ export function AutoDiscountsView({
       ? t('Enter a percentage between 0.01 and 100.', '0.01~100 사이의 할인율을 입력하세요.')
       : t('Enter an amount greater than 0.', '0보다 큰 할인 금액을 입력하세요.')
     : undefined;
+  const discountsBlocked = limits.maxAutoDiscounts !== null && limits.maxAutoDiscounts <= 0;
   const canCreate =
     !busy &&
+    !discountsBlocked &&
     title.trim().length > 0 &&
     isValueValid &&
     parsedStart !== null &&
@@ -176,6 +183,20 @@ export function AutoDiscountsView({
   }
 
   return (
+    <BlockStack gap="300">
+      {discountsBlocked && (
+        <Banner
+          tone="info"
+          action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
+        >
+          <p>
+            {t(
+              'Automatic product discounts require Inkbevel Price Growth or higher. Upgrade your plan to create native Shopify checkout discounts.',
+              '자동 상품 할인은 Growth 이상 플랜에서 사용할 수 있습니다. 네이티브 자동 할인을 생성하려면 플랜을 업그레이드하세요.',
+            )}
+          </p>
+        </Banner>
+      )}
     <div className="ink-split">
       <div className="ink-split-panel">
         <BlockStack gap="300">
@@ -521,5 +542,6 @@ export function AutoDiscountsView({
         }}
       />
     </div>
+    </BlockStack>
   );
 }

@@ -189,6 +189,7 @@ export function FlashSalesView({
   const parsedStart = parseLocalDatetime(startsAt);
   const parsedEnd = parseLocalDatetime(endsAt);
   const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const schedulesBlocked = limits.maxActiveSchedules <= 0;
   const weeklyBlocked = scheduleType === 'weekly' && !limits.allowWeeklySchedule;
   const syncBlocked = syncNewProducts && !limits.allowNewProductSync;
   const startError =
@@ -225,6 +226,19 @@ export function FlashSalesView({
 
   return (
     <BlockStack gap="300">
+      {schedulesBlocked && (
+        <Banner
+          tone="info"
+          action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
+        >
+          <p>
+            {t(
+              'Scheduled flash sales require Inkbevel Price Growth or higher. Preview sale pricing below or upgrade to schedule live campaigns.',
+              '예약 타임세일은 Growth 이상 플랜에서 사용할 수 있습니다. 아래에서 가격 미리보기를 확인하거나 플랜을 업그레이드하세요.',
+            )}
+          </p>
+        </Banner>
+      )}
       <FilterBar
         variants={variants}
         filtered={filtered}
@@ -603,6 +617,7 @@ export function FlashSalesView({
                   loading={busy}
                   disabled={
                     busy ||
+                    schedulesBlocked ||
                     !name.trim() ||
                     targets.length === 0 ||
                     !isWindowValid ||

@@ -159,16 +159,16 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
   // 2. Rounding
   if (/(?:round\s+)?\.99\b|끝자리\s*(?:99|900|90)|900\s*원?\s*끝자리/.test(lower)) {
     rule.rounding = '99';
-    matchedTokens.push('Round 99/900');
+    matchedTokens.push(/[가-힣]/.test(lower) ? '끝자리 900' : 'Round .99');
   } else if (/(?:round\s+)?\.95\b|끝자리\s*(?:95|500|50)|500\s*원?\s*끝자리/.test(lower)) {
     rule.rounding = '95';
-    matchedTokens.push('Round 95/500');
+    matchedTokens.push(/[가-힣]/.test(lower) ? '끝자리 500' : 'Round .95');
   } else if (/(?:round\s+)?\.00\b|정수\s*(?:반올림|단위)|100\s*단위/.test(lower)) {
     rule.rounding = '00';
-    matchedTokens.push('Round .00/100');
+    matchedTokens.push(/[가-힣]/.test(lower) ? '100 단위' : 'Round .00');
   } else if (/반올림\s*(?:없음|끄기|해제)|no\s+round(?:ing)?/.test(lower)) {
     rule.rounding = 'none';
-    matchedTokens.push('No rounding');
+    matchedTokens.push(/[가-힣]/.test(lower) ? '반올림 없음' : 'No rounding');
   }
 
   // 3. Margin Floor Guardrail (ON or OFF)

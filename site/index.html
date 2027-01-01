@@ -98,9 +98,9 @@
                 <a class="ry-btn ry-btn-secondary" href="./demo/" data-i18n="hero_cta_secondary">Try Full Sandbox</a>
               </div>
               <div class="ry-hero-facts">
-                <span data-i18n="fact_api">GraphQL 2026-01</span>
-                <span data-i18n="fact_free">Free up to 100 edits/mo</span>
-                <span data-i18n="fact_rollback">1-click gzip snapshots</span>
+                <span data-i18n="fact_api">Zero theme edits</span>
+                <span data-i18n="fact_free">Unlimited previews · Free starter</span>
+                <span data-i18n="fact_rollback">1-click rollback</span>
               </div>
             </div>
           </div>
@@ -176,11 +176,11 @@
             <div class="ry-cap-list" role="tablist" aria-label="Inkbevel Price capabilities">
               <button type="button" class="ry-cap-btn" role="tab" id="tab-clock" aria-selected="true" aria-controls="panel-clock" data-tab="clock">
                 <span class="ry-cap-title" data-i18n="tab_clock_title">Scheduled Flash Sales</span>
-                <span class="ry-cap-desc" data-i18n="tab_clock_desc">Store-timezone cron windows, weekly recurrence, and auto-sync for newly added products.</span>
+                <span class="ry-cap-desc" data-i18n="tab_clock_desc">Store-timezone schedules, weekly recurrence, and auto-sync for newly added products.</span>
               </button>
               <button type="button" class="ry-cap-btn" role="tab" id="tab-rollback" aria-selected="false" aria-controls="panel-rollback" data-tab="rollback">
                 <span class="ry-cap-title" data-i18n="tab_rollback_title">1-Click Snapshot Rollback</span>
-                <span class="ry-cap-desc" data-i18n="tab_rollback_desc">Compressed pre-edit price &amp; compare-at ledgers stored before every mutation.</span>
+                <span class="ry-cap-desc" data-i18n="tab_rollback_desc">Automatic pre-edit price &amp; compare-at backups saved before every bulk change.</span>
               </button>
               <button type="button" class="ry-cap-btn" role="tab" id="tab-markets" aria-selected="false" aria-controls="panel-markets" data-tab="markets">
                 <span class="ry-cap-title" data-i18n="tab_markets_title">Markets &amp; Live Cost Editor</span>
@@ -197,7 +197,7 @@
               <div class="ry-panel-head">
                 <div>
                   <h3 class="ry-h3" data-i18n="p_clock_h3">Weekly Sale Clock &amp; New-Product Sync</h3>
-                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Inkbevel Price applies markdowns when the window opens, syncs matching products added mid-sale via webhooks, and restores original prices when the window closes.</p>
+                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Inkbevel Price applies markdowns when the window opens, automatically includes matching new products added mid-sale, and restores original prices when the window closes.</p>
                 </div>
                 <button type="button" class="ry-btn ry-btn-secondary ry-btn-sm" id="playClockBtn" data-i18n="btn_play_clock">Play Clock Preview</button>
               </div>
@@ -208,11 +208,11 @@
               <ul class="ry-spec-list">
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s1">Runs on your store IANA timezone (DST-safe), never UTC guesses.</span>
+                  <span data-i18n="p_clock_s1">Runs in your store's local timezone (daylight saving handled automatically).</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s2">1-minute scheduler tick reconciles start, end, and webhook-added variants.</span>
+                  <span data-i18n="p_clock_s2">Checks every minute to start sales, include new products, and restore prices on time.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
@@ -220,7 +220,7 @@
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s4">Zero theme Liquid edits — writes directly through Shopify GraphQL Admin API.</span>
+                  <span data-i18n="p_clock_s4">Zero theme code edits — updates catalog prices directly inside Shopify.</span>
                 </li>
               </ul>
             </div>
@@ -229,8 +229,8 @@
             <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-rollback" aria-labelledby="tab-rollback">
               <div class="ry-panel-head">
                 <div>
-                  <h3 class="ry-h3" data-i18n="p_rb_h3">Immutable Pre-Edit Snapshot Ledger</h3>
-                  <p class="ry-panel-copy" data-i18n="p_rb_copy">Every batch writes gzip-compressed variant snapshots before mutating a single price. Run "Apply Batch &amp; Snapshot" in the hero table above to watch a live snapshot appear here.</p>
+                  <h3 class="ry-h3" data-i18n="p_rb_h3">Automatic Pre-Edit Backup History</h3>
+                  <p class="ry-panel-copy" data-i18n="p_rb_copy">Every bulk edit automatically saves original prices before making changes. Run "Apply Batch &amp; Snapshot" in the preview table above to watch a live backup appear here.</p>
                 </div>
               </div>
 
@@ -324,7 +324,7 @@
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s3">Supports minimum quantity or subtotal rules via GraphQL discountAutomaticBasicCreate.</span>
+                  <span data-i18n="p_disc_s3">Supports minimum quantity or minimum purchase amount conditions.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
@@ -342,11 +342,11 @@
           <div class="ry-section-head">
             <div>
               <h2 class="ry-h2" data-i18n="price_h2">Transparent pricing matched to catalog volume.</h2>
-              <p class="ry-sub" data-i18n="price_sub">Start forever free with 100 variant edits per month. Upgrade anytime via Shopify Managed Billing — save up to 34% annually.</p>
+              <p class="ry-sub" data-i18n="price_sub">Preview price and margin changes free forever (10 edits/mo included). Upgrade anytime via Shopify Billing — save 30% annually.</p>
             </div>
             <div class="ry-billing-toggle" role="group" aria-label="Billing interval">
               <button type="button" class="ry-toggle-btn" data-interval="monthly" aria-pressed="false" data-i18n="bill_monthly">Monthly</button>
-              <button type="button" class="ry-toggle-btn" data-interval="annual" aria-pressed="true" data-i18n="bill_annual">Annual (Save up to 34%)</button>
+              <button type="button" class="ry-toggle-btn" data-interval="annual" aria-pressed="true" data-i18n="bill_annual">Annual (Save 30%)</button>
             </div>
           </div>
 
@@ -369,53 +369,53 @@
                   </th>
                   <th data-col="growth">
                     <div class="ry-plan-name">Growth</div>
-                    <div class="ry-plan-price" data-plan="growth">$4.92</div>
-                    <div class="ry-plan-cadence" data-cadence="growth">/mo · billed $59/yr</div>
+                    <div class="ry-plan-price" data-plan="growth">$7.00</div>
+                    <div class="ry-plan-cadence" data-cadence="growth">/mo · billed $84/yr</div>
                   </th>
                   <th class="col-pro" data-col="pro">
                     <div class="ry-plan-name">Pro <span class="ry-plan-badge" data-i18n="badge_popular">Popular</span></div>
-                    <div class="ry-plan-price" data-plan="pro">$9.92</div>
-                    <div class="ry-plan-cadence" data-cadence="pro">/mo · billed $119/yr</div>
+                    <div class="ry-plan-price" data-plan="pro">$14.00</div>
+                    <div class="ry-plan-cadence" data-cadence="pro">/mo · billed $168/yr</div>
                   </th>
                   <th data-col="scale">
                     <div class="ry-plan-name">Scale</div>
-                    <div class="ry-plan-price" data-plan="scale">$19.92</div>
-                    <div class="ry-plan-cadence" data-cadence="scale">/mo · billed $239/yr</div>
+                    <div class="ry-plan-price" data-plan="scale">$28.00</div>
+                    <div class="ry-plan-cadence" data-cadence="scale">/mo · billed $336/yr</div>
                   </th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_per_job">Variants per batch</td>
-                  <td data-col="free">100</td>
+                  <td data-col="free">10</td>
                   <td data-col="growth">1,000</td>
                   <td class="col-pro" data-col="pro">2,500</td>
                   <td data-col="scale">5,000</td>
                 </tr>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_edits">Monthly variant edits</td>
-                  <td data-col="free">100</td>
+                  <td data-col="free">10</td>
                   <td data-col="growth" data-i18n="val_unlimited">Unlimited</td>
                   <td class="col-pro" data-col="pro" data-i18n="val_unlimited">Unlimited</td>
                   <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
                 </tr>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_sales">Active scheduled sales</td>
-                  <td data-col="free">2</td>
+                  <td class="ry-no" data-col="free">—</td>
                   <td data-col="growth">10</td>
                   <td class="col-pro" data-col="pro">20</td>
                   <td data-col="scale">50</td>
                 </tr>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_discounts">Auto product discounts</td>
-                  <td data-col="free">2</td>
+                  <td class="ry-no" data-col="free">—</td>
                   <td data-col="growth">10</td>
                   <td class="col-pro" data-col="pro">20</td>
                   <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
                 </tr>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_snapshots">Rollback snapshots &amp; retention</td>
-                  <td data-col="free" data-i18n="val_snap_free">3 batches · 7 days</td>
+                  <td data-col="free" data-i18n="val_snap_free">1 batch · 3 days</td>
                   <td data-col="growth" data-i18n="val_snap_growth">10 batches · 30 days</td>
                   <td class="col-pro" data-col="pro" data-i18n="val_snap_pro">15 batches · 30 days</td>
                   <td data-col="scale" data-i18n="val_snap_scale">25 batches · 30 days</td>
@@ -524,9 +524,9 @@
     <footer class="ry-footer">
       <div class="ry-inner">
         <div class="ry-trust-bar">
-          <span data-i18n="trust_auth">Shopify App Bridge Embedded Auth</span>
-          <span data-i18n="trust_csp">Per-Shop CSP frame-ancestors</span>
-          <span data-i18n="trust_gdpr">GDPR Webhooks (customers/data_request · customers/redact · shop/redact)</span>
+          <span data-i18n="trust_auth">Runs natively inside Shopify Admin</span>
+          <span data-i18n="trust_csp">Isolated per-store security</span>
+          <span data-i18n="trust_gdpr">GDPR compliant · Zero customer PII stored</span>
         </div>
         <div class="ry-footer-row">
           <span data-i18n="footer_copy">Inkbevel Studio · inkbevel.com · Built for Shopify merchants</span>

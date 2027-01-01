@@ -11,10 +11,10 @@
   ];
 
   const PLAN_PRICES = {
-    monthly: { free: '$0', growth: '$6.99', pro: '$14.99', scale: '$29.99' },
-    annual: { free: '$0', growth: '$4.92', pro: '$9.92', scale: '$19.92' }
+    monthly: { free: '$0', growth: '$9.99', pro: '$19.99', scale: '$39.99' },
+    annual: { free: '$0', growth: '$7.00', pro: '$14.00', scale: '$28.00' }
   };
-  const PLAN_ANNUAL_TOTALS = { growth: '$59', pro: '$119', scale: '$239' };
+  const PLAN_ANNUAL_TOTALS = { growth: '$84', pro: '$168', scale: '$336' };
 
   const localeCache = {};
   let currentLang = 'en';
@@ -217,10 +217,10 @@
     }).join('');
 
     const activeNames = dayNames.filter((_, idx) => activeDays[idx]);
-    const winText = activeNames.length ? activeNames.join(', ') + ' · 00:00–23:59 America/New_York' : t('clock_none');
+    const winText = activeNames.length ? activeNames.join(', ') + ' · 00:00–23:59 (Store Timezone)' : t('clock_none');
     clockMeta.innerHTML =
       '<span><strong>' + t('clock_window_label') + ':</strong> ' + winText + '</span>' +
-      '<span><strong>' + t('clock_webhook_label') + ':</strong> products/create + products/update</span>';
+      '<span><strong>' + t('clock_webhook_label') + ':</strong> ' + t('clock_sync_val') + '</span>';
 
     playClockBtn.textContent = chaseTimer ? t('btn_stop_clock') : t('btn_play_clock');
   }
