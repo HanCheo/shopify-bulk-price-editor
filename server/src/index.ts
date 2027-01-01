@@ -340,7 +340,7 @@ const PRIVACY_HTML = `<!doctype html>
       <h2>Customer Personal Data</h2>
       <p>Inkbevel Price does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
       <h2>Retention &amp; Deletion</h2>
-      <p>Rollback snapshots are retained for 7–30 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
+      <p>Rollback snapshots are retained for 3–30 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
       <h2>Contact</h2>
       <p>Questions or privacy requests: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a></p>
     </main>
@@ -749,6 +749,12 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
       });
       return;
     }
+    if (limits.maxActiveSchedules <= 0) {
+      res.status(402).json({
+        error: `${limits.name} does not include scheduled flash sales. Upgrade to Inkbevel Price Growth or higher.`,
+      });
+      return;
+    }
     const existingSchedules = await store.listSchedules(shop);
     const activeCount = existingSchedules.filter((s) => s.status !== 'reverted').length;
     if (activeCount >= limits.maxActiveSchedules) {
@@ -859,6 +865,12 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
     if (isPlanEnforced()) {
       const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
       if (limits.maxAutoDiscounts !== null) {
+        if (limits.maxAutoDiscounts <= 0) {
+          res.status(402).json({
+            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Price Growth or higher.`,
+          });
+          return;
+        }
         const existing = isLive
           ? await fetchShopifyAutoDiscounts(shop, accessToken)
           : await store.getDemoDiscounts();

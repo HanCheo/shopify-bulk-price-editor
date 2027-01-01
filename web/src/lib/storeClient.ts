@@ -39,17 +39,35 @@ const DEFAULT_FREE_LIMITS: PlanLimits = {
   monthlyPrice: 0,
   annualPrice: 0,
   trialDays: 0,
-  maxVariantsPerJob: 100,
-  monthlyVariantLimit: 100,
-  maxActiveSchedules: 2,
-  maxAutoDiscounts: 2,
+  maxVariantsPerJob: 10,
+  monthlyVariantLimit: 10,
+  maxActiveSchedules: 0,
+  maxAutoDiscounts: 0,
   allowWeeklySchedule: false,
   allowNewProductSync: false,
   allowCostEditor: false,
   allowMarketPrices: false,
-  maxSnapshotJobs: 3,
-  snapshotRetentionDays: 7,
-  maxSnapshotRows: 300,
+  maxSnapshotJobs: 1,
+  snapshotRetentionDays: 3,
+  maxSnapshotRows: 10,
+};
+
+const SANDBOX_LIMITS: PlanLimits = {
+  name: 'Inkbevel Price Sandbox',
+  monthlyPrice: 0,
+  annualPrice: 0,
+  trialDays: 0,
+  maxVariantsPerJob: 5000,
+  monthlyVariantLimit: null,
+  maxActiveSchedules: 50,
+  maxAutoDiscounts: null,
+  allowWeeklySchedule: true,
+  allowNewProductSync: true,
+  allowCostEditor: true,
+  allowMarketPrices: true,
+  maxSnapshotJobs: 25,
+  snapshotRetentionDays: 30,
+  maxSnapshotRows: 125000,
 };
 
 interface SandboxState {
@@ -345,7 +363,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
     plan: 'free',
-    limits: DEFAULT_FREE_LIMITS,
+    limits: SANDBOX_LIMITS,
     monthlyVariantCount: 0,
   };
 }
@@ -389,7 +407,7 @@ export function resetSandboxState(): WorkspaceSnapshot {
     markets: fresh.markets ?? [],
     discounts: fresh.discounts ?? [],
     plan: 'free',
-    limits: DEFAULT_FREE_LIMITS,
+    limits: SANDBOX_LIMITS,
     monthlyVariantCount: 0,
   };
 }

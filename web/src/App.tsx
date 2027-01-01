@@ -352,30 +352,36 @@ export default function App() {
       ? `${workspace.monthlyVariantCount}/${workspace.limits.monthlyVariantLimit}`
       : null;
 
-  const titleMetadata = workspace ? (
-    <InlineStack gap="200" blockAlign="center">
-      <Badge tone={workspace.plan === 'free' ? 'info' : 'success'}>
-        {planQuota ? `${planName} · ${planQuota}` : planName}
-      </Badge>
-      {workspace.mode !== 'live' && (
-        <Badge tone="attention">
-          {t(
-            `Interactive Sandbox · ${workspace.variants.length} SKUs`,
-            `샌드박스 데모 · ${workspace.variants.length} SKU`,
-          )}
-        </Badge>
-      )}
-    </InlineStack>
-  ) : undefined;
+  const captureMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('capture') === '1';
+
+  const titleMetadata =
+    workspace && !captureMode ? (
+      <InlineStack gap="200" blockAlign="center">
+        {workspace.mode === 'live' ? (
+          <Badge tone={workspace.plan === 'free' ? 'info' : 'success'}>
+            {planQuota ? `${planName} · ${planQuota}` : planName}
+          </Badge>
+        ) : (
+          <Badge tone="attention">
+            {t(
+              `Interactive Sandbox · ${workspace.variants.length} SKUs`,
+              `샌드박스 데모 · ${workspace.variants.length} SKU`,
+            )}
+          </Badge>
+        )}
+      </InlineStack>
+    ) : undefined;
 
   const secondaryActions = [];
-  if (workspace && tab !== 'plans') {
+  if (workspace && tab !== 'plans' && !captureMode) {
     secondaryActions.push({
       content: t('Plans & Limits', '플랜 및 한도'),
       onAction: () => setTab('plans'),
     });
   }
-  if (workspace && workspace.mode !== 'live') {
+  if (workspace && workspace.mode !== 'live' && !captureMode) {
     secondaryActions.push({
       content: t('Reset Demo Catalog', '데모 초기화'),
       icon: ResetIcon,
@@ -461,7 +467,7 @@ export default function App() {
                 </Banner>
               )}
 
-              <Box paddingBlockEnd="600">
+              <Box paddingBlockEnd="300">
                 {tab === 'price' && (
                   <PriceEditorView
                     shop={workspace.shop}
@@ -504,10 +510,12 @@ export default function App() {
                     variants={workspace.variants}
                     discounts={workspace.discounts}
                     currencyCode={workspace.currencyCode}
+                    limits={workspace.limits}
                     mode={workspace.mode}
                     busy={busy}
                     onCreate={handleCreateDiscount}
                     onAction={handleDiscountAction}
+                    onOpenPlans={() => setTab('plans')}
                   />
                 )}
                 {tab === 'history' && (

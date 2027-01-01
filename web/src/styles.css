@@ -34,11 +34,10 @@ body,
   color: var(--p-color-text-subdued);
 }
 
-/* White canvas & Sidekick bottom clearance */
+/* White canvas without forced viewport overflow */
 .polaris-app-shell {
-  min-height: 100vh;
+  box-sizing: border-box;
   background: #ffffff;
-  padding-bottom: 84px;
 }
 
 .polaris-app-shell .Polaris-Page {
