@@ -47,18 +47,19 @@ Inkbevel Price helps Shopify merchants run repeatable pricing operations inside 
 
 - **Primary category:** Store management -> Bulk editor
 - **Secondary category:** Marketing and conversion -> Discounts
-- **App interface language:** English (`en`)
+- **App interface languages:** English (`en`), Korean (`ko`)
 - **Developer / Publisher:** Inkbevel
 - **Website URL:** `https://inkbevel.com`
 - **Live Interactive Demo URL:** `https://inkbevel.com/demo/`
 - **Privacy policy URL:** `https://inkbevel.com/privacy` *(served directly at `https://inkbevel.com/privacy` and mirrored by the app backend `/privacy` route)*
+- **Terms of Service URL:** `https://inkbevel.com/terms` *(served directly at `https://inkbevel.com/terms` and mirrored by the app backend `/terms` route)*
 - **Support email:** `support@inkbevel.com`
 - **Works with:** Shopify Admin (Embedded App), Shopify Markets, Shopify Automatic Discounts
 - **Theme impact:** Zero theme code modifications; updates catalog prices directly inside Shopify Admin.
 
 ---
 
-## 3. Pricing Plans (Shopify Managed Billing)
+## 3. Pricing Plans (Shopify Billing API)
 
 Unlimited live price & net-margin previews plus 10 monthly variant edits free forever (`trialDays: 0` on paid tiers). Paid plans support both **Monthly** and **Annual (save 30%)** billing via Shopify Billing API (`appSubscriptionCreate`). Plans match `server/src/shopify.ts` (`PLAN_LIMITS`) and `web/src/components/PlansDeployView.tsx`.
 
@@ -120,11 +121,13 @@ Option B — Live Development Store Verification:
 4. 1-Click Rollback:
    - Switch to the "1-Click Rollback" tab, expand the job with "Inspect", and click "1-Click Revert".
    - Confirm in Shopify Admin > Products that original prices and compare-at prices are restored.
-5. Scheduled Flash Sale & Automatic Discounts:
+5. Billing Flow (Upgrade to Unlock Paid Features — Auto Test Mode on Dev Stores):
+   - Newly installed development stores start on the Free tier (unlimited previews, 10 edits/month, 0 scheduled flash sales / auto discounts).
+   - Open "Plans", choose Annual or Monthly, and click any paid plan (Growth $9.99/mo or $84/yr, Pro $19.99/mo or $168/yr, or Scale $39.99/mo or $336/yr). Shopify Partner development stores automatically receive `test: true` billing charges (no real charge).
+   - Approve the Shopify Billing screen and confirm immediate redirect back into Shopify Admin with the upgraded plan active right away.
+6. Scheduled Flash Sale & Automatic Discounts (After Step 5 Upgrade):
    - Under "Scheduled Flash Sales", create a short flash sale window (or trigger Start/Revert) and verify price changes and automatic restoration.
    - Under "Auto Discounts", create a native automatic product discount and verify it appears under Shopify Admin > Discounts.
-6. Billing Flow:
-   - Open "Plans", choose Annual or Monthly, and click any paid plan (Growth $9.99/mo or $84/yr, Pro $19.99/mo or $168/yr, or Scale $39.99/mo or $336/yr) to verify Shopify Billing approval redirection (Free tier includes unlimited previews and 10 edits/month; test charges automatically enabled on development stores).
 7. Privacy & Compliance Webhooks:
    - Inkbevel Price does not collect, process, or store customer personal data (PII).
    - Mandatory compliance webhooks (customers/data_request, customers/redact, shop/redact) and app/uninstalled are registered and HMAC-SHA256 verified. Uninstalling deletes all stored shop tokens, schedules, and snapshots.

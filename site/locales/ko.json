@@ -109,6 +109,9 @@
   "val_snap_pro": "15건 · 30일",
   "val_snap_scale": "25건 · 30일",
   "val_included": "포함",
+  "cta_plan_free": "무료 샌드박스 체험",
+  "cta_plan_pro": "Pro로 시작하기",
+  "cta_plan_paid": "플랜 미리보기",
   "price_note": "모든 금액은 USD 기준입니다. 결제·플랜 변경·해지는 Shopify에서 직접 관리합니다.",
   "studio_h2": "Inkbevel Studio",
   "studio_tag": "하나의 설계 체계 아래 확장되는 Shopify 운영 앱.",
@@ -127,5 +130,6 @@
   "footer_copy": "Inkbevel Studio · inkbevel.com · Shopify 스토어 운영을 위한 스튜디오",
   "link_sandbox": "라이브 샌드박스",
   "link_privacy": "개인정보처리방침",
+  "link_terms": "이용약관",
   "link_support": "고객 지원"
 }

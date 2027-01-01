@@ -38,12 +38,13 @@ jobs:
           npm ci
           npm run build
 
-      - name: Assemble Pages bundle (homepage at /, privacy at /privacy, sandbox at /demo/)
+      - name: Assemble Pages bundle (homepage at /, privacy at /privacy, terms at /terms, sandbox at /demo/)
         run: |
           rm -rf pages-dist
           mkdir -p pages-dist/demo
           cp -R site/. pages-dist/
           cp site/privacy/index.html pages-dist/privacy.html
+          cp site/terms/index.html pages-dist/terms.html
           cp -R web/dist/. pages-dist/demo/
 
       - name: Upload Pages artifact

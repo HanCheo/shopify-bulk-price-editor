@@ -109,6 +109,9 @@
   "val_snap_pro": "15 lots · 30 jours",
   "val_snap_scale": "25 lots · 30 jours",
   "val_included": "Inclus",
+  "cta_plan_free": "Tester gratuitement",
+  "cta_plan_pro": "Démarrer avec Pro",
+  "cta_plan_paid": "Voir le forfait",
   "price_note": "Tarifs en USD. Facturation, changements de forfait et résiliation gérés directement par Shopify.",
   "studio_h2": "Inkbevel Studio",
   "studio_tag": "Des apps opérationnelles Shopify conçues en un seul système.",
@@ -127,5 +130,6 @@
   "footer_copy": "Inkbevel Studio · inkbevel.com · Conçu pour les marchands Shopify",
   "link_sandbox": "Sandbox live",
   "link_privacy": "Confidentialité",
+  "link_terms": "Conditions d'utilisation",
   "link_support": "Support"
 }

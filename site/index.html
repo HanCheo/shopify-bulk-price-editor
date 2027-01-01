@@ -27,8 +27,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
-  <script defer src="./app.js?v=3"></script>
+  <link rel="stylesheet" href="./styles.css?v=4" />
+  <script defer src="./app.js?v=4"></script>
 </head>
 <body>
   <div class="inkbevel-page">
@@ -435,6 +435,23 @@
                   <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
                 </tr>
               </tbody>
+              <tfoot>
+                <tr class="ry-pricing-cta-row">
+                  <td></td>
+                  <td data-col="free">
+                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/" data-i18n="cta_plan_free">Try Free Sandbox</a>
+                  </td>
+                  <td data-col="growth">
+                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans" data-i18n="cta_plan_paid">Preview Plan</a>
+                  </td>
+                  <td class="col-pro" data-col="pro">
+                    <a class="ry-btn ry-btn-primary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans" data-i18n="cta_plan_pro">Start with Pro</a>
+                  </td>
+                  <td data-col="scale">
+                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans" data-i18n="cta_plan_paid">Preview Plan</a>
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
           <p class="ry-pricing-note" data-i18n="price_note">All prices in USD. Billing, upgrades, downgrades, and cancellations are handled directly by Shopify.</p>
@@ -533,6 +550,7 @@
           <div class="ry-footer-links">
             <a href="./demo/" data-i18n="link_sandbox">Live Sandbox</a>
             <a href="./privacy" data-i18n="link_privacy">Privacy Policy</a>
+            <a href="./terms" data-i18n="link_terms">Terms of Service</a>
             <a href="mailto:support@inkbevel.com" data-i18n="link_support">Support</a>
           </div>
         </div>

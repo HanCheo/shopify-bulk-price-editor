@@ -9,6 +9,7 @@ import { normalizePlan } from './shopify.js';
 import type {
   AutoDiscount,
   MarketCatalogInfo,
+  PlanKey,
   PlanLimits,
   PriceJob,
   ProductVariant,
@@ -23,7 +24,15 @@ const FIRESTORE_BATCH_LIMIT = 400;
 const JOB_LIST_LIMIT = 50;
 const REVERTED_GRACE_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
-const DEFAULT_LEASE_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_LEASE_TTL_MS = 15 * 60 * 1000;
+
+export interface ShopTokenPatch {
+  accessToken: string;
+  scope?: string;
+  refreshToken: string | null;
+  tokenExpiresAt: string | null;
+  refreshTokenExpiresAt: string | null;
+}
 
 interface JsonDb {
   shops: Record<string, ShopSession>;
@@ -40,6 +49,8 @@ export interface Store {
   close(): Promise<void>;
   getShop(shop: string, options?: { bypassCache?: boolean }): Promise<ShopSession | null>;
   upsertShop(session: ShopSession): Promise<void>;
+  updateShopTokens(shop: string, patch: ShopTokenPatch): Promise<void>;
+  updateShopPlan(shop: string, plan: PlanKey): Promise<void>;
   incrementMonthlyUsage(shop: string, month: string, delta: number): Promise<void>;
   deleteShop(shop: string): Promise<void>;
   getDemoCatalog(): Promise<ProductVariant[]>;
@@ -52,6 +63,7 @@ export interface Store {
   getJob(shop: string, id: string): Promise<PriceJob | null>;
   createJob(job: PriceJob, retentionDays?: number): Promise<void>;
   appendJobSnapshots(shop: string, jobId: string, newSnapshots: SnapshotItem[]): Promise<void>;
+  replaceJobSnapshots(shop: string, jobId: string, snapshots: SnapshotItem[]): Promise<void>;
   claimJobRevert(
     shop: string,
     id: string,
@@ -176,6 +188,32 @@ function createJsonStore(filePath: string): Store {
       db.shops[session.shop] = { ...session, plan: normalizePlan(session.plan) };
       await save(db);
     },
+    async updateShopTokens(shop, patch) {
+      const db = await load();
+      const existing = db.shops[shop];
+      if (!existing) return;
+      db.shops[shop] = {
+        ...existing,
+        accessToken: patch.accessToken,
+        scope: patch.scope !== undefined ? patch.scope : existing.scope,
+        refreshToken: patch.refreshToken,
+        tokenExpiresAt: patch.tokenExpiresAt,
+        refreshTokenExpiresAt: patch.refreshTokenExpiresAt,
+        updatedAt: new Date().toISOString(),
+      };
+      await save(db);
+    },
+    async updateShopPlan(shop, plan) {
+      const db = await load();
+      const existing = db.shops[shop];
+      if (!existing) return;
+      db.shops[shop] = {
+        ...existing,
+        plan: normalizePlan(plan),
+        updatedAt: new Date().toISOString(),
+      };
+      await save(db);
+    },
     async incrementMonthlyUsage(shop, month, delta) {
       if (delta <= 0) return;
       const db = await load();
@@ -274,6 +312,15 @@ function createJsonStore(filePath: string): Store {
       job.affectedCount = job.snapshots.length;
       job.snapshotCount = job.snapshots.length;
       job.hasSnapshot = job.snapshots.length > 0;
+      await save(db);
+    },
+    async replaceJobSnapshots(shop, jobId, snapshots) {
+      const db = await load();
+      const job = db.jobs.find((j) => j.id === jobId && j.shop === shop);
+      if (!job) return;
+      job.snapshots = snapshots;
+      job.snapshotCount = snapshots.length;
+      job.hasSnapshot = snapshots.length > 0;
       await save(db);
     },
     async claimJobRevert(shop, id, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
@@ -595,6 +642,28 @@ function createFirestoreStore(): Store {
       await db.collection('shops').doc(session.shop).set(normalized, { merge: true });
       shopCache.set(session.shop, { value: normalized, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
     },
+    async updateShopTokens(shop, patch) {
+      const updatedAt = new Date().toISOString();
+      const fields: Record<string, unknown> = {
+        accessToken: patch.accessToken,
+        refreshToken: patch.refreshToken,
+        tokenExpiresAt: patch.tokenExpiresAt,
+        refreshTokenExpiresAt: patch.refreshTokenExpiresAt,
+        updatedAt,
+      };
+      if (patch.scope !== undefined) {
+        fields.scope = patch.scope;
+      }
+      await db.collection('shops').doc(shop).set(fields, { merge: true });
+      shopCache.delete(shop);
+    },
+    async updateShopPlan(shop, plan) {
+      await db.collection('shops').doc(shop).set(
+        { plan: normalizePlan(plan), updatedAt: new Date().toISOString() },
+        { merge: true },
+      );
+      shopCache.delete(shop);
+    },
     async incrementMonthlyUsage(shop, month, delta) {
       if (delta <= 0) return;
       const shopRef = db.collection('shops').doc(shop);
@@ -758,6 +827,19 @@ function createFirestoreStore(): Store {
         affectedCount: merged.length,
         snapshotCount: merged.length,
         hasSnapshot: true,
+      });
+    },
+    async replaceJobSnapshots(shop, jobId, snapshots) {
+      const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(jobId);
+      const jobDoc = await jobRef.get();
+      if (!jobDoc.exists) return;
+      const createdAt = String(jobDoc.data()?.createdAt ?? new Date().toISOString());
+      const existing = await readFirestoreSnapshots(jobId);
+      const expiresAt = existing.expiresAt ?? Timestamp.fromMillis(Date.now() + 30 * DAY_MS);
+      await writeFirestoreSnapshots(jobId, shop, createdAt, expiresAt, snapshots);
+      await jobRef.update({
+        snapshotCount: snapshots.length,
+        hasSnapshot: snapshots.length > 0,
       });
     },
     async claimJobRevert(shop, id, leaseToken, ttlMs = DEFAULT_LEASE_TTL_MS) {
@@ -1087,6 +1169,36 @@ function createPgStore(connectionString: string): Store {
         ],
       );
     },
+    async updateShopTokens(shop, patch) {
+      await pool.query(
+        `UPDATE shops
+         SET access_token = $2,
+             scope = COALESCE($3, scope),
+             refresh_token = $4,
+             token_expires_at = $5,
+             refresh_token_expires_at = $6,
+             updated_at = $7
+         WHERE shop = $1`,
+        [
+          shop,
+          patch.accessToken,
+          patch.scope ?? null,
+          patch.refreshToken,
+          patch.tokenExpiresAt,
+          patch.refreshTokenExpiresAt,
+          new Date().toISOString(),
+        ],
+      );
+    },
+    async updateShopPlan(shop, plan) {
+      await pool.query(
+        `UPDATE shops
+         SET plan = $2,
+             updated_at = $3
+         WHERE shop = $1`,
+        [shop, normalizePlan(plan), new Date().toISOString()],
+      );
+    },
     async incrementMonthlyUsage(shop, month, delta) {
       if (delta <= 0) return;
       await pool.query(
@@ -1215,6 +1327,27 @@ function createPgStore(connectionString: string): Store {
                has_snapshot = TRUE
            WHERE id = $1 AND shop = $2`,
           [jobId, shop, newSnapshots.length],
+        );
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async replaceJobSnapshots(shop, jobId, snapshots) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('DELETE FROM price_snapshots WHERE job_id = $1', [jobId]);
+        await insertPgSnapshots(client, jobId, snapshots);
+        await client.query(
+          `UPDATE price_jobs
+           SET snapshot_count = $3,
+               has_snapshot = $4
+           WHERE id = $1 AND shop = $2`,
+          [jobId, shop, snapshots.length, snapshots.length > 0],
         );
         await client.query('COMMIT');
       } catch (err) {

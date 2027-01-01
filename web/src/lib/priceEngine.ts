@@ -62,37 +62,70 @@ export function formatMoneyAmount(value: number, currencyCode = 'USD'): string {
   return roundNonNegativeMoney(value, currencyCode).toFixed(decimals);
 }
 
+type ZeroDecimalSegment = readonly [start: number, step: number, max: number];
+
+// Strictly increasing charm-price lattices guarantee monotonic rounding and tight floor clamping.
+const ZERO_DECIMAL_CHARM_SEGMENTS: Record<
+  Exclude<CharmRounding, 'none'>,
+  readonly ZeroDecimalSegment[]
+> = {
+  '99': [
+    [9, 10, 79],
+    [90, 100, 9890],
+    [9900, 1000, Infinity],
+  ],
+  '95': [
+    [5, 10, 45],
+    [50, 100, 9450],
+    [9500, 1000, Infinity],
+  ],
+  '00': [
+    [10, 10, 90],
+    [100, 100, Infinity],
+  ],
+};
+
+function zeroDecimalCharmCeil(value: number, rounding: Exclude<CharmRounding, 'none'>): number {
+  const segs = ZERO_DECIMAL_CHARM_SEGMENTS[rounding];
+  for (const [start, step, max] of segs) {
+    if (value <= max) {
+      if (value <= start) return start;
+      return start + Math.ceil((value - start) / step) * step;
+    }
+  }
+  return Math.ceil(value);
+}
+
+function zeroDecimalCharmFloor(
+  value: number,
+  rounding: Exclude<CharmRounding, 'none'>,
+): number | null {
+  const segs = ZERO_DECIMAL_CHARM_SEGMENTS[rounding];
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const [start, step, max] = segs[i];
+    if (value >= start) {
+      if (value >= max) return max;
+      return start + Math.floor((value - start) / step) * step;
+    }
+  }
+  return null;
+}
+
 function clampToCharmFloor(
   floorPrice: number,
   rounding: CharmRounding,
   currencyCode: string,
 ): number {
+  if (rounding === 'none') {
+    const factor = 10 ** getCurrencyDecimals(currencyCode);
+    return roundMoney(Math.ceil(floorPrice * factor - 1e-9) / factor, currencyCode);
+  }
+  if (isZeroDecimalCurrency(currencyCode)) {
+    return zeroDecimalCharmCeil(floorPrice, rounding);
+  }
   const clamped = applyCharmRounding(floorPrice, rounding, currencyCode);
   if (clamped >= floorPrice) return clamped;
-  if (!isZeroDecimalCurrency(currencyCode)) {
-    return roundMoney(clamped + 1, currencyCode);
-  }
-  if (rounding === 'none') {
-    return Math.ceil(floorPrice);
-  }
-  if (rounding === '00') {
-    const step = floorPrice >= 100 ? 100 : 10;
-    return Math.ceil(floorPrice / step) * step;
-  }
-  const digit = rounding === '99' ? 9 : 5;
-  const tiers: Array<[number, number, number]> = [
-    [10, digit, 100],
-    [100, digit * 10, 1000],
-    [1000, digit * 100, Infinity],
-  ];
-  for (const [step, offset, upperBound] of tiers) {
-    if (floorPrice >= upperBound) continue;
-    const candidate = Math.max(offset, Math.ceil((floorPrice - offset) / step) * step + offset);
-    if (candidate >= floorPrice && candidate < upperBound) {
-      return candidate;
-    }
-  }
-  return Math.ceil(floorPrice);
+  return roundMoney(clamped + 1, currencyCode);
 }
 
 export function applyCharmRounding(
@@ -104,26 +137,10 @@ export function applyCharmRounding(
   const decimals = getCurrencyDecimals(currencyCode);
   if (decimals === 0) {
     const safePrice = Math.max(1, price);
-    if (rounding === '00') {
-      const step = safePrice >= 100 ? 100 : 10;
-      return Math.max(step, Math.round(safePrice / step) * step);
-    }
-    if (rounding === '99') {
-      if (safePrice >= 1000) {
-        return Math.max(900, Math.round((safePrice - 900) / 1000) * 1000 + 900);
-      }
-      if (safePrice >= 100) {
-        return Math.max(90, Math.round((safePrice - 90) / 100) * 100 + 90);
-      }
-      return Math.max(9, Math.round((safePrice - 9) / 10) * 10 + 9);
-    }
-    if (safePrice >= 1000) {
-      return Math.max(500, Math.round((safePrice - 500) / 1000) * 1000 + 500);
-    }
-    if (safePrice >= 100) {
-      return Math.max(50, Math.round((safePrice - 50) / 100) * 100 + 50);
-    }
-    return Math.max(5, Math.round((safePrice - 5) / 10) * 10 + 5);
+    const hi = zeroDecimalCharmCeil(safePrice, rounding);
+    const lo = zeroDecimalCharmFloor(safePrice, rounding);
+    if (lo === null) return hi;
+    return safePrice - lo < hi - safePrice ? lo : hi;
   }
   const whole = Math.max(0, Math.floor(price));
   if (rounding === '99') {

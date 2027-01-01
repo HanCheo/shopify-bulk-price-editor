@@ -109,6 +109,9 @@
   "val_snap_pro": "15 Batches · 30 Tage",
   "val_snap_scale": "25 Batches · 30 Tage",
   "val_included": "Inklusive",
+  "cta_plan_free": "Gratis-Sandbox testen",
+  "cta_plan_pro": "Mit Pro starten",
+  "cta_plan_paid": "Plan ansehen",
   "price_note": "Alle Preise in USD. Abrechnung, Upgrades und Kündigung laufen direkt über Shopify.",
   "studio_h2": "Inkbevel Studio",
   "studio_tag": "Fokussierte Shopify-Betriebs-Apps unter einem Dach.",
@@ -127,5 +130,6 @@
   "footer_copy": "Inkbevel Studio · inkbevel.com · Entwickelt für Shopify-Händler",
   "link_sandbox": "Live-Sandbox",
   "link_privacy": "Datenschutz",
+  "link_terms": "Nutzungsbedingungen",
   "link_support": "Support"
 }
