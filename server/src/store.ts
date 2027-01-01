@@ -51,7 +51,13 @@ export interface Store {
   upsertShop(session: ShopSession): Promise<void>;
   updateShopTokens(shop: string, patch: ShopTokenPatch): Promise<void>;
   updateShopPlan(shop: string, plan: PlanKey): Promise<void>;
-  incrementMonthlyUsage(shop: string, month: string, delta: number): Promise<void>;
+  reserveMonthlyUsage(
+    shop: string,
+    month: string,
+    delta: number,
+    limit: number | null,
+  ): Promise<{ allowed: boolean; used: number }>;
+  releaseMonthlyUsage(shop: string, month: string, delta: number): Promise<void>;
   deleteShop(shop: string): Promise<void>;
   getDemoCatalog(): Promise<ProductVariant[]>;
   saveDemoCatalog(variants: ProductVariant[]): Promise<void>;
@@ -214,16 +220,32 @@ function createJsonStore(filePath: string): Store {
       };
       await save(db);
     },
-    async incrementMonthlyUsage(shop, month, delta) {
-      if (delta <= 0) return;
+    async reserveMonthlyUsage(shop, month, delta, limit) {
+      if (delta <= 0) return { allowed: true, used: 0 };
       const db = await load();
       const s = db.shops[shop];
-      if (!s) return;
+      if (!s) return { allowed: true, used: 0 };
       const prev = s.usageMonth === month ? (s.monthlyVariantCount ?? 0) : 0;
+      if (limit !== null && prev + delta > limit) {
+        return { allowed: false, used: prev };
+      }
       db.shops[shop] = {
         ...s,
         usageMonth: month,
         monthlyVariantCount: prev + delta,
+        updatedAt: new Date().toISOString(),
+      };
+      await save(db);
+      return { allowed: true, used: prev + delta };
+    },
+    async releaseMonthlyUsage(shop, month, delta) {
+      if (delta <= 0) return;
+      const db = await load();
+      const s = db.shops[shop];
+      if (!s || s.usageMonth !== month) return;
+      db.shops[shop] = {
+        ...s,
+        monthlyVariantCount: Math.max(0, (s.monthlyVariantCount ?? 0) - delta),
         updatedAt: new Date().toISOString(),
       };
       await save(db);
@@ -538,7 +560,12 @@ function createFirestoreStore(): Store {
         const slice = Buffer.from(
           compressed.subarray(idx * SNAPSHOT_CHUNK_BYTES, (idx + 1) * SNAPSHOT_CHUNK_BYTES),
         );
-        batch.set(snapRef.collection('chunks').doc(docId), { index: idx, data: slice });
+        batch.set(snapRef.collection('chunks').doc(docId), {
+          index: idx,
+          shop,
+          expiresAt,
+          data: slice,
+        });
       }
       await batch.commit();
     }
@@ -583,6 +610,14 @@ function createFirestoreStore(): Store {
       ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
       snapshots: [],
     };
+  }
+
+  function isFirestoreNotFound(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const code = 'code' in err ? err.code : undefined;
+    if (code === 5 || code === '5' || code === 'NOT_FOUND') return true;
+    const message = 'message' in err ? err.message : undefined;
+    return typeof message === 'string' && message.includes('NOT_FOUND');
   }
 
   // Short-TTL in-memory cache avoids 3-5 redundant Firestore reads per API request
@@ -654,31 +689,73 @@ function createFirestoreStore(): Store {
       if (patch.scope !== undefined) {
         fields.scope = patch.scope;
       }
-      await db.collection('shops').doc(shop).set(fields, { merge: true });
+      try {
+        await db.collection('shops').doc(shop).update(fields);
+      } catch (err) {
+        if (!isFirestoreNotFound(err)) throw err;
+      }
       shopCache.delete(shop);
     },
     async updateShopPlan(shop, plan) {
-      await db.collection('shops').doc(shop).set(
-        { plan: normalizePlan(plan), updatedAt: new Date().toISOString() },
-        { merge: true },
-      );
+      try {
+        await db.collection('shops').doc(shop).update({
+          plan: normalizePlan(plan),
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        if (!isFirestoreNotFound(err)) throw err;
+      }
       shopCache.delete(shop);
     },
-    async incrementMonthlyUsage(shop, month, delta) {
+    async reserveMonthlyUsage(shop, month, delta, limit) {
+      if (delta <= 0) return { allowed: true, used: 0 };
+      const shopRef = db.collection('shops').doc(shop);
+      const res = await db.runTransaction(async (tx) => {
+        const doc = await tx.get(shopRef);
+        if (!doc.exists) return { allowed: true, used: 0, updated: null as ShopSession | null };
+        const d = doc.data() as ShopSession;
+        const prev = d.usageMonth === month ? Number(d.monthlyVariantCount ?? 0) : 0;
+        if (limit !== null && prev + delta > limit) {
+          return { allowed: false, used: prev, updated: null as ShopSession | null };
+        }
+        const nextCount = prev + delta;
+        const updatedAt = new Date().toISOString();
+        tx.update(shopRef, { usageMonth: month, monthlyVariantCount: nextCount, updatedAt });
+        return {
+          allowed: true,
+          used: nextCount,
+          updated: {
+            shop: d.shop ?? shop,
+            accessToken: d.accessToken,
+            scope: d.scope ?? '',
+            plan: normalizePlan(d.plan),
+            installedAt: d.installedAt,
+            updatedAt,
+            refreshToken: d.refreshToken ?? null,
+            tokenExpiresAt: d.tokenExpiresAt ?? null,
+            refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
+            monthlyVariantCount: nextCount,
+            usageMonth: month,
+          } satisfies ShopSession,
+        };
+      });
+      if (res.updated) {
+        shopCache.set(shop, { value: res.updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      }
+      return { allowed: res.allowed, used: res.used };
+    },
+    async releaseMonthlyUsage(shop, month, delta) {
       if (delta <= 0) return;
       const shopRef = db.collection('shops').doc(shop);
       const updated = await db.runTransaction(async (tx) => {
         const doc = await tx.get(shopRef);
         if (!doc.exists) return null;
         const d = doc.data() as ShopSession;
-        const prev = d.usageMonth === month ? Number(d.monthlyVariantCount ?? 0) : 0;
-        const nextCount = prev + delta;
+        if (d.usageMonth !== month) return null;
+        const prev = Number(d.monthlyVariantCount ?? 0);
+        const nextCount = Math.max(0, prev - delta);
         const updatedAt = new Date().toISOString();
-        tx.set(
-          shopRef,
-          { usageMonth: month, monthlyVariantCount: nextCount, updatedAt },
-          { merge: true },
-        );
+        tx.update(shopRef, { monthlyVariantCount: nextCount, updatedAt });
         return {
           shop: d.shop ?? shop,
           accessToken: d.accessToken,
@@ -710,6 +787,11 @@ function createFirestoreStore(): Store {
       }
       if (snapSnap.docs.length > 0) {
         await commitDeletes(snapSnap.docs.map((d) => d.ref));
+      }
+
+      const orphanChunks = await db.collectionGroup('chunks').where('shop', '==', shop).get();
+      if (orphanChunks.docs.length > 0) {
+        await commitDeletes(orphanChunks.docs.map((d) => d.ref));
       }
 
       const schedSnap = await db.collection('schedules').where('shop', '==', shop).get();
@@ -891,9 +973,16 @@ function createFirestoreStore(): Store {
       const snapRef = db.collection('job_snapshots').doc(id);
       const snapDoc = await snapRef.get();
       if (snapDoc.exists) {
-        await snapRef.update({
-          expiresAt: Timestamp.fromMillis(Date.now() + REVERTED_GRACE_MS),
-        });
+        const revertedExpiresAt = Timestamp.fromMillis(Date.now() + REVERTED_GRACE_MS);
+        await snapRef.update({ expiresAt: revertedExpiresAt });
+        const chunkRefs = await snapRef.collection('chunks').listDocuments();
+        for (let i = 0; i < chunkRefs.length; i += FIRESTORE_BATCH_LIMIT) {
+          const batch = db.batch();
+          for (const ref of chunkRefs.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
+            batch.update(ref, { expiresAt: revertedExpiresAt });
+          }
+          await batch.commit();
+        }
       }
     },
     async pruneSnapshots(shop, limits, protectedJobIds) {
@@ -1199,17 +1288,43 @@ function createPgStore(connectionString: string): Store {
         [shop, normalizePlan(plan), new Date().toISOString()],
       );
     },
-    async incrementMonthlyUsage(shop, month, delta) {
-      if (delta <= 0) return;
-      await pool.query(
+    async reserveMonthlyUsage(shop, month, delta, limit) {
+      if (delta <= 0) return { allowed: true, used: 0 };
+      const res = await pool.query<{ monthly_variant_count: number }>(
         `UPDATE shops
          SET monthly_variant_count = CASE
                WHEN usage_month = $2 THEN monthly_variant_count + $3
                ELSE $3
              END,
              usage_month = $2,
+             updated_at = $5
+         WHERE shop = $1
+           AND (
+             $4::int IS NULL
+             OR (CASE WHEN usage_month = $2 THEN monthly_variant_count ELSE 0 END) + $3 <= $4
+           )
+         RETURNING monthly_variant_count`,
+        [shop, month, delta, limit, new Date().toISOString()],
+      );
+      if (res.rows.length > 0) {
+        return { allowed: true, used: Number(res.rows[0].monthly_variant_count) };
+      }
+      const cur = await pool.query<{ usage_month: string | null; monthly_variant_count: number }>(
+        'SELECT usage_month, monthly_variant_count FROM shops WHERE shop = $1',
+        [shop],
+      );
+      if (cur.rows.length === 0) return { allowed: true, used: 0 };
+      const used =
+        cur.rows[0].usage_month === month ? Number(cur.rows[0].monthly_variant_count ?? 0) : 0;
+      return { allowed: false, used };
+    },
+    async releaseMonthlyUsage(shop, month, delta) {
+      if (delta <= 0) return;
+      await pool.query(
+        `UPDATE shops
+         SET monthly_variant_count = GREATEST(0, monthly_variant_count - $3),
              updated_at = $4
-         WHERE shop = $1`,
+         WHERE shop = $1 AND usage_month = $2`,
         [shop, month, delta, new Date().toISOString()],
       );
     },

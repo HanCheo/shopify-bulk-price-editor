@@ -16,6 +16,7 @@ import {
   applyBulkPriceJob,
   applyBulkTagJob,
   applyMarketPriceJob,
+  getActiveWeeklyWindowKey,
   getCatalogForShop,
   getMarketsForShop,
   isPlanEnforced,
@@ -354,14 +355,53 @@ function validatePriceRule(rule: unknown): string | null {
       return 'compareAtPct must be a non-negative finite number';
     }
   }
-  if (r.minMarginPct !== undefined && r.minMarginPct !== null) {
+  const marginFloor =
+    r.marginFloorPct !== undefined && r.marginFloorPct !== null ? r.marginFloorPct : undefined;
+  if (marginFloor !== undefined) {
     if (
-      typeof r.minMarginPct !== 'number' ||
-      !Number.isFinite(r.minMarginPct) ||
-      r.minMarginPct < 0 ||
-      r.minMarginPct >= 100
+      typeof marginFloor !== 'number' ||
+      !Number.isFinite(marginFloor) ||
+      marginFloor < 0 ||
+      marginFloor >= 99
     ) {
-      return 'minMarginPct must be between 0 and 99.99';
+      return 'marginFloorPct must be a finite number between 0 and 98.99';
+    }
+  }
+  const paymentFeePct =
+    r.paymentFeePct !== undefined && r.paymentFeePct !== null ? r.paymentFeePct : undefined;
+  if (paymentFeePct !== undefined) {
+    if (
+      typeof paymentFeePct !== 'number' ||
+      !Number.isFinite(paymentFeePct) ||
+      paymentFeePct < 0 ||
+      paymentFeePct >= 99
+    ) {
+      return 'paymentFeePct must be a finite number between 0 and 98.99';
+    }
+  }
+  if (
+    marginFloor !== undefined &&
+    paymentFeePct !== undefined &&
+    marginFloor + paymentFeePct >= 99
+  ) {
+    return 'marginFloorPct + paymentFeePct must be less than 99';
+  }
+  if (r.paymentFeeFixed !== undefined && r.paymentFeeFixed !== null) {
+    if (
+      typeof r.paymentFeeFixed !== 'number' ||
+      !Number.isFinite(r.paymentFeeFixed) ||
+      r.paymentFeeFixed < 0
+    ) {
+      return 'paymentFeeFixed must be a non-negative finite number';
+    }
+  }
+  if (r.shippingCost !== undefined && r.shippingCost !== null) {
+    if (
+      typeof r.shippingCost !== 'number' ||
+      !Number.isFinite(r.shippingCost) ||
+      r.shippingCost < 0
+    ) {
+      return 'shippingCost must be a non-negative finite number';
     }
   }
   if (r.marginFloorMode !== undefined && (typeof r.marginFloorMode !== 'string' || !VALID_MARGIN_MODES.has(r.marginFloorMode))) {
@@ -384,22 +424,44 @@ function validatePriceRule(rule: unknown): string | null {
   return null;
 }
 
-function validateTagRule(rule: unknown): string | null {
+function parseTagRule(rule: unknown): { normalized?: TagRule; error?: string } {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
-    return 'rule object is required';
+    return { error: 'rule object is required' };
   }
   const r = rule as Record<string, unknown>;
   if (typeof r.op !== 'string' || !VALID_TAG_OPS.has(r.op)) {
-    return 'Invalid tag rule operation';
+    return { error: 'Invalid tag rule operation' };
   }
-  if (r.op === 'replace') {
+  const op = r.op as TagRule['op'];
+  if (op === 'replace') {
     if (typeof r.replaceFrom !== 'string' || !r.replaceFrom.trim() || typeof r.replaceTo !== 'string') {
-      return 'replaceFrom and replaceTo strings are required for tag replacement';
+      return { error: 'replaceFrom and replaceTo strings are required for tag replacement' };
     }
-  } else if (typeof r.tagsInput !== 'string' || !r.tagsInput.trim()) {
-    return 'tagsInput is required';
+    return {
+      normalized: {
+        op,
+        tags: [],
+        replaceFrom: r.replaceFrom.trim(),
+        replaceTo: r.replaceTo.trim(),
+      },
+    };
   }
-  return null;
+  let tags: string[] = [];
+  if (Array.isArray(r.tags)) {
+    if (r.tags.some((t) => typeof t !== 'string')) {
+      return { error: 'tags must be an array of strings' };
+    }
+    tags = (r.tags as string[]).map((t) => t.trim()).filter(Boolean);
+  } else if (typeof r.tagsInput === 'string') {
+    tags = r.tagsInput
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+  }
+  if (tags.length === 0) {
+    return { error: 'At least one tag is required' };
+  }
+  return { normalized: { op, tags } };
 }
 
 function validateMarketPriceRule(rule: unknown): string | null {
@@ -821,7 +883,7 @@ app.post('/api/webhooks/:topic', async (req, res) => {
     return;
   }
 
-  const shop = req.header('X-Shopify-Shop-Domain') ?? '';
+  const shop = (req.header('X-Shopify-Shop-Domain') ?? '').trim().toLowerCase();
   const topic = req.params.topic;
   if ((topic === 'uninstalled' || topic === 'shop-redact') && shop) {
     billingPlanCache.delete(shop);
@@ -937,11 +999,11 @@ app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
   const { title, filter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
-    rule: TagRule;
+    rule: unknown;
   };
-  const ruleError = validateTagRule(rule);
-  if (ruleError) {
-    res.status(400).json({ error: ruleError });
+  const { normalized: normalizedRule, error: ruleError } = parseTagRule(rule);
+  if (ruleError || !normalizedRule) {
+    res.status(400).json({ error: ruleError ?? 'Invalid tag rule' });
     return;
   }
   try {
@@ -949,7 +1011,7 @@ app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
       shop,
       title: title?.trim() || 'Bulk Tag Update',
       filter: filter ?? {},
-      rule,
+      rule: normalizedRule,
       sessionToken,
     });
     res.json({ job });
@@ -1054,6 +1116,12 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
   if (isPlanEnforced()) {
     const session = await store.getShop(shop, { bypassCache: true });
     const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+    if (rule.unitCostOp && rule.unitCostOp !== 'keep' && !limits.allowCostEditor) {
+      res.status(402).json({
+        error: 'Unit cost editing requires Inkbevel Price Scale.',
+      });
+      return;
+    }
     if (scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
       res.status(402).json({
         error: `${limits.name} does not include recurring weekly schedules. Upgrade to Inkbevel Price Pro or Scale.`,
@@ -1184,6 +1252,13 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
     res.status(400).json({ error: 'title, valid startsAt, and positive value are required' });
     return;
   }
+  if (input.endsAt) {
+    const endsMs = new Date(input.endsAt).getTime();
+    if (Number.isNaN(endsMs) || endsMs <= new Date(input.startsAt).getTime()) {
+      res.status(400).json({ error: 'endsAt must be a valid timestamp later than startsAt' });
+      return;
+    }
+  }
   if (input.valueType !== 'percentage' && input.valueType !== 'amount') {
     res.status(400).json({ error: 'Invalid discount valueType' });
     return;
@@ -1257,7 +1332,7 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
       startsAt: new Date(input.startsAt).toISOString(),
       endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
       combinesWith: input.combinesWith,
-      summary: summarizeAutoDiscount(input),
+      summary: summarizeAutoDiscount(input, 'USD'),
     };
     await store.saveDemoDiscounts([discount, ...existingDemo]);
     res.json({ discount });
@@ -1346,7 +1421,11 @@ app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) =
   }
   try {
     if (action === 'start') {
-      const updated = await activateScheduledSale(store, sale, sessionToken);
+      const windowKey =
+        sale.scheduleType === 'weekly'
+          ? (getActiveWeeklyWindowKey(new Date(), sale) ?? 'manual')
+          : undefined;
+      const updated = await activateScheduledSale(store, sale, sessionToken, windowKey);
       res.json({ schedule: updated });
       return;
     }

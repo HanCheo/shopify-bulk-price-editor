@@ -396,7 +396,9 @@ export function computePriceChange(
 }
 
 export function computeTagChange(variant: ProductVariant, rule: TagRule): SnapshotItem {
-  const cleanTags = rule.tags.map((t) => t.trim()).filter(Boolean);
+  const cleanTags = (Array.isArray(rule.tags) ? rule.tags : [])
+    .map((t) => t.trim())
+    .filter(Boolean);
   let next = [...variant.tags];
 
   if (rule.op === 'add') {
@@ -485,5 +487,6 @@ export function summarizeTagRule(rule: TagRule): string {
   if (rule.op === 'replace') {
     return `Replace "${rule.replaceFrom ?? ''}" -> "${rule.replaceTo ?? ''}"`;
   }
-  return `${rule.op === 'add' ? 'Add' : 'Remove'} tags: ${rule.tags.join(', ')}`;
+  const tags = Array.isArray(rule.tags) ? rule.tags : [];
+  return `${rule.op === 'add' ? 'Add' : 'Remove'} tags: ${tags.join(', ')}`;
 }

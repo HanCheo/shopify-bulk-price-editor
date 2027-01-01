@@ -134,6 +134,15 @@ resource "google_firestore_field" "snapshot_ttl" {
   ttl_config {}
 }
 
+resource "google_firestore_field" "snapshot_chunk_ttl" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "chunks"
+  field      = "expiresAt"
+
+  ttl_config {}
+}
+
 resource "google_project_iam_member" "runtime_firestore" {
   project = var.project_id
   role    = "roles/datastore.user"

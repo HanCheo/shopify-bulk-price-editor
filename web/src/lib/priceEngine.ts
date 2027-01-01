@@ -322,10 +322,14 @@ export function computePriceChange(
   let guardrail: 'none' | 'skipped' | 'clamped' = 'none';
 
   let newCost = variant.unitCost;
-  const costVal = Number.isFinite(rule.unitCostValue) ? rule.unitCostValue : 0;
-  if (rule.unitCostOp === 'set' && costVal >= 0) {
+  const costVal = Number.isFinite(rule.unitCostValue) ? Number(rule.unitCostValue) : NaN;
+  if (rule.unitCostOp === 'set' && Number.isFinite(costVal) && costVal >= 0) {
     newCost = roundNonNegativeMoney(costVal, currencyCode);
-  } else if (rule.unitCostOp === 'adjust_pct' && variant.unitCost !== null) {
+  } else if (
+    rule.unitCostOp === 'adjust_pct' &&
+    variant.unitCost !== null &&
+    Number.isFinite(costVal)
+  ) {
     newCost = roundNonNegativeMoney(variant.unitCost * (1 + costVal / 100), currencyCode);
   }
 
@@ -786,18 +790,22 @@ export function summarizeTagRule(rule: TagRule, lang: UiLocale = 'en'): string {
     : `${rule.op === 'add' ? 'Add' : 'Remove'} [${rule.tagsInput}]`;
 }
 
+export function escapeCsvCell(val: string | number | null | undefined): string {
+  const raw = val === null || val === undefined ? '' : String(val);
+  const trimmedStart = raw.trimStart();
+  const needsFormulaPrefix =
+    /^[\t\r]/.test(raw) ||
+    /^[=+@]/.test(trimmedStart) ||
+    (trimmedStart.startsWith('-') && !/^-?\d+(?:\.\d+)?%?$/.test(raw.trim()));
+  const safe = needsFormulaPrefix ? `'${raw}` : raw;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
 export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number | null | undefined>>): void {
-  const escapeCell = (val: string | number | null | undefined) => {
-    const raw = val === null || val === undefined ? '' : String(val);
-    const needsFormulaPrefix =
-      /^[=+@\t\r]/.test(raw) || (raw.startsWith('-') && !/^-?\d+(?:\.\d+)?%?$/.test(raw.trim()));
-    const safe = needsFormulaPrefix ? `'${raw}` : raw;
-    if (/[",\n\r]/.test(safe)) {
-      return `"${safe.replace(/"/g, '""')}"`;
-    }
-    return safe;
-  };
-  const lines = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))];
+  const lines = [headers.map(escapeCsvCell).join(','), ...rows.map((r) => r.map(escapeCsvCell).join(','))];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

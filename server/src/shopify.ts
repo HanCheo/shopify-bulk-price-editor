@@ -342,12 +342,34 @@ export async function getValidAccessToken(
       rotated = await refreshOfflineAccessToken(shop, latest.refreshToken);
     } catch (err) {
       if (err instanceof TokenHttpError && err.status === 401) {
-        if (!sessionToken) {
-          throw new Error(
-            `Shopify offline refresh token rejected (401) for ${shop}; re-open Inkbevel Price in Shopify Admin to re-authenticate`,
-          );
+        const reloaded = await store.getShop(shop, { bypassCache: true });
+        if (
+          reloaded &&
+          reloaded.accessToken !== latest.accessToken &&
+          !isExpiringSoon(reloaded.tokenExpiresAt)
+        ) {
+          return reloaded.accessToken;
         }
-        rotated = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
+        let retryRotated: OfflineTokenResult | null = null;
+        if (reloaded?.refreshToken && reloaded.refreshToken !== latest.refreshToken) {
+          try {
+            retryRotated = await refreshOfflineAccessToken(shop, reloaded.refreshToken);
+          } catch (retryErr) {
+            if (!(retryErr instanceof TokenHttpError && retryErr.status === 401)) {
+              throw retryErr;
+            }
+          }
+        }
+        if (retryRotated) {
+          rotated = retryRotated;
+        } else {
+          if (!sessionToken) {
+            throw new Error(
+              `Shopify offline refresh token rejected (401) for ${shop}; re-open Inkbevel Price in Shopify Admin to re-authenticate`,
+            );
+          }
+          rotated = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
+        }
       } else {
         throw err;
       }
@@ -367,6 +389,16 @@ export async function getValidAccessToken(
 
   tokenRefreshLocks.set(shop, refreshPromise);
   return refreshPromise;
+}
+
+export class ShopifyGraphqlError extends Error {
+  readonly codes: string[];
+
+  constructor(message: string, codes: string[]) {
+    super(message);
+    this.name = 'ShopifyGraphqlError';
+    this.codes = codes;
+  }
 }
 
 interface GraphqlResponse<T> {
@@ -426,7 +458,10 @@ export async function shopifyGraphql<T>(
       await delay(waitMs);
       return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
     }
-    throw new Error(json.errors.map((e) => e.message).join('; '));
+    const codes = json.errors
+      .map((e) => e.extensions?.code)
+      .filter((c): c is string => typeof c === 'string' && c.length > 0);
+    throw new ShopifyGraphqlError(json.errors.map((e) => e.message).join('; '), codes);
   }
 
   if (available !== undefined && available < restoreRate * 1.5) {

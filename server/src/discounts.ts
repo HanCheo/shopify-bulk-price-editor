@@ -263,7 +263,7 @@ export async function createShopifyAutoDiscount(
       startsAt: new Date(input.startsAt).toISOString(),
       endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
       combinesWith: input.combinesWith,
-      summary: summarizeAutoDiscount(input),
+      summary: summarizeAutoDiscount(input, currencyCode),
     }
   );
 }
