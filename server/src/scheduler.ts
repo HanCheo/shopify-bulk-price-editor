@@ -583,7 +583,8 @@ export async function revertJob(
   sessionToken?: string,
 ): Promise<PriceJob | null> {
   const job = await store.getJob(shop, jobId);
-  if (!job || job.status === 'reverted') return job;
+  if (!job || job.shop !== shop) return null;
+  if (job.status === 'reverted') return job;
 
   if (job.affectedCount > 0 && (!job.hasSnapshot || job.snapshots.length === 0)) {
     throw new Error('Rollback snapshot has expired and is no longer available for this job');
@@ -919,6 +920,8 @@ export async function runSchedulerTick(store: Store): Promise<{
   const syncShops = new Set<string>();
   const pruneShops = new Set<string>();
   const isHourlyPrune = nowDate.getUTCMinutes() === 0;
+  // Webhooks (products/create, products/update) handle real-time sync; poll every 15m as fallback.
+  const isPeriodicSync = nowDate.getUTCMinutes() % 15 === 0;
   let started = 0;
   let reverted = 0;
 
@@ -960,7 +963,12 @@ export async function runSchedulerTick(store: Store): Promise<{
       pruneShops.add(sale.shop);
     }
     const stillActive = (sale.status === 'active' && !becameReverted) || becameActive;
-    if (stillActive && sale.syncNewProducts && (sale.jobId || becameActive)) {
+    if (
+      stillActive &&
+      sale.syncNewProducts &&
+      (sale.jobId || becameActive) &&
+      (becameActive || isPeriodicSync)
+    ) {
       syncShops.add(sale.shop);
     }
   }

@@ -84,13 +84,16 @@ export default function App() {
     tagRule?: TagRule | null,
   ) {
     await withAction(async () => {
-      let next = await runBulkPriceEdit({ title, targets, rule });
+      let next = await runBulkPriceEdit({ title, targets, rule }, workspace);
       if (tagRule && (tagRule.tagsInput.trim() || tagRule.replaceFrom.trim())) {
-        next = await runBulkTagEdit({
-          title: `${title} (tags)`,
-          targets,
-          rule: tagRule,
-        });
+        next = await runBulkTagEdit(
+          {
+            title: `${title} (tags)`,
+            targets,
+            rule: tagRule,
+          },
+          next,
+        );
       }
       return next;
     }, t(
@@ -101,7 +104,7 @@ export default function App() {
 
   async function handleTagApply(title: string, targets: ProductVariant[], rule: TagRule) {
     await withAction(
-      () => runBulkTagEdit({ title, targets, rule }),
+      () => runBulkTagEdit({ title, targets, rule }, workspace),
       t(
         `Updated tags across ${targets.length} variants with rollback snapshot.`,
         `${targets.length}개 옵션의 태그를 수정하고 복원 스냅샷을 저장했습니다.`,
@@ -126,7 +129,7 @@ export default function App() {
     autoRevert: boolean;
   }) {
     await withAction(
-      () => createScheduledCampaign(params),
+      () => createScheduledCampaign(params, workspace),
       t(
         `Scheduled flash sale "${params.name}" for ${params.targets.length} variants.`,
         `"${params.name}" 타임세일을 ${params.targets.length}개 옵션에 예약했습니다.`,
@@ -141,7 +144,7 @@ export default function App() {
         : action === 'revert'
           ? t('Flash sale ended and all prices auto-reverted.', '타임세일을 종료하고 모든 가격을 자동 복원했습니다.')
           : t('Scheduled flash sale removed.', '예약된 타임세일을 삭제했습니다.');
-    await withAction(() => triggerScheduleAction(id, action), label);
+    await withAction(() => triggerScheduleAction(id, action, workspace), label);
   }
 
   async function handleMarketPriceApply(params: {
@@ -151,7 +154,7 @@ export default function App() {
     rule: MarketPriceRule;
   }) {
     await withAction(
-      () => runMarketPriceEdit(params),
+      () => runMarketPriceEdit(params, workspace),
       t(
         `Updated market prices for ${params.targets.length} variants and recorded rollback snapshot.`,
         `${params.targets.length}개 옵션의 마켓 가격을 수정하고 복원 스냅샷을 저장했습니다.`,
@@ -161,7 +164,7 @@ export default function App() {
 
   async function handleCreateDiscount(input: CreateAutoDiscountInput) {
     await withAction(
-      () => createAutoDiscount(input),
+      () => createAutoDiscount(input, workspace),
       t(
         `Created automatic discount "${input.title}".`,
         `"${input.title}" 자동 할인을 생성했습니다.`,
@@ -179,12 +182,12 @@ export default function App() {
         : action === 'deactivate'
           ? t('Automatic discount deactivated.', '자동 할인을 비활성화했습니다.')
           : t('Automatic discount deleted.', '자동 할인을 삭제했습니다.');
-    await withAction(() => triggerAutoDiscountAction(id, action), label);
+    await withAction(() => triggerAutoDiscountAction(id, action, workspace), label);
   }
 
   async function handleRevertJob(jobId: string) {
     await withAction(
-      () => revertHistoryJob(jobId),
+      () => revertHistoryJob(jobId, workspace),
       t(
         'Restored all affected variants to their exact pre-job snapshot.',
         '영향받은 모든 옵션을 작업 전 스냅샷으로 복원했습니다.',

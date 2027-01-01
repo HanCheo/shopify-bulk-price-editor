@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Globe, RotateCcw } from 'lucide-react';
 import { useLocale } from '../lib/i18n';
 import {
@@ -31,6 +31,8 @@ interface Props {
   }) => Promise<void>;
   onOpenPlans: () => void;
 }
+
+const PREVIEW_PAGE_SIZE = 100;
 
 const DEFAULT_MARKET_RULE: MarketPriceRule = {
   mode: 'apply',
@@ -65,9 +67,27 @@ export function MarketPriceEditorView({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [rule, setRule] = useState<MarketPriceRule>(DEFAULT_MARKET_RULE);
   const [jobTitle, setJobTitle] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
 
   const selectedMarket =
     markets.find((m) => m.priceListId === selectedPriceListId) ?? markets[0] ?? null;
+
+  const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
+  const activeTargets = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+    [filtered, selectedIds],
+  );
+
+  const { previews, fixedCount } = useMemo(() => {
+    if (!selectedMarket) return { previews: [], fixedCount: 0 };
+    let fixed = 0;
+    const items = activeTargets.map((variant) => {
+      const snapshot = computeMarketPriceSnapshot(variant, selectedMarket, rule);
+      if (snapshot.prevMarketFixed) fixed++;
+      return { variant, snapshot };
+    });
+    return { previews: items, fixedCount: fixed };
+  }, [activeTargets, selectedMarket, rule]);
 
   if (!selectedMarket) {
     return (
@@ -86,16 +106,13 @@ export function MarketPriceEditorView({
     );
   }
 
-  const filtered = filterVariants(variants, filter);
-  const activeTargets =
-    selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered;
+  const visiblePreviews = previews.slice(0, visibleCount);
+  const remainingCount = Math.max(0, previews.length - visiblePreviews.length);
 
-  const previews = activeTargets.map((variant) => ({
-    variant,
-    snapshot: computeMarketPriceSnapshot(variant, selectedMarket, rule),
-  }));
-
-  const fixedCount = previews.filter((p) => p.snapshot.prevMarketFixed).length;
+  function handleFilterChange(next: FilterSpec) {
+    setFilter(next);
+    setVisibleCount(PREVIEW_PAGE_SIZE);
+  }
   const summaryText = summarizeMarketPriceRule(
     rule,
     selectedMarket.title,
@@ -132,7 +149,7 @@ export function MarketPriceEditorView({
         filtered={filtered}
         selectedIds={selectedIds}
         filter={filter}
-        onChange={setFilter}
+        onChange={handleFilterChange}
         onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
       />
@@ -404,7 +421,7 @@ export function MarketPriceEditorView({
                   </tr>
                 </thead>
                 <tbody>
-                  {previews.map(({ variant, snapshot }) => {
+                  {visiblePreviews.map(({ variant, snapshot }) => {
                     const delta = snapshot.newPrice - snapshot.prevPrice;
                     const deltaPct = snapshot.prevPrice > 0 ? (delta / snapshot.prevPrice) * 100 : 0;
 
@@ -468,6 +485,26 @@ export function MarketPriceEditorView({
                   })}
                 </tbody>
               </table>
+              {remainingCount > 0 && (
+                <div className="table-more-bar">
+                  <span className="product-meta tabular">
+                    {t(
+                      `Showing ${visiblePreviews.length} of ${previews.length} variants`,
+                      `${previews.length}개 중 ${visiblePreviews.length}개 표시`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                  >
+                    {t(
+                      `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                      `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>

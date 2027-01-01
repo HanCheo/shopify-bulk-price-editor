@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertTriangle, Check, ShieldCheck, Tag } from 'lucide-react';
 import { useLocale } from '../lib/i18n';
 import {
@@ -22,6 +22,8 @@ interface Props {
   onApply: (title: string, targets: ProductVariant[], rule: PriceRule, tagRule?: TagRule | null) => Promise<void>;
   onOpenPlans: () => void;
 }
+
+const PREVIEW_PAGE_SIZE = 100;
 
 const DEFAULT_RULE: PriceRule = {
   op: 'decrease_pct',
@@ -49,36 +51,53 @@ export function PriceEditorView({
   const [rule, setRule] = useState<PriceRule>(DEFAULT_RULE);
   const [companionTagRule, setCompanionTagRule] = useState<TagRule | null>(null);
   const [jobTitle, setJobTitle] = useState('');
+  const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
 
-  const filtered = filterVariants(variants, filter);
-  const activeTargets =
-    selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered;
+  const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
+  const activeTargets = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+    [filtered, selectedIds],
+  );
 
-  const previews = activeTargets.map((v) => ({
-    variant: v,
-    diff: computePriceChange(v, rule),
-  }));
-
-  let negativeMarginCount = 0;
-  let protectedCount = 0;
-  let profitProtected = 0;
-
-  for (const { variant, diff } of previews) {
-    const mAfter = calcMarginPct(diff.newPrice, diff.newCost);
-    if (mAfter !== null && mAfter < 0) negativeMarginCount++;
-    if (diff.guardrail === 'clamped' || diff.guardrail === 'skipped') {
-      protectedCount++;
-      if (diff.unclampedPrice !== undefined && diff.newPrice > diff.unclampedPrice) {
-        profitProtected += diff.newPrice - diff.unclampedPrice;
+  const { previews, negativeMarginCount, protectedCount, profitProtected } = useMemo(() => {
+    const items = activeTargets.map((v) => ({
+      variant: v,
+      diff: computePriceChange(v, rule),
+    }));
+    let neg = 0;
+    let prot = 0;
+    let saved = 0;
+    for (const { diff } of items) {
+      const mAfter = calcMarginPct(diff.newPrice, diff.newCost);
+      if (mAfter !== null && mAfter < 0) neg++;
+      if (diff.guardrail === 'clamped' || diff.guardrail === 'skipped') {
+        prot++;
+        if (diff.unclampedPrice !== undefined && diff.newPrice > diff.unclampedPrice) {
+          saved += diff.newPrice - diff.unclampedPrice;
+        }
       }
     }
-    void variant;
+    return {
+      previews: items,
+      negativeMarginCount: neg,
+      protectedCount: prot,
+      profitProtected: saved,
+    };
+  }, [activeTargets, rule]);
+
+  const visiblePreviews = previews.slice(0, visibleCount);
+  const remainingCount = Math.max(0, previews.length - visiblePreviews.length);
+
+  function handleFilterChange(next: FilterSpec) {
+    setFilter(next);
+    setVisibleCount(PREVIEW_PAGE_SIZE);
   }
 
   function handleCommandParsed(parsed: ParsedCommand, rawCommand: string) {
     if (Object.keys(parsed.filter).length > 0) {
       setFilter({ ...EMPTY_FILTER, ...parsed.filter });
       setSelectedIds(new Set());
+      setVisibleCount(PREVIEW_PAGE_SIZE);
     }
     if (Object.keys(parsed.rule).length > 0) {
       setRule((prev) => ({ ...prev, ...parsed.rule }));
@@ -107,7 +126,7 @@ export function PriceEditorView({
         filtered={filtered}
         selectedIds={selectedIds}
         filter={filter}
-        onChange={setFilter}
+        onChange={handleFilterChange}
         onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
       />
@@ -405,7 +424,7 @@ export function PriceEditorView({
                   </tr>
                 </thead>
                 <tbody>
-                  {previews.map(({ variant, diff }) => {
+                  {visiblePreviews.map(({ variant, diff }) => {
                     const delta = diff.newPrice - diff.prevPrice;
                     const deltaPct = diff.prevPrice > 0 ? (delta / diff.prevPrice) * 100 : 0;
                     const mBefore = calcMarginPct(diff.prevPrice, diff.prevCost);
@@ -499,6 +518,26 @@ export function PriceEditorView({
                   })}
                 </tbody>
               </table>
+              {remainingCount > 0 && (
+                <div className="table-more-bar">
+                  <span className="product-meta tabular">
+                    {t(
+                      `Showing ${visiblePreviews.length} of ${previews.length} variants`,
+                      `${previews.length}개 중 ${visiblePreviews.length}개 표시`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                  >
+                    {t(
+                      `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                      `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>

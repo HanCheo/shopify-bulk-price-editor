@@ -45,19 +45,35 @@ export function filterVariants(
   const maxMargin = parseOptNum(filter.maxMarginPct);
   const multiTags = (filter.tags ?? []).map((t) => t.trim()).filter(Boolean);
   const excludeTag = (filter.excludeTag ?? '').trim();
+  const variantIdSet =
+    filter.variantIds && filter.variantIds.length > 0 ? new Set(filter.variantIds) : null;
 
   return variants.filter((v) => {
-    if (filter.variantIds && filter.variantIds.length > 0 && !filter.variantIds.includes(v.id)) {
-      return false;
-    }
-    if (q) {
-      const hay = `${v.productTitle} ${v.variantTitle} ${v.sku} ${v.vendor} ${v.tags.join(' ')}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    if (filter.collection && !v.collections.includes(filter.collection)) return false;
+    if (variantIdSet && !variantIdSet.has(v.id)) return false;
     if (filter.vendor && v.vendor !== filter.vendor) return false;
     if (filter.productType && v.productType !== filter.productType) return false;
     if (filter.status && v.status !== filter.status) return false;
+    if (minP !== null && v.price < minP) return false;
+    if (maxP !== null && v.price > maxP) return false;
+    if (minInv !== null && (v.inventoryQuantity === undefined || v.inventoryQuantity < minInv)) {
+      return false;
+    }
+    if (maxInv !== null && (v.inventoryQuantity === undefined || v.inventoryQuantity > maxInv)) {
+      return false;
+    }
+    if (filter.hasCompareAt === 'yes' && (v.compareAtPrice === null || v.compareAtPrice <= 0)) {
+      return false;
+    }
+    if (filter.hasCompareAt === 'no' && v.compareAtPrice !== null && v.compareAtPrice > 0) {
+      return false;
+    }
+    if (minMargin !== null || maxMargin !== null) {
+      const marginPct = calcMarginPct(v.price, v.unitCost);
+      if (marginPct === null) return false;
+      if (minMargin !== null && marginPct < minMargin) return false;
+      if (maxMargin !== null && marginPct > maxMargin) return false;
+    }
+    if (filter.collection && !v.collections.includes(filter.collection)) return false;
     if (filter.tag && !v.tags.includes(filter.tag)) return false;
     if (multiTags.length > 0) {
       const match =
@@ -67,25 +83,9 @@ export function filterVariants(
       if (!match) return false;
     }
     if (excludeTag && v.tags.includes(excludeTag)) return false;
-    if (minP !== null && v.price < minP) return false;
-    if (maxP !== null && v.price > maxP) return false;
-    if (minInv !== null && (v.inventoryQuantity === undefined || v.inventoryQuantity < minInv)) {
-      return false;
-    }
-    if (maxInv !== null && (v.inventoryQuantity === undefined || v.inventoryQuantity > maxInv)) {
-      return false;
-    }
-    if (minMargin !== null || maxMargin !== null) {
-      const marginPct = calcMarginPct(v.price, v.unitCost);
-      if (marginPct === null) return false;
-      if (minMargin !== null && marginPct < minMargin) return false;
-      if (maxMargin !== null && marginPct > maxMargin) return false;
-    }
-    if (filter.hasCompareAt === 'yes' && (v.compareAtPrice === null || v.compareAtPrice <= 0)) {
-      return false;
-    }
-    if (filter.hasCompareAt === 'no' && v.compareAtPrice !== null && v.compareAtPrice > 0) {
-      return false;
+    if (q) {
+      const hay = `${v.productTitle} ${v.variantTitle} ${v.sku} ${v.vendor} ${v.tags.join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
     return true;
   });

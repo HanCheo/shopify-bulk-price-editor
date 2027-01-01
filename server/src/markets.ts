@@ -1,5 +1,5 @@
 import { applyCharmRounding, roundMoney } from './engine.js';
-import { shopifyGraphql } from './shopify.js';
+import { runConcurrent, shopifyGraphql } from './shopify.js';
 import type {
   MarketCatalogInfo,
   MarketFixedPrice,
@@ -148,11 +148,11 @@ export async function fetchShopifyMarkets(
         nodes: Array<{ id: string; title: string; priceList: RawPriceList | null }>;
       };
     }>(shop, accessToken, catalogsQuery);
-    const out: MarketCatalogInfo[] = [];
-    for (const c of data.catalogs.nodes) {
-      if (!c.priceList) continue;
-      out.push(await hydratePriceList(shop, accessToken, c.priceList, c.id, c.title));
-    }
+    const out = await Promise.all(
+      data.catalogs.nodes
+        .filter((c): c is { id: string; title: string; priceList: RawPriceList } => Boolean(c.priceList))
+        .map((c) => hydratePriceList(shop, accessToken, c.priceList, c.id, c.title)),
+    );
     if (out.length > 0) return out;
   } catch {
     // Missing market scope or catalog error falls back to priceLists query
@@ -172,11 +172,9 @@ export async function fetchShopifyMarkets(
     const data = await shopifyGraphql<{
       priceLists: { nodes: RawPriceList[] };
     }>(shop, accessToken, priceListsQuery);
-    const out: MarketCatalogInfo[] = [];
-    for (const pl of data.priceLists.nodes) {
-      out.push(await hydratePriceList(shop, accessToken, pl, pl.id, pl.name));
-    }
-    return out;
+    return await Promise.all(
+      data.priceLists.nodes.map((pl) => hydratePriceList(shop, accessToken, pl, pl.id, pl.name)),
+    );
   } catch {
     return [];
   }
@@ -202,8 +200,12 @@ export async function pushShopifyMarketFixedPrices(
     }
   `;
 
+  const batches: Array<typeof updates> = [];
   for (let i = 0; i < updates.length; i += 100) {
-    const prices = updates.slice(i, i + 100).map((u) => ({
+    batches.push(updates.slice(i, i + 100));
+  }
+  await runConcurrent(batches, 4, async (chunk) => {
+    const prices = chunk.map((u) => ({
       variantId: u.variantId,
       price: { amount: u.price.toFixed(2), currencyCode },
       compareAtPrice:
@@ -221,7 +223,7 @@ export async function pushShopifyMarketFixedPrices(
       throw new Error(errs.map((e) => e.message).join('; '));
     }
     onBatchApplied?.(prices.map((p) => p.variantId));
-  }
+  });
 }
 
 export async function deleteShopifyMarketFixedPrices(
@@ -240,8 +242,11 @@ export async function deleteShopifyMarketFixedPrices(
     }
   `;
 
+  const batches: string[][] = [];
   for (let i = 0; i < variantIds.length; i += 100) {
-    const batch = variantIds.slice(i, i + 100);
+    batches.push(variantIds.slice(i, i + 100));
+  }
+  await runConcurrent(batches, 4, async (batch) => {
     const res = await shopifyGraphql<{
       priceListFixedPricesDelete: {
         userErrors: Array<{ field: string[]; message: string }>;
@@ -252,7 +257,7 @@ export async function deleteShopifyMarketFixedPrices(
       throw new Error(errs.map((e) => e.message).join('; '));
     }
     onBatchApplied?.(batch);
-  }
+  });
 }
 
 export function computeAutoMarketPrice(basePrice: number, market: MarketCatalogInfo): number {

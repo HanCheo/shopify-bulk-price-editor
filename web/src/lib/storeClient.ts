@@ -185,6 +185,93 @@ function saveSandbox(state: SandboxState): void {
   }
 }
 
+type WorkspaceScope = 'products' | 'jobs' | 'schedules' | 'markets' | 'discounts' | 'billing';
+
+async function refreshWorkspace(
+  current: WorkspaceSnapshot | null | undefined,
+  scopes: readonly WorkspaceScope[],
+): Promise<WorkspaceSnapshot> {
+  if (!current || !shouldUseBackend()) {
+    return loadWorkspace();
+  }
+  const shop = encodeURIComponent(getShopParam());
+  const scopeSet = new Set<WorkspaceScope>(scopes);
+  const next: WorkspaceSnapshot = { ...current };
+
+  const tasks: Promise<void>[] = [];
+  if (scopeSet.has('products')) {
+    tasks.push(
+      apiFetch(`/api/products?shop=${shop}`).then(async (res) => {
+        if (!res.ok) throw await readApiError(res);
+        const data = (await res.json()) as {
+          shop?: string;
+          currencyCode?: string;
+          variants: ProductVariant[];
+          connected: boolean;
+        };
+        next.mode = data.connected ? 'live' : 'sandbox';
+        next.shop = data.shop || next.shop;
+        next.currencyCode = data.currencyCode || next.currencyCode;
+        next.variants = data.variants;
+      }),
+    );
+  }
+  if (scopeSet.has('jobs')) {
+    tasks.push(
+      apiFetch(`/api/jobs?shop=${shop}`).then(async (res) => {
+        if (!res.ok) throw await readApiError(res);
+        const data = (await res.json()) as { jobs: PriceJob[] };
+        next.jobs = data.jobs.map(normalizeJob);
+      }),
+    );
+  }
+  if (scopeSet.has('schedules')) {
+    tasks.push(
+      apiFetch(`/api/schedules?shop=${shop}`).then(async (res) => {
+        if (!res.ok) throw await readApiError(res);
+        const data = (await res.json()) as { schedules: ScheduledSale[] };
+        next.schedules = data.schedules;
+      }),
+    );
+  }
+  if (scopeSet.has('markets')) {
+    tasks.push(
+      apiFetch(`/api/markets?shop=${shop}`).then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { markets: MarketCatalogInfo[] };
+        next.markets = data.markets;
+      }),
+    );
+  }
+  if (scopeSet.has('discounts')) {
+    tasks.push(
+      apiFetch(`/api/discounts?shop=${shop}`).then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { discounts: AutoDiscount[] };
+        next.discounts = data.discounts;
+      }),
+    );
+  }
+  if (scopeSet.has('billing')) {
+    tasks.push(
+      apiFetch(`/api/billing/status?shop=${shop}`).then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          plan: PlanKey;
+          limits: PlanLimits;
+          monthlyVariantCount: number;
+        };
+        next.plan = data.plan;
+        next.limits = data.limits;
+        next.monthlyVariantCount = data.monthlyVariantCount;
+      }),
+    );
+  }
+
+  await Promise.all(tasks);
+  return next;
+}
+
 export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
@@ -307,11 +394,14 @@ export function resetSandboxState(): WorkspaceSnapshot {
   };
 }
 
-export async function runBulkPriceEdit(params: {
-  title: string;
-  targets: ProductVariant[];
-  rule: PriceRule;
-}): Promise<WorkspaceSnapshot> {
+export async function runBulkPriceEdit(
+  params: {
+    title: string;
+    targets: ProductVariant[];
+    rule: PriceRule;
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
   if (shouldUseBackend()) {
@@ -326,7 +416,7 @@ export async function runBulkPriceEdit(params: {
       }),
     });
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(current, ['products', 'jobs', 'billing']);
   }
 
   const sb = loadSandbox();
@@ -354,11 +444,14 @@ export async function runBulkPriceEdit(params: {
   return loadWorkspace();
 }
 
-export async function runBulkTagEdit(params: {
-  title: string;
-  targets: ProductVariant[];
-  rule: TagRule;
-}): Promise<WorkspaceSnapshot> {
+export async function runBulkTagEdit(
+  params: {
+    title: string;
+    targets: ProductVariant[];
+    rule: TagRule;
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
   if (shouldUseBackend()) {
@@ -382,7 +475,7 @@ export async function runBulkTagEdit(params: {
       }),
     });
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(current, ['products', 'jobs', 'billing']);
   }
 
   const sb = loadSandbox();
@@ -410,7 +503,10 @@ export async function runBulkTagEdit(params: {
   return loadWorkspace();
 }
 
-export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot> {
+export async function revertHistoryJob(
+  jobId: string,
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
   if (shouldUseBackend()) {
     const res = await apiFetch(
@@ -418,7 +514,14 @@ export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot
       { method: 'POST' },
     );
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    const targetKind = current?.jobs.find((j) => j.id === jobId)?.kind;
+    const scopes: WorkspaceScope[] =
+      targetKind === 'market_price'
+        ? ['markets', 'jobs']
+        : targetKind
+          ? ['products', 'jobs']
+          : ['products', 'markets', 'jobs'];
+    return refreshWorkspace(current, scopes);
   }
 
   const sb = loadSandbox();
@@ -460,12 +563,15 @@ export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot
   return loadWorkspace();
 }
 
-export async function runMarketPriceEdit(params: {
-  title: string;
-  priceListId: string;
-  targets: ProductVariant[];
-  rule: MarketPriceRule;
-}): Promise<WorkspaceSnapshot> {
+export async function runMarketPriceEdit(
+  params: {
+    title: string;
+    priceListId: string;
+    targets: ProductVariant[];
+    rule: MarketPriceRule;
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
   if (shouldUseBackend()) {
@@ -481,7 +587,7 @@ export async function runMarketPriceEdit(params: {
       }),
     });
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(current, ['markets', 'jobs', 'billing']);
   }
 
   const sb = loadSandbox();
@@ -533,6 +639,7 @@ export async function runMarketPriceEdit(params: {
 
 export async function createAutoDiscount(
   input: CreateAutoDiscountInput,
+  current?: WorkspaceSnapshot | null,
 ): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
@@ -543,7 +650,7 @@ export async function createAutoDiscount(
       body: JSON.stringify({ shop, ...input }),
     });
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(current, ['discounts']);
   }
 
   const sb = loadSandbox();
@@ -574,6 +681,7 @@ export async function createAutoDiscount(
 export async function triggerAutoDiscountAction(
   id: string,
   action: 'activate' | 'deactivate' | 'delete',
+  current?: WorkspaceSnapshot | null,
 ): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
@@ -587,7 +695,7 @@ export async function triggerAutoDiscountAction(
       },
     );
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(current, ['discounts']);
   }
 
   const sb = loadSandbox();
@@ -604,22 +712,25 @@ export async function triggerAutoDiscountAction(
   return loadWorkspace();
 }
 
-export async function createScheduledCampaign(params: {
-  name: string;
-  filter: FilterSpec;
-  targets: ProductVariant[];
-  explicitSelection?: boolean;
-  rule: PriceRule;
-  scheduleType?: 'once' | 'weekly';
-  timezone?: string;
-  weeklyDays?: number[];
-  weeklyStartTime?: string;
-  weeklyEndTime?: string;
-  syncNewProducts?: boolean;
-  startsAt: string;
-  endsAt: string;
-  autoRevert: boolean;
-}): Promise<WorkspaceSnapshot> {
+export async function createScheduledCampaign(
+  params: {
+    name: string;
+    filter: FilterSpec;
+    targets: ProductVariant[];
+    explicitSelection?: boolean;
+    rule: PriceRule;
+    scheduleType?: 'once' | 'weekly';
+    timezone?: string;
+    weeklyDays?: number[];
+    weeklyStartTime?: string;
+    weeklyEndTime?: string;
+    syncNewProducts?: boolean;
+    startsAt: string;
+    endsAt: string;
+    autoRevert: boolean;
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
   const variantIds = params.explicitSelection ? params.targets.map((v) => v.id) : [];
 
@@ -646,7 +757,7 @@ export async function createScheduledCampaign(params: {
       }),
     });
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(current, ['schedules']);
   }
 
   const sb = loadSandbox();
@@ -679,6 +790,7 @@ export async function createScheduledCampaign(params: {
 export async function triggerScheduleAction(
   scheduleId: string,
   action: 'start' | 'revert' | 'delete',
+  current?: WorkspaceSnapshot | null,
 ): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
   if (shouldUseBackend()) {
@@ -691,7 +803,10 @@ export async function triggerScheduleAction(
       },
     );
     if (!res.ok) throw await readApiError(res);
-    return loadWorkspace();
+    return refreshWorkspace(
+      current,
+      action === 'delete' ? ['schedules'] : ['products', 'jobs', 'schedules', 'billing'],
+    );
   }
 
   const sb = loadSandbox();

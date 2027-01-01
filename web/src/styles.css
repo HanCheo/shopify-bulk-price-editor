@@ -833,6 +833,16 @@ input[type='checkbox'] {
   max-height: 620px;
 }
 
+.table-more-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
