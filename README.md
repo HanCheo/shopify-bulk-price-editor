@@ -4,7 +4,7 @@ Unified Shopify Embedded App (**Inkbevel Price — Bulk Price Editor**) by [Inkb
 
 Support: `support@inkbevel.com`
 
-**Live Interactive Sandbox:** https://hancheo.github.io/shopify-bulk-price-editor/
+**Homepage & Live Interactive Sandbox:** https://inkbevel.com/ · https://inkbevel.com/demo/
 
 ## Key Capabilities
 - **Bulk Price & Compare-At Editor:** Filter by collection, vendor, tag, price range, or search query; apply `%`/`$`/fixed rules, compare-at strike-through pricing, charm rounding (`.99`, `.95`, `.00`), and unit cost updates with a live before/after diff table.

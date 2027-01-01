@@ -85,11 +85,17 @@ export function isEmbeddedShopify(): boolean {
 
 function canUseBackend(): boolean {
   if (getConfiguredApiBase()) return true;
+  if (import.meta.env.VITE_SANDBOX_ONLY === 'true') return false;
   if (typeof window === 'undefined') return false;
   if (isEmbeddedShopify()) return true;
   const { protocol, hostname } = window.location;
   if (protocol !== 'http:' && protocol !== 'https:') return false;
-  return hostname !== 'github.io' && !hostname.endsWith('.github.io');
+  return (
+    hostname !== 'github.io' &&
+    !hostname.endsWith('.github.io') &&
+    hostname !== 'inkbevel.com' &&
+    hostname !== 'www.inkbevel.com'
+  );
 }
 
 function shouldUseBackend(): boolean {
