@@ -1,5 +1,19 @@
 import { useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
+import {
+  Badge,
+  BlockStack,
+  Box,
+  Button,
+  Card,
+  Divider,
+  FormLayout,
+  IndexTable,
+  InlineStack,
+  Layout,
+  Text,
+  TextField,
+} from '@shopify/polaris';
+import { CheckIcon } from '@shopify/polaris-icons';
 import { useLocale } from '../lib/i18n';
 import { computeTagChange, filterVariants, summarizeTagRule } from '../lib/priceEngine';
 import type { FilterSpec, ProductVariant, TagRule } from '../types';
@@ -65,21 +79,60 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
     setVisibleCount(PREVIEW_PAGE_SIZE);
   }
 
-  function toggleProduct(productId: string) {
+  function setProductSelected(productId: string, isSelecting: boolean) {
     const ids = variantIdsByProduct.get(productId) ?? [];
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      const allSelected = ids.length > 0 && ids.every((id) => next.has(id));
       for (const id of ids) {
-        if (allSelected) next.delete(id);
-        else next.add(id);
+        if (isSelecting) next.add(id);
+        else next.delete(id);
       }
       return next;
     });
   }
 
+  function handleTableSelectionChange(
+    selectionType: string,
+    isSelecting: boolean,
+    selection?: string | [number, number],
+  ) {
+    if (selectionType === 'all' || selectionType === 'page') {
+      setSelectedIds(isSelecting ? new Set(filtered.map((v) => v.id)) : new Set());
+      return;
+    }
+    if (selectionType === 'single' && typeof selection === 'string') {
+      setProductSelected(selection, isSelecting);
+      return;
+    }
+    if ((selectionType === 'multi' || selectionType === 'range') && Array.isArray(selection)) {
+      const [start, end] = selection;
+      const lo = Math.min(start, end);
+      const hi = Math.max(start, end);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (let i = lo; i <= hi; i++) {
+          const prod = visibleProducts[i];
+          if (!prod) continue;
+          const ids = variantIdsByProduct.get(prod.productId) ?? [];
+          for (const id of ids) {
+            if (isSelecting) next.add(id);
+            else next.delete(id);
+          }
+        }
+        return next;
+      });
+    }
+  }
+
+  const selectedVisibleProductCount = visibleProducts.filter((p) => {
+    const ids = variantIdsByProduct.get(p.productId) ?? [];
+    return ids.length > 0 && ids.every((id) => selectedIds.has(id));
+  }).length;
+  const allVisibleSelected =
+    visibleProducts.length > 0 && selectedVisibleProductCount === visibleProducts.length;
+
   return (
-    <div>
+    <BlockStack gap="400">
       <FilterBar
         variants={variants}
         filtered={filtered}
@@ -90,215 +143,246 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
         onClearSelection={() => setSelectedIds(new Set())}
       />
 
-      <div className="workspace-grid">
-        <aside className="panel">
-          <div className="panel-header">
-            <div>
-              <h2 className="panel-title">{t('Bulk Tag Editor', '대량 태그 편집')}</h2>
-              <p className="panel-subtitle">
-                {t(
-                  'Add, remove, or replace product tags in bulk with 1-click rollback',
-                  '상품 태그를 일괄 추가·삭제·치환하고 1-클릭으로 복원합니다',
-                )}
-              </p>
-            </div>
-          </div>
+      <Layout>
+        <Layout.Section variant="oneThird">
+          <Card>
+            <BlockStack gap="400">
+              <BlockStack gap="100">
+                <Text as="h2" variant="headingMd">
+                  {t('Bulk Tag Editor', '대량 태그 편집')}
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  {t(
+                    'Add, remove, or replace product tags in bulk with 1-click rollback',
+                    '상품 태그를 일괄 추가·삭제·치환하고 1-클릭으로 복원합니다',
+                  )}
+                </Text>
+              </BlockStack>
 
-          <div className="panel-body rule-stack">
-            <div className="field">
-              <label className="field-label" htmlFor="tag-op">
-                {t('Tag operation', '태그 작업')}
-              </label>
-              <SearchableSelect
-                id="tag-op"
-                value={rule.op}
-                options={[
-                  { value: 'add', label: t('Add tags', '태그 추가') },
-                  { value: 'remove', label: t('Remove tags', '태그 삭제') },
-                  { value: 'replace', label: t('Replace tag (old → new)', '태그 치환 (기존 → 신규)') },
-                ]}
-                onChange={(op) => setRule({ ...rule, op: op as TagRule['op'] })}
-              />
-            </div>
-
-            {rule.op === 'replace' ? (
-              <>
-                <div className="field">
-                  <label className="field-label" htmlFor="tag-from">
-                    {t('Existing tag to replace', '바꿀 기존 태그')}
-                  </label>
-                  <input
-                    id="tag-from"
-                    className="input mono"
-                    type="text"
-                    value={rule.replaceFrom}
-                    onChange={(e) => setRule({ ...rule, replaceFrom: e.target.value })}
-                  />
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="tag-to">
-                    {t('Replacement tag (blank removes)', '새 태그 (비워두면 삭제)')}
-                  </label>
-                  <input
-                    id="tag-to"
-                    className="input mono"
-                    type="text"
-                    value={rule.replaceTo}
-                    onChange={(e) => setRule({ ...rule, replaceTo: e.target.value })}
-                  />
-                </div>
-              </>
-            ) : (
-              <div className="field">
-                <label className="field-label" htmlFor="tag-list">
-                  {t('Comma-separated tags', '쉼표로 구분된 태그')}
-                </label>
-                <input
-                  id="tag-list"
-                  className="input mono"
-                  type="text"
-                  placeholder="winter-sale, promo"
-                  value={rule.tagsInput}
-                  onChange={(e) => setRule({ ...rule, tagsInput: e.target.value })}
+              <FormLayout>
+                <SearchableSelect
+                  id="tag-op"
+                  label={t('Tag operation', '태그 작업')}
+                  value={rule.op}
+                  options={[
+                    { value: 'add', label: t('Add tags', '태그 추가') },
+                    { value: 'remove', label: t('Remove tags', '태그 삭제') },
+                    { value: 'replace', label: t('Replace tag (old → new)', '태그 치환 (기존 → 신규)') },
+                  ]}
+                  onChange={(op) => setRule({ ...rule, op: op as TagRule['op'] })}
                 />
-              </div>
-            )}
 
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || targets.length === 0}
-              onClick={() => onApply(summarizeTagRule(rule), targets, rule)}
-            >
-              <Check size={14} aria-hidden="true" />
-              {t(`Apply to ${targetProductCount} products`, `${targetProductCount}개 상품에 적용`)}
-            </button>
-          </div>
-        </aside>
-
-        <section className="panel">
-          <div className="panel-header">
-            <div>
-              <h2 className="panel-title">{t('Tag Before → After Preview', '태그 변경 전 → 후 미리보기')}</h2>
-              <p className="panel-subtitle tabular">
-                {t(
-                  `${targetProductCount} target products (${targets.length} variants)`,
-                  `대상 상품 ${targetProductCount}개 (옵션 ${targets.length}개)`,
+                {rule.op === 'replace' ? (
+                  <>
+                    <TextField
+                      id="tag-from"
+                      label={t('Existing tag to replace', '바꿀 기존 태그')}
+                      autoComplete="off"
+                      monospaced
+                      value={rule.replaceFrom}
+                      onChange={(replaceFrom) => setRule({ ...rule, replaceFrom })}
+                    />
+                    <TextField
+                      id="tag-to"
+                      label={t('Replacement tag (blank removes)', '새 태그 (비워두면 삭제)')}
+                      autoComplete="off"
+                      monospaced
+                      value={rule.replaceTo}
+                      onChange={(replaceTo) => setRule({ ...rule, replaceTo })}
+                    />
+                  </>
+                ) : (
+                  <TextField
+                    id="tag-list"
+                    label={t('Comma-separated tags', '쉼표로 구분된 태그')}
+                    autoComplete="off"
+                    monospaced
+                    placeholder="winter-sale, promo"
+                    value={rule.tagsInput}
+                    onChange={(tagsInput) => setRule({ ...rule, tagsInput })}
+                  />
                 )}
-              </p>
-            </div>
-          </div>
 
-          {filteredProducts.length === 0 ? (
-            <div className="empty-state">
-              <h3>{t('No products match the active filter', '조건에 맞는 상품이 없습니다')}</h3>
-              <p>{t('Adjust your filter above to preview tag updates.', '위 필터를 조정해 태그 변경 미리보기를 확인하세요.')}</p>
-            </div>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 32 }}>
-                      <input
-                        type="checkbox"
-                        aria-label={t('Select all filtered products', '검색된 상품 전체 선택')}
-                        checked={
-                          filtered.length > 0 && filtered.every((v) => selectedIds.has(v.id))
-                        }
-                        onChange={(e) =>
-                          setSelectedIds(
-                            e.target.checked ? new Set(filtered.map((v) => v.id)) : new Set(),
-                          )
-                        }
-                      />
-                    </th>
-                    <th>{t('Product', '상품')}</th>
-                    <th>{t('Vendor / Collections', '공급업체 / 컬렉션')}</th>
-                    <th>{t('Current Tags', '현재 태그')}</th>
-                    <th>{t('New Tags', '변경 후 태그')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleProducts.map((p) => {
+                <Button
+                  variant="primary"
+                  fullWidth
+                  icon={CheckIcon}
+                  loading={busy}
+                  disabled={busy || targets.length === 0}
+                  onClick={() => void onApply(summarizeTagRule(rule), targets, rule)}
+                >
+                  {t(
+                    `Apply to ${targetProductCount} products`,
+                    `${targetProductCount}개 상품에 적용`,
+                  )}
+                </Button>
+              </FormLayout>
+            </BlockStack>
+          </Card>
+        </Layout.Section>
+
+        <Layout.Section>
+          <Card padding="0">
+            <Box padding="400">
+              <BlockStack gap="100">
+                <Text as="h2" variant="headingMd">
+                  {t('Tag Before → After Preview', '태그 변경 전 → 후 미리보기')}
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  <span className="tabular">
+                    {t(
+                      `${targetProductCount} target products (${targets.length} variants)`,
+                      `대상 상품 ${targetProductCount}개 (옵션 ${targets.length}개)`,
+                    )}
+                  </span>
+                </Text>
+              </BlockStack>
+            </Box>
+
+            <Divider />
+
+            {filteredProducts.length === 0 ? (
+              <Box padding="600">
+                <BlockStack gap="200" inlineAlign="center">
+                  <Text as="h3" variant="headingSm">
+                    {t('No products match the active filter', '조건에 맞는 상품이 없습니다')}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {t(
+                      'Adjust your filter above to preview tag updates.',
+                      '위 필터를 조정해 태그 변경 미리보기를 확인하세요.',
+                    )}
+                  </Text>
+                </BlockStack>
+              </Box>
+            ) : (
+              <>
+                <IndexTable
+                  resourceName={{
+                    singular: t('product', '상품'),
+                    plural: t('products', '상품'),
+                  }}
+                  itemCount={visibleProducts.length}
+                  selectedItemsCount={allVisibleSelected ? 'All' : selectedVisibleProductCount}
+                  onSelectionChange={handleTableSelectionChange}
+                  headings={[
+                    { title: t('Product', '상품') },
+                    { title: t('Vendor / Collections', '공급업체 / 컬렉션') },
+                    { title: t('Current Tags', '현재 태그') },
+                    { title: t('New Tags', '변경 후 태그') },
+                  ]}
+                >
+                  {visibleProducts.map((p, index) => {
                     const diff = computeTagChange(p, rule);
                     const prevSet = new Set(diff.prevTags);
                     const nextSet = new Set(diff.newTags);
                     const prodVariantIds = variantIdsByProduct.get(p.productId) ?? [];
                     const isChecked =
-                      prodVariantIds.length > 0 && prodVariantIds.every((id) => selectedIds.has(id));
+                      prodVariantIds.length > 0 &&
+                      prodVariantIds.every((id) => selectedIds.has(id));
 
                     return (
-                      <tr key={p.productId}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${p.productTitle}`}
-                            checked={isChecked}
-                            onChange={() => toggleProduct(p.productId)}
-                          />
-                        </td>
-                        <td>
-                          <div className="product-name">{p.productTitle}</div>
-                          <div className="product-meta">{p.productType}</div>
-                        </td>
-                        <td>
-                          <div className="product-meta">{p.vendor}</div>
-                          <div className="product-meta">{p.collections.join(', ')}</div>
-                        </td>
-                        <td>
-                          <div className="tag-list">
-                            {diff.prevTags.map((t) => (
-                              <span
-                                key={t}
-                                className={`tag-chip ${!nextSet.has(t) ? 'removed' : ''}`}
-                              >
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td>
-                          <div className="tag-list">
-                            {diff.newTags.map((t) => (
-                              <span
-                                key={t}
-                                className={`tag-chip ${!prevSet.has(t) ? 'added' : ''}`}
-                              >
-                                {t}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
+                      <IndexTable.Row
+                        id={p.productId}
+                        key={p.productId}
+                        position={index}
+                        selected={isChecked}
+                      >
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                              {p.productTitle}
+                            </Text>
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {p.productType}
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodySm">
+                              {p.vendor}
+                            </Text>
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {p.collections.join(', ')}
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <InlineStack gap="100" wrap>
+                            {diff.prevTags.length > 0 ? (
+                              diff.prevTags.map((tag) => (
+                                <Badge
+                                  key={tag}
+                                  tone={!nextSet.has(tag) ? 'critical' : undefined}
+                                >
+                                  {tag}
+                                </Badge>
+                              ))
+                            ) : (
+                              <Text as="span" variant="bodySm" tone="subdued">
+                                —
+                              </Text>
+                            )}
+                          </InlineStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <InlineStack gap="100" wrap>
+                            {diff.newTags.length > 0 ? (
+                              diff.newTags.map((tag) => (
+                                <Badge
+                                  key={tag}
+                                  tone={!prevSet.has(tag) ? 'success' : undefined}
+                                >
+                                  {tag}
+                                </Badge>
+                              ))
+                            ) : (
+                              <Text as="span" variant="bodySm" tone="subdued">
+                                —
+                              </Text>
+                            )}
+                          </InlineStack>
+                        </IndexTable.Cell>
+                      </IndexTable.Row>
                     );
                   })}
-                </tbody>
-              </table>
-              {remainingCount > 0 && (
-                <div className="table-more-bar">
-                  <span className="product-meta tabular">
-                    {t(
-                      `Showing ${visibleProducts.length} of ${filteredProducts.length} products`,
-                      `${filteredProducts.length}개 중 ${visibleProducts.length}개 표시`,
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
-                  >
-                    {t(
-                      `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
-                      `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
+                </IndexTable>
+
+                {remainingCount > 0 && (
+                  <>
+                    <Divider />
+                    <Box padding="300">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          <span className="tabular">
+                            {t(
+                              `Showing ${visibleProducts.length} of ${filteredProducts.length} products`,
+                              `${filteredProducts.length}개 중 ${visibleProducts.length}개 표시`,
+                            )}
+                          </span>
+                        </Text>
+                        <Button
+                          size="slim"
+                          onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                        >
+                          {t(
+                            `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                            `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                          )}
+                        </Button>
+                      </InlineStack>
+                    </Box>
+                  </>
+                )}
+              </>
+            )}
+          </Card>
+        </Layout.Section>
+      </Layout>
+    </BlockStack>
   );
 }
