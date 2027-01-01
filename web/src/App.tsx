@@ -504,6 +504,7 @@ export default function App() {
                     variants={workspace.variants}
                     discounts={workspace.discounts}
                     currencyCode={workspace.currencyCode}
+                    mode={workspace.mode}
                     busy={busy}
                     onCreate={handleCreateDiscount}
                     onAction={handleDiscountAction}
@@ -521,6 +522,7 @@ export default function App() {
                 {tab === 'tags' && (
                   <TagEditorView
                     variants={workspace.variants}
+                    mode={workspace.mode}
                     busy={busy}
                     onApply={handleTagApply}
                   />

@@ -106,6 +106,7 @@ async function applyPriceSnapshotsToTarget(
     onPriceBatch?: (variantIds: string[]) => void;
     onCostItem?: (inventoryItemId: string) => void;
   },
+  currencyCode?: string,
 ): Promise<ProductVariant[] | null> {
   if (snapshots.length === 0) return null;
   if (accessToken) {
@@ -118,7 +119,13 @@ async function applyPriceSnapshotsToTarget(
         compareAtPrice: direction === 'apply' ? s.newCompareAt : s.prevCompareAt,
       }));
     if (priceUpdates.length > 0) {
-      await pushShopifyVariantPrices(shop, accessToken, priceUpdates, callbacks?.onPriceBatch);
+      await pushShopifyVariantPrices(
+        shop,
+        accessToken,
+        priceUpdates,
+        callbacks?.onPriceBatch,
+        currencyCode,
+      );
     }
 
     const costUpdates = snapshots
@@ -131,7 +138,13 @@ async function applyPriceSnapshotsToTarget(
         cost: (direction === 'apply' ? s.newCost : s.prevCost)!,
       }));
     if (costUpdates.length > 0) {
-      await pushShopifyInventoryCosts(shop, accessToken, costUpdates, callbacks?.onCostItem);
+      await pushShopifyInventoryCosts(
+        shop,
+        accessToken,
+        costUpdates,
+        callbacks?.onCostItem,
+        currencyCode,
+      );
     }
     return null;
   }
@@ -217,10 +230,14 @@ export async function applyBulkPriceJob(
     throw new PlanLimitError('Unit cost editing requires Inkbevel Price Scale.');
   }
 
-  const { variants, connected } = await getCatalogForShop(store, params.shop, params.sessionToken);
+  const { variants, connected, currencyCode } = await getCatalogForShop(
+    store,
+    params.shop,
+    params.sessionToken,
+  );
   const targets = filterVariants(variants, params.filter);
   await enforceJobLimits(store, params.shop, targets.length);
-  const snapshots = targets.map((v) => computePriceChange(v, params.rule));
+  const snapshots = targets.map((v) => computePriceChange(v, params.rule, currencyCode));
 
   if (snapshots.length > 0) {
     const accessToken = connected
@@ -245,6 +262,7 @@ export async function applyBulkPriceJob(
               },
             }
           : undefined,
+        currencyCode,
       );
       if (nextCatalog) {
         await store.saveDemoCatalog(nextCatalog);
@@ -258,7 +276,7 @@ export async function applyBulkPriceJob(
             shop: params.shop,
             kind: params.kind,
             title: `${params.title} (Partial)`,
-            ruleSummary: `${summarizePriceRule(params.rule)} · Partial failure (${partialSnapshots.length}/${snapshots.length} applied): ${(err as Error).message}`,
+            ruleSummary: `${summarizePriceRule(params.rule, currencyCode)} · Partial failure (${partialSnapshots.length}/${snapshots.length} applied): ${(err as Error).message}`,
             status: 'applied',
             affectedCount: partialSnapshots.length,
             hasSnapshot: true,
@@ -289,7 +307,7 @@ export async function applyBulkPriceJob(
     shop: params.shop,
     kind: params.kind,
     title: params.title,
-    ruleSummary: summarizePriceRule(params.rule),
+    ruleSummary: summarizePriceRule(params.rule, currencyCode),
     status: 'applied',
     affectedCount: snapshots.length,
     hasSnapshot: snapshots.length > 0,
@@ -343,7 +361,7 @@ export async function applyMarketPriceJob(
     );
   }
 
-  const [{ variants, connected }, { markets }] = await Promise.all([
+  const [{ variants, connected, currencyCode: storeCurrencyCode }, { markets }] = await Promise.all([
     getCatalogForShop(store, params.shop, params.sessionToken),
     getMarketsForShop(store, params.shop, params.sessionToken),
   ]);
@@ -354,7 +372,18 @@ export async function applyMarketPriceJob(
 
   const targets = filterVariants(variants, params.filter);
   await enforceJobLimits(store, params.shop, targets.length);
-  const snapshots = targets.map((v) => computeMarketPriceSnapshot(v, market, params.rule));
+  const rawSnapshots = targets.map((v) =>
+    computeMarketPriceSnapshot(v, market, params.rule, storeCurrencyCode),
+  );
+  const snapshots =
+    params.rule.mode === 'reset'
+      ? rawSnapshots
+      : rawSnapshots.filter((s) => !(s.fxUnavailable && s.guardrail === 'skipped'));
+  if (params.rule.mode === 'apply' && rawSnapshots.length > 0 && snapshots.length === 0) {
+    throw new Error(
+      `Cannot apply a relative rule to ${market.title} (${market.currencyCode}) without existing market prices from Shopify. Use "Set fixed price" in ${market.currencyCode} instead.`,
+    );
+  }
 
   if (connected && snapshots.length > 0) {
     const accessToken = await getValidAccessToken(store, params.shop, params.sessionToken);
@@ -639,7 +668,7 @@ export async function revertJob(
       await store.saveDemoMarkets(updatedMarkets);
     }
   } else {
-    const { variants, connected } = await getCatalogForShop(store, job.shop, sessionToken);
+    const { variants, connected, currencyCode } = await getCatalogForShop(store, job.shop, sessionToken);
     if (connected && job.snapshots.length > 0) {
       const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
       if (job.kind === 'tags') {
@@ -658,7 +687,15 @@ export async function revertJob(
         }
         await pushShopifyProductTags(job.shop, accessToken, changes);
       } else {
-        await applyPriceSnapshotsToTarget(job.shop, accessToken, variants, job.snapshots, 'revert');
+        await applyPriceSnapshotsToTarget(
+          job.shop,
+          accessToken,
+          variants,
+          job.snapshots,
+          'revert',
+          undefined,
+          currencyCode,
+        );
       }
     } else if (job.snapshots.length > 0) {
       if (job.kind === 'tags') {
@@ -835,7 +872,7 @@ export async function syncActiveSchedulesForShop(
   );
   if (activeSyncSales.length === 0) return 0;
 
-  const { variants, connected } = await getCatalogForShop(store, shop, sessionToken);
+  const { variants, connected, currencyCode } = await getCatalogForShop(store, shop, sessionToken);
   let workingVariants = variants;
   let demoChanged = false;
   let totalSynced = 0;
@@ -853,7 +890,7 @@ export async function syncActiveSchedulesForShop(
       if (newTargets.length === 0) continue;
 
       await enforceJobLimits(store, shop, newTargets.length, job.affectedCount + newTargets.length);
-      const newSnapshots = newTargets.map((v) => computePriceChange(v, sale.rule));
+      const newSnapshots = newTargets.map((v) => computePriceChange(v, sale.rule, currencyCode));
       const accessToken = connected ? await getValidAccessToken(store, shop, sessionToken) : null;
       const mutatedPrices = new Set<string>();
       const mutatedCosts = new Set<string>();
@@ -874,6 +911,7 @@ export async function syncActiveSchedulesForShop(
                 },
               }
             : undefined,
+          currencyCode,
         );
         if (nextCatalog) {
           workingVariants = nextCatalog;

@@ -5,11 +5,13 @@ import {
   BlockStack,
   Box,
   Button,
+  Checkbox,
   Divider,
   FormLayout,
   IndexTable,
   InlineGrid,
   InlineStack,
+  Select,
   Text,
   TextField,
 } from '@shopify/polaris';
@@ -18,9 +20,12 @@ import { useLocale } from '../lib/i18n';
 import {
   calcMarginPct,
   computePriceChange,
+  downloadCsv,
   filterVariants,
   formatMoney,
+  getCharmRoundingOptions,
   hasNetCosts,
+  isZeroDecimalCurrency,
   summarizeFilter,
   summarizePriceRule,
   summarizeTagRule,
@@ -28,6 +33,7 @@ import {
 import type { ParsedCommand, UserPricePreset } from '../lib/commandParser';
 import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, TagRule } from '../types';
 import { CommandBar } from './CommandBar';
+import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import { SearchableSelect } from './SearchableSelect';
 
@@ -71,13 +77,18 @@ export function PriceEditorView({
   onApply,
   onOpenPlans,
 }: Props) {
-  const { t } = useLocale();
+  const { lang, t } = useLocale();
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [rule, setRule] = useState<PriceRule>(DEFAULT_RULE);
+  const [lastMarginFloorPct, setLastMarginFloorPct] = useState(25);
   const [companionTagRule, setCompanionTagRule] = useState<TagRule | null>(null);
   const [jobTitle, setJobTitle] = useState('');
   const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
+  const [sortBy, setSortBy] = useState<
+    'default' | 'price_asc' | 'price_desc' | 'new_price_asc' | 'new_price_desc' | 'margin_asc' | 'margin_desc'
+  >('default');
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
   const activeTargets = useMemo(
@@ -94,26 +105,42 @@ export function PriceEditorView({
     [rule.paymentFeePct, rule.paymentFeeFixed, rule.shippingCost],
   );
   const netActive = hasNetCosts(netCosts);
+  const marginFloorEnabled = rule.marginFloorPct !== null && rule.marginFloorPct > 0;
+  const isUsd = currencyCode.toUpperCase() === 'USD';
+  const amountStep = isZeroDecimalCurrency(currencyCode) ? 1 : 0.01;
+  const roundingOptions = useMemo(
+    () => getCharmRoundingOptions(currencyCode, lang),
+    [currencyCode, lang],
+  );
   const invalidNetFloor =
     rule.marginFloorPct !== null &&
     rule.marginFloorPct > 0 &&
     rule.marginFloorPct + (rule.paymentFeePct ?? 0) >= 99;
+  const costEditorBlocked = rule.unitCostOp !== 'keep' && !limits.allowCostEditor;
   const exceedsJobCap = activeTargets.length > limits.maxVariantsPerJob;
   const exceedsMonthlyCap =
     limits.monthlyVariantLimit !== null &&
     monthlyVariantCount + activeTargets.length > limits.monthlyVariantLimit;
 
-  const { previews, negativeMarginCount, protectedCount, profitProtected } = useMemo(() => {
-    const items = filtered.map((v) => ({
-      variant: v,
-      diff: computePriceChange(v, rule),
-    }));
+  const {
+    previews,
+    negativeMarginCount,
+    protectedCount,
+    profitProtected,
+    missingCostCount,
+  } = useMemo(() => {
+    const items = filtered.map((v) => {
+      const diff = computePriceChange(v, rule, currencyCode);
+      const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
+      return { variant: v, diff, mAfter };
+    });
     let neg = 0;
     let prot = 0;
     let saved = 0;
-    for (const { variant, diff } of items) {
+    let missingCost = 0;
+    for (const { variant, diff, mAfter } of items) {
       if (selectedIds.size > 0 && !selectedIds.has(variant.id)) continue;
-      const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
+      if (diff.newCost === null) missingCost++;
       if (mAfter !== null && mAfter < 0) neg++;
       if (diff.guardrail === 'clamped' || diff.guardrail === 'skipped') {
         prot++;
@@ -127,11 +154,64 @@ export function PriceEditorView({
       negativeMarginCount: neg,
       protectedCount: prot,
       profitProtected: saved,
+      missingCostCount: missingCost,
     };
-  }, [filtered, selectedIds, rule, netCosts]);
+  }, [filtered, selectedIds, rule, netCosts, currencyCode]);
 
-  const visiblePreviews = previews.slice(0, visibleCount);
-  const remainingCount = Math.max(0, previews.length - visiblePreviews.length);
+  const sortedPreviews = useMemo(() => {
+    if (sortBy === 'default') return previews;
+    const copy = [...previews];
+    copy.sort((a, b) => {
+      if (sortBy === 'price_asc') return a.diff.prevPrice - b.diff.prevPrice;
+      if (sortBy === 'price_desc') return b.diff.prevPrice - a.diff.prevPrice;
+      if (sortBy === 'new_price_asc') return a.diff.newPrice - b.diff.newPrice;
+      if (sortBy === 'new_price_desc') return b.diff.newPrice - a.diff.newPrice;
+      const ma = a.mAfter ?? Number.NEGATIVE_INFINITY;
+      const mb = b.mAfter ?? Number.NEGATIVE_INFINITY;
+      if (sortBy === 'margin_asc') return ma - mb;
+      return mb - ma;
+    });
+    return copy;
+  }, [previews, sortBy]);
+
+  const visiblePreviews = sortedPreviews.slice(0, visibleCount);
+  const remainingCount = Math.max(0, sortedPreviews.length - visiblePreviews.length);
+
+  function handleExportPreviewCsv() {
+    const targetRows =
+      selectedIds.size > 0
+        ? sortedPreviews.filter(({ variant }) => selectedIds.has(variant.id))
+        : sortedPreviews;
+    downloadCsv(
+      `inkbevel-price-preview-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'Product',
+        'Variant',
+        'SKU',
+        'Vendor',
+        'Currency',
+        'Current Price',
+        'Unit Cost',
+        'New Price',
+        'Compare-At',
+        'Margin %',
+        'Guardrail',
+      ],
+      targetRows.map(({ variant, diff, mAfter }) => [
+        variant.productTitle,
+        variant.variantTitle,
+        variant.sku,
+        variant.vendor,
+        currencyCode,
+        diff.prevPrice,
+        diff.newCost ?? '',
+        diff.newPrice,
+        diff.newCompareAt ?? '',
+        mAfter !== null ? mAfter.toFixed(1) : '',
+        diff.guardrail ?? 'ok',
+      ]),
+    );
+  }
 
   function handleFilterChange(next: FilterSpec) {
     setFilter(next);
@@ -145,6 +225,9 @@ export function PriceEditorView({
       setVisibleCount(PREVIEW_PAGE_SIZE);
     }
     if (Object.keys(parsed.rule).length > 0) {
+      if (parsed.rule.marginFloorPct && parsed.rule.marginFloorPct > 0) {
+        setLastMarginFloorPct(parsed.rule.marginFloorPct);
+      }
       setRule((prev) => ({ ...prev, ...parsed.rule }));
     }
     setCompanionTagRule(parsed.tagRule);
@@ -155,6 +238,9 @@ export function PriceEditorView({
 
   function handleApplyPreset(preset: UserPricePreset) {
     setFilter({ ...EMPTY_FILTER, ...preset.filter, tags: [...(preset.filter.tags ?? [])] });
+    if (preset.rule.marginFloorPct && preset.rule.marginFloorPct > 0) {
+      setLastMarginFloorPct(preset.rule.marginFloorPct);
+    }
     setRule({ ...DEFAULT_RULE, ...preset.rule });
     setCompanionTagRule(preset.tagRule ? { ...preset.tagRule } : null);
     setJobTitle(preset.name);
@@ -163,12 +249,14 @@ export function PriceEditorView({
   }
 
   const currentPresetSummary = useMemo(() => {
-    const parts = [summarizePriceRule(rule, currencyCode)];
-    const filterText = summarizeFilter(filter);
-    if (filterText && filterText !== 'All catalog variants') parts.push(filterText);
-    if (companionTagRule) parts.push(summarizeTagRule(companionTagRule));
+    const parts = [summarizePriceRule(rule, currencyCode, lang)];
+    const filterText = summarizeFilter(filter, undefined, lang);
+    if (filterText && filterText !== 'All catalog variants' && filterText !== '전체 카탈로그 옵션') {
+      parts.push(filterText);
+    }
+    if (companionTagRule) parts.push(summarizeTagRule(companionTagRule, lang));
     return parts.join(' · ');
-  }, [rule, currencyCode, filter, companionTagRule]);
+  }, [rule, currencyCode, filter, companionTagRule, lang]);
 
   function handleTableSelectionChange(
     selectionType: string,
@@ -222,12 +310,13 @@ export function PriceEditorView({
           currentRule={rule}
           currentTagRule={companionTagRule}
           currentSummary={currentPresetSummary}
-          defaultPresetName={jobTitle.trim() || summarizePriceRule(rule, currencyCode)}
+          defaultPresetName={jobTitle.trim() || summarizePriceRule(rule, currencyCode, lang)}
           onParseApply={handleCommandParsed}
           onApplyPreset={handleApplyPreset}
         />
         <FilterBar
           embedded
+          hideSelectAll
           variants={variants}
           filtered={filtered}
           selectedIds={selectedIds}
@@ -281,7 +370,7 @@ export function PriceEditorView({
                     label={rule.op.endsWith('_pct') ? t('Percentage (%)', '비율 (%)') : t('Amount', '금액')}
                     type="number"
                     min={0}
-                    step={0.01}
+                    step={rule.op.endsWith('_pct') ? 0.1 : amountStep}
                     autoComplete="off"
                     value={String(rule.value)}
                     onChange={(val) => setRule({ ...rule, value: Number(val) })}
@@ -320,12 +409,7 @@ export function PriceEditorView({
                   label={t('Charm rounding', '끝자리 반올림')}
                   disabled={rule.op === 'keep'}
                   value={rule.rounding}
-                  options={[
-                    { value: 'none', label: t('None (exact)', '사용 안 함 (정확한 값)') },
-                    { value: '99', label: t('End in .99', '.99 끝자리') },
-                    { value: '95', label: t('End in .95', '.95 끝자리') },
-                    { value: '00', label: t('Whole unit (.00)', '정수 단위 (.00)') },
-                  ]}
+                  options={roundingOptions}
                   onChange={(rounding) =>
                     setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
                   }
@@ -334,44 +418,76 @@ export function PriceEditorView({
                 <Divider />
 
                 <BlockStack gap="200">
-                  <Text as="span" variant="bodyMd" fontWeight="medium">
-                    {netActive
-                      ? t('Margin floor guardrail (min net margin %)', '마진 하한 가드레일 (최소 순마진율 %)')
-                      : t('Margin floor guardrail (min margin %)', '마진 하한 가드레일 (최소 마진율 %)')}
+                  <Checkbox
+                    label={
+                      netActive
+                        ? t('Margin floor guardrail (min net margin %)', '마진 하한 가드레일 사용 (최소 순마진율 %)')
+                        : t('Margin floor guardrail (min margin %)', '마진 하한 가드레일 사용 (최소 마진율 %)')
+                    }
+                    checked={marginFloorEnabled}
+                    onChange={(checked) => {
+                      if (checked) {
+                        setRule({
+                          ...rule,
+                          marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 25,
+                        });
+                      } else {
+                        if (rule.marginFloorPct && rule.marginFloorPct > 0) {
+                          setLastMarginFloorPct(rule.marginFloorPct);
+                        }
+                        setRule({ ...rule, marginFloorPct: null });
+                      }
+                    }}
+                  />
+                  {marginFloorEnabled && (
+                    <InlineGrid columns={2} gap="200">
+                      <TextField
+                        id="rule-margin-floor"
+                        label={t('Min margin %', '최소 마진 %')}
+                        labelHidden
+                        type="number"
+                        min={1}
+                        max={95}
+                        autoComplete="off"
+                        value={String(rule.marginFloorPct ?? '')}
+                        onChange={(val) => {
+                          const num = Number(val);
+                          if (val !== '' && Number.isFinite(num) && num > 0) {
+                            setLastMarginFloorPct(num);
+                          }
+                          setRule({
+                            ...rule,
+                            marginFloorPct: val === '' ? null : num,
+                          });
+                        }}
+                      />
+                      <SearchableSelect
+                        ariaLabel={t('Margin floor guardrail mode', '마진 하한 동작 방식')}
+                        value={rule.marginFloorMode}
+                        options={[
+                          { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
+                          { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
+                        ]}
+                        onChange={(marginFloorMode) =>
+                          setRule({
+                            ...rule,
+                            marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
+                          })
+                        }
+                      />
+                    </InlineGrid>
+                  )}
+                  <Text as="p" variant="bodyXs" tone="subdued">
+                    {marginFloorEnabled
+                      ? t(
+                          'Formula: (Price − Unit Cost − Fee − Shipping) ÷ Price ≥ Floor %. Variants without Shopify unit cost cannot be guarded.',
+                          '계산식: (판매가 − 원가 − 수수료 − 배송비) ÷ 판매가 ≥ 하한 %. Shopify 원가가 없는 옵션은 보호되지 않습니다.',
+                        )
+                      : t(
+                          'Guardrail is OFF — price changes apply as configured even if margin drops below cost.',
+                          '마진 하한 가드레일이 꺼져 있습니다 — 원가 이하로 내려가도 규칙 그대로 적용됩니다.',
+                        )}
                   </Text>
-                  <InlineGrid columns={2} gap="200">
-                    <TextField
-                      id="rule-margin-floor"
-                      label={t('Min margin %', '최소 마진 %')}
-                      labelHidden
-                      type="number"
-                      min={0}
-                      max={95}
-                      autoComplete="off"
-                      placeholder={t('Off', '끄기')}
-                      value={rule.marginFloorPct === null ? '' : String(rule.marginFloorPct)}
-                      onChange={(val) =>
-                        setRule({
-                          ...rule,
-                          marginFloorPct: val === '' ? null : Number(val),
-                        })
-                      }
-                    />
-                    <SearchableSelect
-                      ariaLabel={t('Margin floor guardrail mode', '마진 하한 동작 방식')}
-                      value={rule.marginFloorMode}
-                      options={[
-                        { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
-                        { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
-                      ]}
-                      onChange={(marginFloorMode) =>
-                        setRule({
-                          ...rule,
-                          marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
-                        })
-                      }
-                    />
-                  </InlineGrid>
 
                   <Box
                     padding="300"
@@ -386,19 +502,21 @@ export function PriceEditorView({
                           {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
                         </Text>
                         <InlineStack align="start" gap="150">
-                          <Button
-                            size="micro"
-                            pressed={rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3}
-                            onClick={() =>
-                              setRule({
-                                ...rule,
-                                paymentFeePct: 2.9,
-                                paymentFeeFixed: 0.3,
-                              })
-                            }
-                          >
-                            {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
-                          </Button>
+                          {isUsd && (
+                            <Button
+                              size="micro"
+                              pressed={rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3}
+                              onClick={() =>
+                                setRule({
+                                  ...rule,
+                                  paymentFeePct: 2.9,
+                                  paymentFeeFixed: 0.3,
+                                })
+                              }
+                            >
+                              {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
+                            </Button>
+                          )}
                           {netActive && (
                             <Button
                               size="micro"
@@ -531,21 +649,26 @@ export function PriceEditorView({
                   </InlineStack>
                 )}
 
-                {(exceedsJobCap || exceedsMonthlyCap) && (
+                {(exceedsJobCap || exceedsMonthlyCap || costEditorBlocked) && (
                   <Banner
                     tone="warning"
                     action={{ content: t('Upgrade plan', '플랜 업그레이드'), onAction: onOpenPlans }}
                   >
                     <p className="tabular">
-                      {exceedsJobCap
+                      {costEditorBlocked
                         ? t(
-                            `Batch of ${activeTargets.length} exceeds your ${limits.maxVariantsPerJob.toLocaleString()}/job limit.`,
-                            `선택한 ${activeTargets.length}개 옵션이 플랜 작업당 한도(${limits.maxVariantsPerJob.toLocaleString()}개)를 초과합니다.`,
+                            'Bulk unit cost editing requires the Scale plan. Set Unit cost back to Keep or upgrade.',
+                            '원가 일괄 편집은 Scale 플랜에서 사용할 수 있습니다. 원가 항목을 유지로 두거나 플랜을 업그레이드하세요.',
                           )
-                        : t(
-                            `Batch exceeds your monthly free allowance (${monthlyVariantCount}/${limits.monthlyVariantLimit}).`,
-                            `월간 무료 한도(${monthlyVariantCount}/${limits.monthlyVariantLimit}건)를 초과하는 배치입니다.`,
-                          )}
+                        : exceedsJobCap
+                          ? t(
+                              `Batch of ${activeTargets.length} exceeds your ${limits.maxVariantsPerJob.toLocaleString()}/job limit.`,
+                              `선택한 ${activeTargets.length}개 옵션이 플랜 작업당 한도(${limits.maxVariantsPerJob.toLocaleString()}개)를 초과합니다.`,
+                            )
+                          : t(
+                              `Batch exceeds your monthly free allowance (${monthlyVariantCount}/${limits.monthlyVariantLimit}).`,
+                              `월간 무료 한도(${monthlyVariantCount}/${limits.monthlyVariantLimit}건)를 초과하는 배치입니다.`,
+                            )}
                     </p>
                   </Banner>
                 )}
@@ -555,15 +678,15 @@ export function PriceEditorView({
                   fullWidth
                   icon={CheckIcon}
                   loading={busy}
-                  disabled={busy || activeTargets.length === 0}
-                  onClick={() =>
-                    void onApply(
-                      jobTitle.trim() || summarizePriceRule(rule, currencyCode),
-                      activeTargets,
-                      rule,
-                      companionTagRule,
-                    )
+                  disabled={
+                    busy ||
+                    activeTargets.length === 0 ||
+                    exceedsJobCap ||
+                    exceedsMonthlyCap ||
+                    costEditorBlocked ||
+                    invalidNetFloor
                   }
+                  onClick={() => setConfirmOpen(true)}
                 >
                   {t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
                 </Button>
@@ -573,20 +696,21 @@ export function PriceEditorView({
 
         <div className="ink-split-main">
           <div className="admin-table-bar">
-            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-              <BlockStack gap="050">
-                <Text as="h2" variant="headingSm">
-                  {t('Before → After Diff Preview', '변경 전 → 후 미리보기')}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  <span className="tabular">
-                    {summarizePriceRule(rule, currencyCode)} ·{' '}
-                    {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
-                  </span>
-                </Text>
-              </BlockStack>
+            <BlockStack gap="200">
+              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                <BlockStack gap="050">
+                  <Text as="h2" variant="headingSm">
+                    {t('Before → After Diff Preview', '변경 전 → 후 미리보기')}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    <span className="tabular">
+                      {summarizePriceRule(rule, currencyCode, lang)} ·{' '}
+                      {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
+                    </span>
+                  </Text>
+                </BlockStack>
 
-                <InlineStack align="start" gap="200" wrap>
+                <InlineStack align="start" blockAlign="center" gap="200" wrap>
                   {protectedCount > 0 && (
                     <Badge tone="success" icon={ShieldCheckMarkIcon}>
                       {t(
@@ -600,8 +724,42 @@ export function PriceEditorView({
                       {t(`${negativeMarginCount} negative-margin risk`, `역마진 위험 ${negativeMarginCount}건`)}
                     </Badge>
                   )}
+                  {sortedPreviews.length > 0 && (
+                    <>
+                      <Select
+                        label={t('Sort preview', '미리보기 정렬')}
+                        labelHidden
+                        value={sortBy}
+                        options={[
+                          { value: 'default', label: t('Sort: Default', '정렬: 기본순') },
+                          { value: 'price_desc', label: t('Current: High → Low', '현재가: 높은순') },
+                          { value: 'price_asc', label: t('Current: Low → High', '현재가: 낮은순') },
+                          { value: 'new_price_desc', label: t('New price: High → Low', '변경가: 높은순') },
+                          { value: 'new_price_asc', label: t('New price: Low → High', '변경가: 낮은순') },
+                          { value: 'margin_asc', label: t('Margin: Lowest first', '마진율: 낮은순') },
+                          { value: 'margin_desc', label: t('Margin: Highest first', '마진율: 높은순') },
+                        ]}
+                        onChange={(val) => setSortBy(val as typeof sortBy)}
+                      />
+                      <Button size="slim" onClick={handleExportPreviewCsv}>
+                        {t('Export CSV', 'CSV 내보내기')}
+                      </Button>
+                    </>
+                  )}
+                </InlineStack>
               </InlineStack>
-            </InlineStack>
+
+              {marginFloorEnabled && missingCostCount > 0 && (
+                <Banner tone="warning">
+                  <p>
+                    {t(
+                      `${missingCostCount} of ${activeTargets.length} target variants have no unit cost in Shopify. Margin floor protection applies only to variants with a unit cost.`,
+                      `대상 옵션 ${activeTargets.length}개 중 ${missingCostCount}개에 Shopify 원가(Cost per item)가 입력되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+                    )}
+                  </p>
+                </Banner>
+              )}
+            </BlockStack>
           </div>
 
             {previews.length === 0 ? (
@@ -631,6 +789,7 @@ export function PriceEditorView({
                   headings={[
                     { title: t('Product / Variant', '상품 / 옵션') },
                     { title: t('Current', '현재가'), alignment: 'end' },
+                    { title: t('Unit Cost', '원가'), alignment: 'end' },
                     { title: t('New Price', '변경가'), alignment: 'end' },
                     { title: t('Delta', '변동'), alignment: 'end' },
                     { title: t('Compare-At', '비교 가격'), alignment: 'end' },
@@ -641,11 +800,10 @@ export function PriceEditorView({
                     { title: t('Guardrail', '가드레일') },
                   ]}
                 >
-                  {visiblePreviews.map(({ variant, diff }, index) => {
+                  {visiblePreviews.map(({ variant, diff, mAfter }, index) => {
                     const delta = diff.newPrice - diff.prevPrice;
                     const deltaPct = diff.prevPrice > 0 ? (delta / diff.prevPrice) * 100 : 0;
                     const mBefore = calcMarginPct(diff.prevPrice, diff.prevCost, netCosts);
-                    const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
                     const isBelowFloor =
                       rule.marginFloorPct !== null &&
                       mAfter !== null &&
@@ -665,8 +823,14 @@ export function PriceEditorView({
                               {variant.productTitle}
                             </Text>
                             <Text as="span" variant="bodySm" tone="subdued">
-                              {variant.variantTitle} · <span className="mono">{variant.sku}</span> ·{' '}
-                              {variant.vendor}
+                              {variant.variantTitle}
+                              {variant.sku ? (
+                                <>
+                                  {' · '}
+                                  <span className="mono">{variant.sku}</span>
+                                </>
+                              ) : null}
+                              {variant.vendor ? ` · ${variant.vendor}` : ''}
                             </Text>
                           </BlockStack>
                         </IndexTable.Cell>
@@ -674,6 +838,22 @@ export function PriceEditorView({
                         <IndexTable.Cell>
                           <Text as="span" variant="bodyMd" alignment="end" numeric>
                             {formatMoney(diff.prevPrice, currencyCode)}
+                          </Text>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <Text
+                            as="span"
+                            variant="bodySm"
+                            alignment="end"
+                            numeric
+                            tone={diff.newCost === null ? 'subdued' : undefined}
+                          >
+                            {diff.newCost !== null
+                              ? diff.prevCost !== diff.newCost && diff.prevCost !== null
+                                ? `${formatMoney(diff.prevCost, currencyCode)} → ${formatMoney(diff.newCost, currencyCode)}`
+                                : formatMoney(diff.newCost, currencyCode)
+                              : t('Missing', '없음')}
                           </Text>
                         </IndexTable.Cell>
 
@@ -797,6 +977,65 @@ export function PriceEditorView({
             )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title={t('Confirm Bulk Price Update', '대량 가격 변경 확인')}
+        confirmLabel={t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
+        loading={busy}
+        warningText={
+          !marginFloorEnabled
+            ? t(
+                'Margin floor guardrail is OFF. Prices will be updated even if they fall below unit cost.',
+                '마진 하한 가드레일이 꺼져 있습니다. 원가 이하로 가격이 내려가더라도 그대로 반영됩니다.',
+              )
+            : negativeMarginCount > 0
+              ? t(
+                  `${negativeMarginCount} target variant(s) will result in a negative margin.`,
+                  `대상 옵션 중 ${negativeMarginCount}개에 역마진이 발생합니다.`,
+                )
+              : missingCostCount > 0
+                ? t(
+                    `${missingCostCount} target variant(s) have no unit cost and will not be guarded by the margin floor.`,
+                    `대상 옵션 중 ${missingCostCount}개는 원가가 없어 마진 하한 보호에서 제외됩니다.`,
+                  )
+                : undefined
+        }
+        summaryLines={[
+          `${t('Target variants', '적용 대상 옵션')}: ${activeTargets.length.toLocaleString()}`,
+          `${t('Price rule', '가격 규칙')}: ${summarizePriceRule(rule, currencyCode, lang)}`,
+          `${t('Margin floor', '마진 하한')}: ${
+            marginFloorEnabled
+              ? `${rule.marginFloorPct}% (${rule.marginFloorMode === 'skip' ? t('Skip SKU', '건너뛰기') : t('Clamp', '하한 고정')})`
+              : t('OFF', '꺼짐')
+          }`,
+          ...(protectedCount > 0
+            ? [
+                t(
+                  `Guardrail impact: ${protectedCount} SKU(s) protected (${formatMoney(profitProtected, currencyCode)}/unit saved)`,
+                  `가드레일 보호: ${protectedCount}개 SKU 보호됨 (단위당 ${formatMoney(profitProtected, currencyCode)} 방어)`,
+                ),
+              ]
+            : []),
+          ...(companionTagRule
+            ? [`${t('Companion tags', '함께 적용할 태그')}: ${summarizeTagRule(companionTagRule, lang)}`]
+            : []),
+          t(
+            'A pre-change snapshot will be recorded automatically for 1-Click Rollback.',
+            '1-클릭 복원용 변경 전 스냅샷이 자동으로 저장됩니다.',
+          ),
+        ]}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={async () => {
+          setConfirmOpen(false);
+          await onApply(
+            jobTitle.trim() || summarizePriceRule(rule, currencyCode, lang),
+            activeTargets,
+            rule,
+            companionTagRule,
+          );
+        }}
+      />
     </BlockStack>
   );
 }

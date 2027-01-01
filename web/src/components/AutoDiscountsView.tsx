@@ -15,15 +15,22 @@ import {
   TextField,
 } from '@shopify/polaris';
 import { DeleteIcon, DiscountIcon, PauseCircleIcon, PlayIcon } from '@shopify/polaris-icons';
-import { formatDateTime, parseLocalDatetime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
+import {
+  formatDateTime,
+  parseLocalDatetime,
+  toDatetimeLocalInputValue,
+  useLocale,
+} from '../lib/i18n';
 import { summarizeAutoDiscount } from '../lib/priceEngine';
 import type { AutoDiscount, CreateAutoDiscountInput, ProductVariant } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
   discounts: AutoDiscount[];
   currencyCode: string;
+  mode: 'live' | 'sandbox';
   busy: boolean;
   onCreate: (input: CreateAutoDiscountInput) => Promise<void>;
   onAction: (id: string, action: 'activate' | 'deactivate' | 'delete') => Promise<void>;
@@ -41,24 +48,28 @@ export function AutoDiscountsView({
   variants,
   discounts,
   currencyCode,
+  mode,
   busy,
   onCreate,
   onAction,
 }: Props) {
   const { lang, t } = useLocale();
-  const [title, setTitle] = useState('Summer Automatic 15% Off');
+  const [title, setTitle] = useState(() =>
+    mode === 'sandbox' ? t('Summer Automatic 15% Off', '여름 자동 15% 할인') : '',
+  );
   const [valueType, setValueType] = useState<CreateAutoDiscountInput['valueType']>('percentage');
   const [value, setValue] = useState(15);
   const [scope, setScope] = useState<CreateAutoDiscountInput['scope']>('all');
   const [productQuery, setProductQuery] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
-  const [startsAt, setStartsAt] = useState(() => toLocalDatetimeValue(new Date()));
+  const [startsAt, setStartsAt] = useState(() => toDatetimeLocalInputValue(new Date()));
   const [endsAt, setEndsAt] = useState('');
   const [combinesWith, setCombinesWith] = useState({
     productDiscounts: false,
     orderDiscounts: true,
     shippingDiscounts: true,
   });
+  const [pendingDelete, setPendingDelete] = useState<AutoDiscount | null>(null);
 
   const productOptions = useMemo<ProductOption[]>(() => {
     const seen = new Map<string, ProductOption>();
@@ -110,12 +121,27 @@ export function AutoDiscountsView({
   const productIds = scope === 'all' ? [] : Array.from(selectedProductIds);
   const parsedStart = parseLocalDatetime(startsAt);
   const parsedEnd = endsAt.trim() ? parseLocalDatetime(endsAt) : null;
-  const isEndValid = !endsAt.trim() || (parsedEnd !== null && parsedStart !== null && parsedEnd.getTime() > parsedStart.getTime());
+  const isValueValid =
+    Number.isFinite(value) && value > 0 && (valueType !== 'percentage' || value <= 100);
+  const isEndValid =
+    !endsAt.trim() ||
+    (parsedEnd !== null && parsedStart !== null && parsedEnd.getTime() > parsedStart.getTime());
+  const startError =
+    parsedStart === null
+      ? t('Choose a valid start date & time.', '올바른 시작 일시를 선택하세요.')
+      : undefined;
+  const endError = !isEndValid
+    ? t('End date must be after start date.', '종료 일시는 시작 일시보다 나중이어야 합니다.')
+    : undefined;
+  const valueError = !isValueValid
+    ? valueType === 'percentage'
+      ? t('Enter a percentage between 0.01 and 100.', '0.01~100 사이의 할인율을 입력하세요.')
+      : t('Enter an amount greater than 0.', '0보다 큰 할인 금액을 입력하세요.')
+    : undefined;
   const canCreate =
     !busy &&
     title.trim().length > 0 &&
-    Number.isFinite(value) &&
-    value > 0 &&
+    isValueValid &&
     parsedStart !== null &&
     isEndValid &&
     (scope === 'all' || productIds.length > 0);
@@ -132,6 +158,7 @@ export function AutoDiscountsView({
       combinesWith,
     },
     currencyCode,
+    lang,
   );
 
   function handleSubmit() {
@@ -166,6 +193,7 @@ export function AutoDiscountsView({
                 id="disc-title"
                 label={t('Discount title', '할인 이름')}
                 autoComplete="off"
+                placeholder={t('e.g. Summer Automatic 15% Off', '예: 여름 자동 15% 할인')}
                 value={title}
                 onChange={setTitle}
               />
@@ -195,6 +223,7 @@ export function AutoDiscountsView({
                   max={valueType === 'percentage' ? 100 : undefined}
                   step={0.01}
                   autoComplete="off"
+                  error={valueError}
                   value={String(value)}
                   onChange={(val) => setValue(Number(val))}
                 />
@@ -281,11 +310,10 @@ export function AutoDiscountsView({
 
               <TextField
                 id="disc-start"
-                label={t('Starts at (YYYY-MM-DD HH:mm)', '시작 일시 (YYYY-MM-DD HH:mm)')}
-                type="text"
-                monospaced
+                label={t('Starts at', '시작 일시')}
+                type="datetime-local"
                 autoComplete="off"
-                placeholder="2027-01-01 18:00"
+                error={startError}
                 value={startsAt}
                 onChange={setStartsAt}
               />
@@ -293,10 +321,9 @@ export function AutoDiscountsView({
               <TextField
                 id="disc-end"
                 label={t('Ends at (optional)', '종료 일시 (선택)')}
-                type="text"
-                monospaced
+                type="datetime-local"
                 autoComplete="off"
-                placeholder={t('Optional · YYYY-MM-DD HH:mm', '선택 · YYYY-MM-DD HH:mm')}
+                error={endError}
                 value={endsAt}
                 onChange={setEndsAt}
               />
@@ -455,7 +482,7 @@ export function AutoDiscountsView({
                             icon={DeleteIcon}
                             disabled={busy}
                             accessibilityLabel={t(`Delete ${d.title}`, `${d.title} 삭제`)}
-                            onClick={() => void onAction(d.id, 'delete')}
+                            onClick={() => setPendingDelete(d)}
                           />
                         </ButtonGroup>
                       </InlineStack>
@@ -466,6 +493,33 @@ export function AutoDiscountsView({
             )}
           </BlockStack>
       </div>
+
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title={t('Delete Automatic Discount', '자동 할인 삭제 확인')}
+        confirmLabel={t('Delete discount', '할인 삭제')}
+        destructive
+        loading={busy}
+        warningText={t(
+          'Deleting this automatic discount immediately removes it from Shopify checkout.',
+          '이 자동 할인을 삭제하면 Shopify 결제 단계에서 즉시 제거됩니다.',
+        )}
+        summaryLines={
+          pendingDelete
+            ? [
+                `${t('Discount', '할인')}: ${pendingDelete.title}`,
+                `${t('Summary', '요약')}: ${pendingDelete.summary}`,
+              ]
+            : []
+        }
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          const id = pendingDelete.id;
+          setPendingDelete(null);
+          await onAction(id, 'delete');
+        }}
+      />
     </div>
   );
 }

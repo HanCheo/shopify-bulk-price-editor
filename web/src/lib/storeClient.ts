@@ -420,7 +420,8 @@ export async function runBulkPriceEdit(
   }
 
   const sb = loadSandbox();
-  const snapshots = params.targets.map((v) => computePriceChange(v, params.rule));
+  const currencyCode = current?.currencyCode || 'USD';
+  const snapshots = params.targets.map((v) => computePriceChange(v, params.rule, currencyCode));
   const byId = new Map(snapshots.map((s) => [s.variantId, s]));
   sb.variants = sb.variants.map((v) => {
     const s = byId.get(v.id);
@@ -430,7 +431,7 @@ export async function runBulkPriceEdit(
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'price',
     title: params.title || 'Bulk Price Update',
-    ruleSummary: summarizePriceRule(params.rule),
+    ruleSummary: summarizePriceRule(params.rule, currencyCode),
     status: 'applied',
     affectedCount: snapshots.length,
     hasSnapshot: snapshots.length > 0,
@@ -595,7 +596,19 @@ export async function runMarketPriceEdit(
   const market = markets.find((m) => m.priceListId === params.priceListId);
   if (!market) throw new Error('Selected market price list was not found');
 
-  const snapshots = params.targets.map((v) => computeMarketPriceSnapshot(v, market, params.rule));
+  const storeCurrency = current?.currencyCode || 'USD';
+  const rawSnapshots = params.targets.map((v) =>
+    computeMarketPriceSnapshot(v, market, params.rule, storeCurrency),
+  );
+  const snapshots =
+    params.rule.mode === 'reset'
+      ? rawSnapshots
+      : rawSnapshots.filter((s) => !(s.fxUnavailable && s.guardrail === 'skipped'));
+  if (params.rule.mode !== 'reset' && rawSnapshots.length > 0 && snapshots.length === 0) {
+    throw new Error(
+      `No existing ${market.currencyCode} market prices available for relative adjustment. Use "Set fixed price (${market.currencyCode})" instead.`,
+    );
+  }
   sb.markets = markets.map((m) => {
     if (m.priceListId !== market.priceListId) return m;
     const nextFixed = { ...m.fixedPrices };
@@ -826,17 +839,20 @@ export async function triggerScheduleAction(
         ? { ...sale.filter, variantIds: sale.variantIds }
         : sale.filter,
     );
-    const snapshots = targets.map((v) => computePriceChange(v, sale.rule));
+    const currencyCode = current?.currencyCode || 'USD';
+    const snapshots = targets.map((v) => computePriceChange(v, sale.rule, currencyCode));
     const byId = new Map(snapshots.map((s) => [s.variantId, s]));
     sb.variants = sb.variants.map((v) => {
       const s = byId.get(v.id);
-      return s ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost } : v;
+      return s
+        ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost }
+        : v;
     });
     const job: PriceJob = {
       id: `job_${Math.random().toString(36).slice(2, 10)}`,
       kind: 'flash_sale',
       title: `Flash Sale: ${sale.name}`,
-      ruleSummary: summarizePriceRule(sale.rule),
+      ruleSummary: summarizePriceRule(sale.rule, currencyCode),
       status: 'applied',
       affectedCount: snapshots.length,
       hasSnapshot: snapshots.length > 0,

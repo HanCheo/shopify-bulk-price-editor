@@ -17,8 +17,9 @@ import {
 } from '@shopify/polaris';
 import { ChevronDownIcon, ChevronRightIcon, UndoIcon } from '@shopify/polaris-icons';
 import { formatDateTime, formatTime, useLocale } from '../lib/i18n';
-import { formatMoney } from '../lib/priceEngine';
+import { downloadCsv, formatMoney } from '../lib/priceEngine';
 import type { PriceJob } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 
 interface Props {
   jobs: PriceJob[];
@@ -36,10 +37,64 @@ export function RollbackHistoryView({
   onLoadJobDetail,
 }: Props) {
   const { lang, intlLocale, t } = useLocale();
+  const SNAPSHOT_PAGE_SIZE = 50;
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detailsById, setDetailsById] = useState<Record<string, PriceJob>>({});
+  const [visibleRowsById, setVisibleRowsById] = useState<Record<string, number>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [errorById, setErrorById] = useState<Record<string, string>>({});
+  const [pendingRevertJob, setPendingRevertJob] = useState<PriceJob | null>(null);
+
+  function handleExportSnapshotCsv(job: PriceJob, snapshots: PriceJob['snapshots'], currency: string) {
+    const safeSlug = job.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (job.kind === 'tags') {
+      downloadCsv(
+        `inkbevel-snapshot-${safeSlug}.csv`,
+        ['Product', 'Variant', 'Previous Tags', 'Applied Tags'],
+        snapshots.map((s) => [
+          s.productTitle,
+          s.variantTitle,
+          s.prevTags.join('; '),
+          s.newTags.join('; '),
+        ]),
+      );
+      return;
+    }
+    if (job.kind === 'market_price') {
+      downloadCsv(
+        `inkbevel-snapshot-${safeSlug}.csv`,
+        ['Product', 'Variant', 'Currency', 'Prev Price', 'Applied Price', 'Prev Compare-At', 'Applied Compare-At', 'Prev Mode', 'Applied Mode'],
+        snapshots.map((s) => [
+          s.productTitle,
+          s.variantTitle,
+          currency,
+          s.prevPrice,
+          s.newPrice,
+          s.prevCompareAt ?? '',
+          s.newCompareAt ?? '',
+          s.prevMarketFixed ? 'FIXED' : 'AUTO',
+          s.newMarketFixed ? 'FIXED' : 'AUTO',
+        ]),
+      );
+      return;
+    }
+    downloadCsv(
+      `inkbevel-snapshot-${safeSlug}.csv`,
+      ['Product', 'Variant', 'Currency', 'Prev Price', 'Applied Price', 'Prev Compare-At', 'Applied Compare-At', 'Prev Cost', 'Applied Cost', 'Guardrail'],
+      snapshots.map((s) => [
+        s.productTitle,
+        s.variantTitle,
+        currency,
+        s.prevPrice,
+        s.newPrice,
+        s.prevCompareAt ?? '',
+        s.newCompareAt ?? '',
+        s.prevCost ?? '',
+        s.newCost ?? '',
+        s.guardrail ?? '',
+      ]),
+    );
+  }
 
   async function loadDetail(job: PriceJob) {
     setLoadingId(job.id);
@@ -165,7 +220,10 @@ export function RollbackHistoryView({
                     ? ['text', 'numeric', 'numeric', 'numeric', 'numeric', 'text']
                     : ['text', 'numeric', 'numeric', 'numeric', 'numeric'];
 
-              const tableRows: ReactNode[][] = previewSnapshots.slice(0, 25).map((s) => {
+              const visibleRowLimit = visibleRowsById[job.id] ?? SNAPSHOT_PAGE_SIZE;
+              const shownSnapshots = previewSnapshots.slice(0, visibleRowLimit);
+              const remainingLoadedRows = Math.max(0, previewSnapshots.length - shownSnapshots.length);
+              const tableRows: ReactNode[][] = shownSnapshots.map((s) => {
                 const productCell = (
                   <BlockStack gap="050">
                     <Text as="span" variant="bodyMd" fontWeight="semibold">
@@ -299,7 +357,7 @@ export function RollbackHistoryView({
                               tone="critical"
                               icon={UndoIcon}
                               disabled={busy || !snapshotAvailable}
-                              onClick={() => void onRevert(job.id)}
+                              onClick={() => setPendingRevertJob(job)}
                             >
                               {t('1-Click Revert', '1-클릭 복원')}
                             </Button>
@@ -333,16 +391,28 @@ export function RollbackHistoryView({
                           </Banner>
                         ) : previewSnapshots.length > 0 ? (
                           <BlockStack gap="200">
-                            {job.snapshotCount > previewSnapshots.length && (
+                            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
                               <Text as="p" variant="bodySm" tone="subdued">
                                 <span className="tabular">
                                   {t(
-                                    `Showing first ${previewSnapshots.length} of ${job.snapshotCount.toLocaleString(intlLocale)} variants (1-Click Revert restores all ${job.snapshotCount.toLocaleString(intlLocale)}).`,
-                                    `총 ${job.snapshotCount.toLocaleString(intlLocale)}개 중 처음 ${previewSnapshots.length}개 옵션만 표시됩니다 (1-클릭 복원은 전체 ${job.snapshotCount.toLocaleString(intlLocale)}개를 복원합니다).`,
+                                    `Showing ${shownSnapshots.length} of ${job.snapshotCount.toLocaleString(intlLocale)} variants`,
+                                    `총 ${job.snapshotCount.toLocaleString(intlLocale)}개 중 ${shownSnapshots.length}개 옵션 표시`,
                                   )}
+                                  {job.snapshotCount > previewSnapshots.length
+                                    ? t(
+                                        ` (${previewSnapshots.length} loaded in preview; 1-Click Revert restores all ${job.snapshotCount.toLocaleString(intlLocale)})`,
+                                        ` (미리보기 ${previewSnapshots.length}건 로드됨 · 1-클릭 복원은 전체 ${job.snapshotCount.toLocaleString(intlLocale)}건 복원)`,
+                                      )
+                                    : ''}
                                 </span>
                               </Text>
-                            )}
+                              <Button
+                                size="micro"
+                                onClick={() => handleExportSnapshotCsv(job, previewSnapshots, currency)}
+                              >
+                                {t('Export CSV', 'CSV 내보내기')}
+                              </Button>
+                            </InlineStack>
                             <Box
                               borderWidth="025"
                               borderColor="border"
@@ -356,6 +426,24 @@ export function RollbackHistoryView({
                                 verticalAlign="middle"
                               />
                             </Box>
+                            {remainingLoadedRows > 0 && (
+                              <InlineStack align="end">
+                                <Button
+                                  size="slim"
+                                  onClick={() =>
+                                    setVisibleRowsById((prev) => ({
+                                      ...prev,
+                                      [job.id]: visibleRowLimit + SNAPSHOT_PAGE_SIZE,
+                                    }))
+                                  }
+                                >
+                                  {t(
+                                    `Show more (+${Math.min(SNAPSHOT_PAGE_SIZE, remainingLoadedRows)})`,
+                                    `더 보기 (+${Math.min(SNAPSHOT_PAGE_SIZE, remainingLoadedRows)})`,
+                                  )}
+                                </Button>
+                              </InlineStack>
+                            )}
                           </BlockStack>
                         ) : (
                           <Text as="p" variant="bodySm" tone="subdued">
@@ -371,6 +459,35 @@ export function RollbackHistoryView({
           </BlockStack>
         )}
       </BlockStack>
+
+      <ConfirmModal
+        open={pendingRevertJob !== null}
+        title={t('Confirm 1-Click Rollback', '1-클릭 복원 확인')}
+        confirmLabel={t('Revert to pre-job snapshot', '작업 전 스냅샷으로 복원')}
+        destructive
+        loading={busy}
+        warningText={t(
+          'This will overwrite current Shopify prices or tags for all variants in this job with their pre-job snapshot values.',
+          '이 작업에 포함된 모든 옵션의 현재 Shopify 가격 또는 태그를 작업 전 스냅샷 값으로 덮어씁니다.',
+        )}
+        summaryLines={
+          pendingRevertJob
+            ? [
+                `${t('Job', '작업')}: ${pendingRevertJob.title}`,
+                `${t('Affected variants', '복원 대상 옵션')}: ${pendingRevertJob.affectedCount.toLocaleString(intlLocale)}`,
+                `${t('Rule', '규칙')}: ${pendingRevertJob.ruleSummary}`,
+                `${t('Applied at', '적용 시각')}: ${formatDateTime(pendingRevertJob.createdAt, lang)}`,
+              ]
+            : []
+        }
+        onCancel={() => setPendingRevertJob(null)}
+        onConfirm={async () => {
+          if (!pendingRevertJob) return;
+          const id = pendingRevertJob.id;
+          setPendingRevertJob(null);
+          await onRevert(id);
+        }}
+      />
     </Card>
   );
 }

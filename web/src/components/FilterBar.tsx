@@ -26,6 +26,7 @@ interface Props {
   onSelectAllFiltered: () => void;
   onClearSelection: () => void;
   embedded?: boolean;
+  hideSelectAll?: boolean;
 }
 
 export const EMPTY_FILTER: FilterSpec = {
@@ -56,6 +57,7 @@ export function FilterBar({
   onSelectAllFiltered,
   onClearSelection,
   embedded = false,
+  hideSelectAll = false,
 }: Props) {
   const { t } = useLocale();
   const [showMore, setShowMore] = useState(false);
@@ -164,13 +166,15 @@ export function FilterBar({
             </span>
           </Text>
 
-          <Button
-            size="slim"
-            disabled={filtered.length === 0}
-            onClick={onSelectAllFiltered}
-          >
-            {t(`Select all (${filtered.length})`, `전체 선택 (${filtered.length})`)}
-          </Button>
+          {!hideSelectAll && (
+            <Button
+              size="slim"
+              disabled={filtered.length === 0}
+              onClick={onSelectAllFiltered}
+            >
+              {t(`Select all (${filtered.length})`, `전체 선택 (${filtered.length})`)}
+            </Button>
+          )}
 
           {selectedIds.size > 0 && (
             <Button size="slim" onClick={onClearSelection}>

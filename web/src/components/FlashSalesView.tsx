@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Badge,
+  Banner,
   BlockStack,
   Box,
   Button,
@@ -8,15 +9,39 @@ import {
   Checkbox,
   Divider,
   FormLayout,
+  IndexTable,
   InlineGrid,
   InlineStack,
   Text,
   TextField,
 } from '@shopify/polaris';
-import { CalendarTimeIcon, DeleteIcon, PlayIcon, UndoIcon } from '@shopify/polaris-icons';
-import { formatDateTime, parseLocalDatetime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
-import { filterVariants, hasNetCosts, summarizeFilter, summarizePriceRule } from '../lib/priceEngine';
+import {
+  AlertTriangleIcon,
+  CalendarTimeIcon,
+  DeleteIcon,
+  PlayIcon,
+  ShieldCheckMarkIcon,
+  UndoIcon,
+} from '@shopify/polaris-icons';
+import {
+  formatDateTime,
+  parseLocalDatetime,
+  toDatetimeLocalInputValue,
+  useLocale,
+} from '../lib/i18n';
+import {
+  calcMarginPct,
+  computePriceChange,
+  filterVariants,
+  formatMoney,
+  getCharmRoundingOptions,
+  hasNetCosts,
+  isZeroDecimalCurrency,
+  summarizeFilter,
+  summarizePriceRule,
+} from '../lib/priceEngine';
 import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, ScheduledSale } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import { SearchableSelect } from './SearchableSelect';
 
@@ -66,8 +91,8 @@ const COMMON_TIMEZONES = [
 function defaultWindow() {
   const now = Date.now();
   return {
-    start: toLocalDatetimeValue(new Date(now + 3600 * 1000)),
-    end: toLocalDatetimeValue(new Date(now + 48 * 3600 * 1000)),
+    start: toDatetimeLocalInputValue(new Date(now + 3600 * 1000)),
+    end: toDatetimeLocalInputValue(new Date(now + 48 * 3600 * 1000)),
   };
 }
 
@@ -88,7 +113,9 @@ export function FlashSalesView({
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const timezoneOptions = Array.from(new Set([localTz, ...COMMON_TIMEZONES]));
 
-  const [name, setName] = useState('Weekend Flash Sale -25%');
+  const [name, setName] = useState(() =>
+    mode === 'sandbox' ? t('Weekend Flash Sale -25%', '주말 타임세일 25% 할인') : '',
+  );
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [scheduleType, setScheduleType] = useState<'once' | 'weekly'>('once');
@@ -100,6 +127,11 @@ export function FlashSalesView({
   const [startsAt, setStartsAt] = useState(win.start);
   const [endsAt, setEndsAt] = useState(win.end);
   const [autoRevert, setAutoRevert] = useState(true);
+  const [lastMarginFloorPct, setLastMarginFloorPct] = useState(20);
+  const [pendingAction, setPendingAction] = useState<{
+    sale: ScheduledSale;
+    action: 'start' | 'revert' | 'delete';
+  } | null>(null);
   const [rule, setRule] = useState<PriceRule>({
     op: 'decrease_pct',
     value: 25,
@@ -118,9 +150,63 @@ export function FlashSalesView({
     [filtered, selectedIds],
   );
 
+  const netCosts = useMemo(
+    () => ({
+      paymentFeePct: rule.paymentFeePct ?? 0,
+      paymentFeeFixed: rule.paymentFeeFixed ?? 0,
+      shippingCost: rule.shippingCost ?? 0,
+    }),
+    [rule.paymentFeePct, rule.paymentFeeFixed, rule.shippingCost],
+  );
+  const marginFloorEnabled = rule.marginFloorPct !== null && rule.marginFloorPct > 0;
+  const isUsd = currencyCode.toUpperCase() === 'USD';
+  const amountStep = isZeroDecimalCurrency(currencyCode) ? 1 : 0.01;
+  const roundingOptions = useMemo(
+    () => getCharmRoundingOptions(currencyCode, lang),
+    [currencyCode, lang],
+  );
+
+  const { previewItems, protectedCount, negativeMarginCount, missingCostCount } = useMemo(() => {
+    let prot = 0;
+    let neg = 0;
+    let missingCost = 0;
+    const items = targets.map((v) => {
+      const diff = computePriceChange(v, rule, currencyCode);
+      const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
+      if (diff.newCost === null) missingCost++;
+      if (mAfter !== null && mAfter < 0) neg++;
+      if (diff.guardrail === 'clamped' || diff.guardrail === 'skipped') prot++;
+      return { variant: v, diff, mAfter };
+    });
+    return {
+      previewItems: items,
+      protectedCount: prot,
+      negativeMarginCount: neg,
+      missingCostCount: missingCost,
+    };
+  }, [targets, rule, currencyCode, netCosts]);
+
   const parsedStart = parseLocalDatetime(startsAt);
   const parsedEnd = parseLocalDatetime(endsAt);
   const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const weeklyBlocked = scheduleType === 'weekly' && !limits.allowWeeklySchedule;
+  const syncBlocked = syncNewProducts && !limits.allowNewProductSync;
+  const startError =
+    scheduleType === 'once' && parsedStart === null
+      ? t('Choose a valid start date & time.', '올바른 시작 일시를 선택하세요.')
+      : undefined;
+  const endError =
+    scheduleType === 'once' &&
+    (parsedEnd === null || (parsedStart !== null && parsedEnd.getTime() <= parsedStart.getTime()))
+      ? t('End date must be after start date.', '종료 일시는 시작 일시보다 나중이어야 합니다.')
+      : undefined;
+  const weeklyTimeError =
+    scheduleType === 'weekly' &&
+    (!timePattern.test(weeklyStartTime.trim()) ||
+      !timePattern.test(weeklyEndTime.trim()) ||
+      weeklyStartTime.trim() === weeklyEndTime.trim())
+      ? t('Start and end times must be valid and different.', '시작·종료 시각이 올바르고 서로 달라야 합니다.')
+      : undefined;
   const isWindowValid =
     scheduleType === 'weekly'
       ? weeklyDays.length > 0 &&
@@ -169,6 +255,7 @@ export function FlashSalesView({
                   id="sale-name"
                   label={t('Campaign name', '캠페인 이름')}
                   autoComplete="off"
+                  placeholder={t('e.g. Weekend Flash Sale -25%', '예: 주말 타임세일 25% 할인')}
                   value={name}
                   onChange={setName}
                 />
@@ -190,49 +277,92 @@ export function FlashSalesView({
                     label={t('Value', '값')}
                     type="number"
                     min={0}
-                    step={0.01}
+                    step={rule.op === 'decrease_pct' ? 0.1 : amountStep}
                     autoComplete="off"
                     value={String(rule.value)}
                     onChange={(val) => setRule({ ...rule, value: Number(val) })}
                   />
                 </InlineGrid>
 
-                <InlineGrid columns={2} gap="200">
-                  <SearchableSelect
-                    id="sale-round"
-                    label={t('Charm rounding', '끝자리 반올림')}
-                    value={rule.rounding}
-                    options={[
-                      { value: 'none', label: t('None', '없음') },
-                      { value: '99', label: '.99' },
-                      { value: '95', label: '.95' },
-                      { value: '00', label: '.00' },
-                    ]}
-                    onChange={(rounding) =>
-                      setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
-                    }
-                  />
-                  <TextField
-                    id="sale-floor"
+                <SearchableSelect
+                  id="sale-round"
+                  label={t('Charm rounding', '끝자리 반올림')}
+                  value={rule.rounding}
+                  options={roundingOptions}
+                  onChange={(rounding) =>
+                    setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
+                  }
+                />
+
+                <BlockStack gap="150">
+                  <Checkbox
                     label={
                       hasNetCosts(rule)
-                        ? t('Min net margin %', '최소 순마진 %')
-                        : t('Min margin %', '최소 마진 %')
+                        ? t('Enable min net-margin floor guardrail', '최소 순마진 하한 가드레일 사용')
+                        : t('Enable min margin floor guardrail', '최소 마진 하한 가드레일 사용')
                     }
-                    type="number"
-                    min={0}
-                    max={95}
-                    autoComplete="off"
-                    placeholder={t('Off', '끄기')}
-                    value={rule.marginFloorPct === null ? '' : String(rule.marginFloorPct)}
-                    onChange={(val) =>
-                      setRule({
-                        ...rule,
-                        marginFloorPct: val === '' ? null : Number(val),
-                      })
-                    }
+                    checked={marginFloorEnabled}
+                    onChange={(checked) => {
+                      if (checked) {
+                        setRule({ ...rule, marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 20 });
+                      } else {
+                        if (rule.marginFloorPct && rule.marginFloorPct > 0) {
+                          setLastMarginFloorPct(rule.marginFloorPct);
+                        }
+                        setRule({ ...rule, marginFloorPct: null });
+                      }
+                    }}
                   />
-                </InlineGrid>
+                  {marginFloorEnabled ? (
+                    <InlineGrid columns={2} gap="200">
+                      <TextField
+                        id="sale-floor"
+                        label={t('Min margin %', '최소 마진 %')}
+                        labelHidden
+                        type="number"
+                        min={1}
+                        max={95}
+                        autoComplete="off"
+                        value={String(rule.marginFloorPct ?? '')}
+                        onChange={(val) => {
+                          const num = Number(val);
+                          if (val !== '' && Number.isFinite(num) && num > 0) {
+                            setLastMarginFloorPct(num);
+                          }
+                          setRule({
+                            ...rule,
+                            marginFloorPct: val === '' ? null : num,
+                          });
+                        }}
+                      />
+                      <SearchableSelect
+                        ariaLabel={t('Margin floor mode', '마진 하한 방식')}
+                        value={rule.marginFloorMode}
+                        options={[
+                          { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
+                          { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
+                        ]}
+                        onChange={(marginFloorMode) =>
+                          setRule({
+                            ...rule,
+                            marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
+                          })
+                        }
+                      />
+                    </InlineGrid>
+                  ) : null}
+                  <Text as="p" variant="bodyXs" tone="subdued">
+                    {marginFloorEnabled
+                      ? t(
+                          'Uses Shopify unit cost (+ optional fees/shipping). Variants without unit cost are not guarded.',
+                          'Shopify 상품 원가(+ 선택 수수료·배송비) 기준으로 계산합니다. 원가가 비어 있는 옵션은 보호되지 않습니다.',
+                        )
+                      : t(
+                          'Margin floor is OFF. Sale discount applies even if price drops below cost.',
+                          '마진 하한 가드레일이 꺼져 있습니다. 원가 이하 가격도 그대로 적용됩니다.',
+                        )}
+                  </Text>
+                </BlockStack>
 
                 <Box
                   padding="300"
@@ -247,15 +377,17 @@ export function FlashSalesView({
                         {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
                       </Text>
                       <InlineStack align="start" gap="150">
-                        <Button
-                          size="micro"
-                          pressed={rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3}
-                          onClick={() =>
-                            setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
-                          }
-                        >
-                          {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
-                        </Button>
+                        {isUsd && (
+                          <Button
+                            size="micro"
+                            pressed={rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3}
+                            onClick={() =>
+                              setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
+                            }
+                          >
+                            {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
+                          </Button>
+                        )}
                         {hasNetCosts(rule) && (
                           <Button
                             size="micro"
@@ -350,6 +482,7 @@ export function FlashSalesView({
                     </Button>
                     <Button
                       pressed={scheduleType === 'weekly'}
+                      disabled={!limits.allowWeeklySchedule}
                       onClick={() => setScheduleType('weekly')}
                     >
                       {t('Weekly recurring', '매주 반복')}
@@ -361,21 +494,19 @@ export function FlashSalesView({
                   <>
                     <TextField
                       id="sale-start"
-                      label={t('Starts at (YYYY-MM-DD HH:mm)', '시작 일시 (YYYY-MM-DD HH:mm)')}
-                      type="text"
-                      monospaced
+                      label={t('Starts at', '시작 일시')}
+                      type="datetime-local"
                       autoComplete="off"
-                      placeholder="2027-01-01 18:00"
+                      error={startError}
                       value={startsAt}
                       onChange={setStartsAt}
                     />
                     <TextField
                       id="sale-end"
-                      label={t('Ends at (YYYY-MM-DD HH:mm)', '종료 일시 (YYYY-MM-DD HH:mm)')}
-                      type="text"
-                      monospaced
+                      label={t('Ends at', '종료 일시')}
+                      type="datetime-local"
                       autoComplete="off"
-                      placeholder="2027-01-03 23:59"
+                      error={endError}
                       value={endsAt}
                       onChange={setEndsAt}
                     />
@@ -401,26 +532,29 @@ export function FlashSalesView({
                           );
                         })}
                       </InlineStack>
+                      {weeklyDays.length === 0 && (
+                        <Text as="p" variant="bodyXs" tone="critical">
+                          {t('Select at least one weekday.', '최소 1개 이상의 요일을 선택하세요.')}
+                        </Text>
+                      )}
                     </BlockStack>
 
                     <InlineGrid columns={2} gap="200">
                       <TextField
                         id="sale-weekly-start"
-                        label={t('Start time (HH:mm)', '시작 시각 (HH:mm)')}
-                        type="text"
-                        monospaced
+                        label={t('Start time', '시작 시각')}
+                        type="time"
                         autoComplete="off"
-                        placeholder="18:00"
+                        error={weeklyTimeError}
                         value={weeklyStartTime}
                         onChange={setWeeklyStartTime}
                       />
                       <TextField
                         id="sale-weekly-end"
-                        label={t('End time (HH:mm)', '종료 시각 (HH:mm)')}
-                        type="text"
-                        monospaced
+                        label={t('End time', '종료 시각')}
+                        type="time"
                         autoComplete="off"
-                        placeholder="23:59"
+                        error={weeklyTimeError}
                         value={weeklyEndTime}
                         onChange={setWeeklyEndTime}
                       />
@@ -451,7 +585,8 @@ export function FlashSalesView({
                       'Auto-apply to new matching products while active',
                       '진행 중 조건에 맞는 신규 상품 자동 적용',
                     )}
-                    checked={syncNewProducts}
+                    disabled={!limits.allowNewProductSync}
+                    checked={limits.allowNewProductSync && syncNewProducts}
                     onChange={setSyncNewProducts}
                   />
                   {!limits.allowNewProductSync && (
@@ -466,7 +601,14 @@ export function FlashSalesView({
                   fullWidth
                   icon={CalendarTimeIcon}
                   loading={busy}
-                  disabled={busy || !name.trim() || targets.length === 0 || !isWindowValid}
+                  disabled={
+                    busy ||
+                    !name.trim() ||
+                    targets.length === 0 ||
+                    !isWindowValid ||
+                    weeklyBlocked ||
+                    syncBlocked
+                  }
                   onClick={() =>
                     void onCreate({
                       name: name.trim(),
@@ -493,7 +635,132 @@ export function FlashSalesView({
         </div>
 
         <div className="ink-split-main ink-split-main--padded">
-          <BlockStack gap="300">
+          <BlockStack gap="400">
+              <BlockStack gap="200">
+                <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                  <BlockStack gap="050">
+                    <Text as="h2" variant="headingSm">
+                      {t('Draft Sale Price Preview', '예약 가격 미리보기')}
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      <span className="tabular">
+                        {summarizePriceRule(rule, currencyCode, lang)} ·{' '}
+                        {t(`${targets.length} target variants`, `대상 옵션 ${targets.length}개`)}
+                      </span>
+                    </Text>
+                  </BlockStack>
+                  <InlineStack gap="150" wrap>
+                    {protectedCount > 0 && (
+                      <Badge tone="success" icon={ShieldCheckMarkIcon}>
+                        {t(`${protectedCount} protected`, `${protectedCount}건 보호`)}
+                      </Badge>
+                    )}
+                    {negativeMarginCount > 0 && (
+                      <Badge tone="critical" icon={AlertTriangleIcon}>
+                        {t(`${negativeMarginCount} negative margin`, `역마진 ${negativeMarginCount}건`)}
+                      </Badge>
+                    )}
+                  </InlineStack>
+                </InlineStack>
+
+                {marginFloorEnabled && missingCostCount > 0 && (
+                  <Banner tone="warning">
+                    <p>
+                      {t(
+                        `${missingCostCount} target variant(s) have no unit cost set in Shopify and cannot be protected by the margin floor.`,
+                        `대상 옵션 중 ${missingCostCount}개에 원가가 설정되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+                      )}
+                    </p>
+                  </Banner>
+                )}
+
+                {previewItems.length > 0 && (
+                  <Box
+                    borderWidth="025"
+                    borderColor="border"
+                    borderRadius="200"
+                    overflowX="clip"
+                  >
+                    <IndexTable
+                      selectable={false}
+                      resourceName={{
+                        singular: t('variant', '옵션'),
+                        plural: t('variants', '옵션'),
+                      }}
+                      itemCount={Math.min(previewItems.length, 15)}
+                      headings={[
+                        { title: t('Product / Variant', '상품 / 옵션') },
+                        { title: t('Current', '현재가'), alignment: 'end' },
+                        { title: t('Sale Price', '세일가'), alignment: 'end' },
+                        { title: t('Margin %', '마진율 %'), alignment: 'end' },
+                        { title: t('Guardrail', '가드레일') },
+                      ]}
+                    >
+                      {previewItems.slice(0, 15).map(({ variant, diff, mAfter }, idx) => (
+                        <IndexTable.Row id={variant.id} key={variant.id} position={idx}>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" fontWeight="semibold">
+                              {variant.productTitle}
+                            </Text>{' '}
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              ({variant.variantTitle})
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" alignment="end" numeric>
+                              {formatMoney(diff.prevPrice, currencyCode)}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" fontWeight="semibold" alignment="end" numeric>
+                              {formatMoney(diff.newPrice, currencyCode)}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text
+                              as="span"
+                              variant="bodySm"
+                              alignment="end"
+                              numeric
+                              tone={mAfter !== null && mAfter < 0 ? 'critical' : undefined}
+                            >
+                              {mAfter !== null ? `${mAfter.toFixed(1)}%` : '—'}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            {diff.guardrail === 'clamped' ? (
+                              <Badge tone="success">{t('Clamped', '하한 보호')}</Badge>
+                            ) : diff.guardrail === 'skipped' ? (
+                              <Badge tone="warning">{t('Skipped', '건너뜀')}</Badge>
+                            ) : diff.newCost === null ? (
+                              <Text as="span" variant="bodyXs" tone="subdued">
+                                {t('No cost', '원가 없음')}
+                              </Text>
+                            ) : (
+                              <Text as="span" variant="bodyXs" tone="subdued">
+                                {t('OK', '정상')}
+                              </Text>
+                            )}
+                          </IndexTable.Cell>
+                        </IndexTable.Row>
+                      ))}
+                    </IndexTable>
+                    {previewItems.length > 15 && (
+                      <Box padding="200" borderBlockStartWidth="025" borderColor="border">
+                        <Text as="p" variant="bodyXs" tone="subdued">
+                          {t(
+                            `Showing first 15 of ${previewItems.length} target variants.`,
+                            `전체 ${previewItems.length}개 대상 옵션 중 상위 15개를 표시합니다.`,
+                          )}
+                        </Text>
+                      </Box>
+                    )}
+                  </Box>
+                )}
+              </BlockStack>
+
+              <Divider />
+
               <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
                 <BlockStack gap="100">
                   <Text as="h2" variant="headingMd">
@@ -565,8 +832,8 @@ export function FlashSalesView({
                           </InlineStack>
 
                           <Text as="p" variant="bodySm" tone="subdued">
-                            {sale.filterSummary || summarizeFilter(sale.filter)} ·{' '}
-                            {summarizePriceRule(sale.rule, currencyCode)}
+                            {sale.filterSummary || summarizeFilter(sale.filter, undefined, lang)} ·{' '}
+                            {summarizePriceRule(sale.rule, currencyCode, lang)}
                           </Text>
 
                           <Text as="p" variant="bodySm" tone="subdued">
@@ -585,7 +852,7 @@ export function FlashSalesView({
                               size="slim"
                               icon={PlayIcon}
                               disabled={busy}
-                              onClick={() => void onAction(sale.id, 'start')}
+                              onClick={() => setPendingAction({ sale, action: 'start' })}
                             >
                               {mode === 'sandbox'
                                 ? t('Simulate Start', '시작 시뮬레이션')
@@ -597,7 +864,7 @@ export function FlashSalesView({
                               size="slim"
                               icon={UndoIcon}
                               disabled={busy}
-                              onClick={() => void onAction(sale.id, 'revert')}
+                              onClick={() => setPendingAction({ sale, action: 'revert' })}
                             >
                               {mode === 'sandbox'
                                 ? t('Simulate End & Auto-Revert', '종료 및 복원 시뮬레이션')
@@ -609,8 +876,8 @@ export function FlashSalesView({
                             tone="critical"
                             icon={DeleteIcon}
                             disabled={busy}
-                            accessibilityLabel={`Delete ${sale.name}`}
-                            onClick={() => void onAction(sale.id, 'delete')}
+                            accessibilityLabel={t(`Delete ${sale.name}`, `${sale.name} 삭제`)}
+                            onClick={() => setPendingAction({ sale, action: 'delete' })}
                           />
                         </ButtonGroup>
                       </InlineStack>
@@ -621,6 +888,59 @@ export function FlashSalesView({
             </BlockStack>
         </div>
       </div>
+
+      <ConfirmModal
+        open={pendingAction !== null}
+        title={
+          pendingAction?.action === 'start'
+            ? t('Start Flash Sale Now', '타임세일 즉시 시작 확인')
+            : pendingAction?.action === 'revert'
+              ? t('End & Auto-Revert Flash Sale', '타임세일 종료 및 복원 확인')
+              : t('Delete Flash Sale', '타임세일 삭제 확인')
+        }
+        confirmLabel={
+          pendingAction?.action === 'start'
+            ? t('Start flash sale', '타임세일 시작')
+            : pendingAction?.action === 'revert'
+              ? t('End & revert prices', '종료 및 가격 복원')
+              : t('Delete schedule', '예약 삭제')
+        }
+        destructive={pendingAction?.action === 'delete'}
+        loading={busy}
+        warningText={
+          pendingAction?.action === 'start' && pendingAction.sale.rule.marginFloorPct === null
+            ? t(
+                'Margin floor guardrail is OFF for this flash sale. Prices may drop below unit cost.',
+                '이 타임세일은 마진 하한 가드레일이 꺼져 있습니다. 원가 이하로 가격이 내려갈 수 있습니다.',
+              )
+            : pendingAction?.action === 'delete' && pendingAction.sale.status === 'active'
+              ? t(
+                  'Deleting an active schedule removes the schedule without automatically reverting prices. Use End & Auto-Revert first if you want to restore prices.',
+                  '진행 중인 예약을 삭제하면 가격이 자동 복원되지 않습니다. 가격을 되돌리려면 먼저 "종료 및 자동 복원"을 실행하세요.',
+                )
+              : undefined
+        }
+        summaryLines={
+          pendingAction
+            ? [
+                `${t('Campaign', '캠페인')}: ${pendingAction.sale.name}`,
+                `${t('Rule', '규칙')}: ${summarizePriceRule(pendingAction.sale.rule, currencyCode, lang)}`,
+                `${t('Margin floor', '마진 하한')}: ${
+                  pendingAction.sale.rule.marginFloorPct !== null
+                    ? `${pendingAction.sale.rule.marginFloorPct}% (${pendingAction.sale.rule.marginFloorMode})`
+                    : t('OFF', '꺼짐')
+                }`,
+              ]
+            : []
+        }
+        onCancel={() => setPendingAction(null)}
+        onConfirm={async () => {
+          if (!pendingAction) return;
+          const { sale, action } = pendingAction;
+          setPendingAction(null);
+          await onAction(sale.id, action);
+        }}
+      />
     </BlockStack>
   );
 }

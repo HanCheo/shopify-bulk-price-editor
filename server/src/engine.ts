@@ -8,16 +8,85 @@ import type {
   TagRule,
 } from './types.js';
 
-export function roundMoney(value: number): number {
-  return Math.max(0.01, Math.round(value * 100) / 100);
+const currencyDecimalsCache = new Map<string, number>();
+
+export function getCurrencyDecimals(currencyCode = 'USD'): number {
+  const code = (currencyCode || 'USD').toUpperCase();
+  const cached = currencyDecimalsCache.get(code);
+  if (cached !== undefined) return cached;
+  let decimals = 2;
+  try {
+    const opts = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+    }).resolvedOptions();
+    if (typeof opts.maximumFractionDigits === 'number') {
+      decimals = opts.maximumFractionDigits;
+    }
+  } catch {
+    decimals = 2;
+  }
+  currencyDecimalsCache.set(code, decimals);
+  return decimals;
 }
 
-export function applyCharmRounding(price: number, rounding: CharmRounding): number {
-  if (rounding === 'none') return roundMoney(price);
+export function isZeroDecimalCurrency(currencyCode = 'USD'): boolean {
+  return getCurrencyDecimals(currencyCode) === 0;
+}
+
+export function roundMoney(value: number, currencyCode = 'USD'): number {
+  const decimals = getCurrencyDecimals(currencyCode);
+  if (decimals === 0) {
+    return Math.max(1, Math.round(value));
+  }
+  const factor = 10 ** decimals;
+  const minVal = 1 / factor;
+  return Math.max(minVal, Math.round(value * factor) / factor);
+}
+
+export function formatMoneyAmount(value: number, currencyCode = 'USD'): string {
+  const decimals = getCurrencyDecimals(currencyCode);
+  return roundMoney(value, currencyCode).toFixed(decimals);
+}
+
+export function applyCharmRounding(
+  price: number,
+  rounding: CharmRounding,
+  currencyCode = 'USD',
+): number {
+  if (rounding === 'none') return roundMoney(price, currencyCode);
+  const decimals = getCurrencyDecimals(currencyCode);
+  if (decimals === 0) {
+    const safePrice = Math.max(1, price);
+    if (rounding === '00') {
+      const step = safePrice >= 100 ? 100 : 10;
+      return Math.max(step, Math.round(safePrice / step) * step);
+    }
+    if (rounding === '99') {
+      if (safePrice >= 1000) {
+        return Math.max(900, Math.round((safePrice - 900) / 1000) * 1000 + 900);
+      }
+      if (safePrice >= 100) {
+        return Math.max(90, Math.round((safePrice - 90) / 100) * 100 + 90);
+      }
+      return Math.max(9, Math.round((safePrice - 9) / 10) * 10 + 9);
+    }
+    if (safePrice >= 1000) {
+      return Math.max(500, Math.round((safePrice - 500) / 1000) * 1000 + 500);
+    }
+    if (safePrice >= 100) {
+      return Math.max(50, Math.round((safePrice - 50) / 100) * 100 + 50);
+    }
+    return Math.max(5, Math.round((safePrice - 5) / 10) * 10 + 5);
+  }
   const whole = Math.max(0, Math.floor(price));
-  if (rounding === '99') return roundMoney(whole === 0 ? 0.99 : whole - 0.01 + (price >= whole + 0.5 ? 1 : 0));
-  if (rounding === '95') return roundMoney(whole === 0 ? 0.95 : whole - 0.05 + (price >= whole + 0.5 ? 1 : 0));
-  return roundMoney(Math.max(1, Math.round(price)));
+  if (rounding === '99') {
+    return roundMoney(whole === 0 ? 0.99 : whole - 0.01 + (price >= whole + 0.5 ? 1 : 0), currencyCode);
+  }
+  if (rounding === '95') {
+    return roundMoney(whole === 0 ? 0.95 : whole - 0.05 + (price >= whole + 0.5 ? 1 : 0), currencyCode);
+  }
+  return roundMoney(Math.max(1, Math.round(price)), currencyCode);
 }
 
 function parseOptNum(value: number | string | undefined): number | null {
@@ -121,6 +190,7 @@ export function computeFloorPrice(
   unitCost: number | null,
   marginFloorPct?: number | null,
   costs?: NetCostAssumptions,
+  currencyCode = 'USD',
 ): number | null {
   if (unitCost === null || !Number.isFinite(unitCost) || marginFloorPct === undefined || marginFloorPct === null) {
     return null;
@@ -130,10 +200,17 @@ export function computeFloorPrice(
   const denom = 1 - (marginFloorPct + paymentFeePct) / 100;
   if (denom <= 0.01) return null;
   const raw = (unitCost + shippingCost + paymentFeeFixed) / denom;
-  return Math.max(0.01, Math.ceil((raw - 1e-9) * 100) / 100);
+  const decimals = getCurrencyDecimals(currencyCode);
+  const factor = 10 ** decimals;
+  const minVal = 1 / factor;
+  return Math.max(minVal, Math.ceil((raw - 1e-9) * factor) / factor);
 }
 
-export function computePriceChange(variant: ProductVariant, rule: PriceRule): SnapshotItem {
+export function computePriceChange(
+  variant: ProductVariant,
+  rule: PriceRule,
+  currencyCode = 'USD',
+): SnapshotItem {
   let rawPrice = variant.price;
   switch (rule.op) {
     case 'keep':
@@ -157,15 +234,17 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
   }
 
   const unclampedPrice =
-    rule.op === 'keep' ? roundMoney(variant.price) : applyCharmRounding(rawPrice, rule.rounding);
+    rule.op === 'keep'
+      ? roundMoney(variant.price, currencyCode)
+      : applyCharmRounding(rawPrice, rule.rounding, currencyCode);
   let newPrice = unclampedPrice;
   let guardrail: 'none' | 'skipped' | 'clamped' = 'none';
 
   let newCost = variant.unitCost;
   if (rule.unitCostOp === 'set' && rule.unitCostValue !== undefined) {
-    newCost = roundMoney(rule.unitCostValue);
+    newCost = roundMoney(rule.unitCostValue, currencyCode);
   } else if (rule.unitCostOp === 'adjust_pct' && rule.unitCostValue !== undefined && variant.unitCost !== null) {
-    newCost = roundMoney(variant.unitCost * (1 + rule.unitCostValue / 100));
+    newCost = roundMoney(variant.unitCost * (1 + rule.unitCostValue / 100), currencyCode);
   }
 
   const netCosts = normalizeNetCosts(rule);
@@ -197,7 +276,7 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
     };
   }
 
-  const floorPrice = computeFloorPrice(newCost, rule.marginFloorPct, netCosts);
+  const floorPrice = computeFloorPrice(newCost, rule.marginFloorPct, netCosts, currencyCode);
   if (floorPrice !== null && unclampedPrice < floorPrice) {
     if ((rule.marginFloorMode ?? 'clamp') === 'skip') {
       return {
@@ -218,8 +297,28 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
         inventoryItemId: variant.inventoryItemId,
       };
     }
-    let clamped = applyCharmRounding(floorPrice, rule.rounding);
-    if (clamped < floorPrice) clamped = roundMoney(clamped + 1);
+    let clamped = applyCharmRounding(floorPrice, rule.rounding, currencyCode);
+    if (clamped < floorPrice) {
+      if (isZeroDecimalCurrency(currencyCode)) {
+        const bump =
+          rule.rounding === 'none'
+            ? 1
+            : rule.rounding === '00'
+              ? floorPrice >= 100
+                ? 100
+                : 10
+              : floorPrice >= 1000
+                ? 1000
+                : floorPrice >= 100
+                  ? 100
+                  : 10;
+        while (clamped < floorPrice) {
+          clamped = roundMoney(clamped + bump, currencyCode);
+        }
+      } else {
+        clamped = roundMoney(clamped + 1, currencyCode);
+      }
+    }
     newPrice = clamped;
     guardrail = 'clamped';
   }
@@ -230,7 +329,11 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
   } else if (rule.compareAtMode === 'clear') {
     newCompareAt = null;
   } else if (rule.compareAtMode === 'add_pct') {
-    newCompareAt = applyCharmRounding(newPrice * (1 + (rule.compareAtPct ?? 25) / 100), rule.rounding);
+    newCompareAt = applyCharmRounding(
+      newPrice * (1 + (rule.compareAtPct ?? 25) / 100),
+      rule.rounding,
+      currencyCode,
+    );
   }
 
   return {
@@ -286,17 +389,30 @@ export function computeTagChange(variant: ProductVariant, rule: TagRule): Snapsh
   };
 }
 
-export function summarizePriceRule(rule: PriceRule): string {
+export function summarizePriceRule(rule: PriceRule, currencyCode = 'USD'): string {
+  const code = (currencyCode || 'USD').toUpperCase();
+  const fmtAmt = (n: number) =>
+    code === 'USD' ? `$${formatMoneyAmount(n, code)}` : `${formatMoneyAmount(n, code)} ${code}`;
   const opMap: Record<PriceRule['op'], string> = {
     keep: 'Keep price',
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
-    decrease_amt: `-$${rule.value.toFixed(2)}`,
-    increase_amt: `+$${rule.value.toFixed(2)}`,
-    fixed: `Set $${rule.value.toFixed(2)}`,
+    decrease_amt: `-${fmtAmt(rule.value)}`,
+    increase_amt: `+${fmtAmt(rule.value)}`,
+    fixed: `Set ${fmtAmt(rule.value)}`,
   };
   const parts = [opMap[rule.op]];
-  if (rule.op !== 'keep' && rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
+  if (rule.op !== 'keep' && rule.rounding !== 'none') {
+    parts.push(
+      isZeroDecimalCurrency(code)
+        ? rule.rounding === '99'
+          ? 'charm 900/90'
+          : rule.rounding === '95'
+            ? 'charm 500/50'
+            : 'round 100'
+        : `.${rule.rounding}`,
+    );
+  }
   if (rule.compareAtMode === 'move_current') parts.push('compare-at <- current');
   if (rule.compareAtMode === 'clear') parts.push('clear compare-at');
   if (rule.compareAtMode === 'add_pct') parts.push(`compare-at +${rule.compareAtPct ?? 25}%`);
@@ -306,10 +422,10 @@ export function summarizePriceRule(rule: PriceRule): string {
       const feeParts: string[] = [];
       if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0) {
         const pct = c.paymentFeePct > 0 ? `${c.paymentFeePct}%` : '';
-        const fix = c.paymentFeeFixed > 0 ? `$${c.paymentFeeFixed.toFixed(2)}` : '';
+        const fix = c.paymentFeeFixed > 0 ? fmtAmt(c.paymentFeeFixed) : '';
         feeParts.push(`fee ${[pct, fix].filter(Boolean).join('+')}`);
       }
-      if (c.shippingCost > 0) feeParts.push(`ship $${c.shippingCost.toFixed(2)}`);
+      if (c.shippingCost > 0) feeParts.push(`ship ${fmtAmt(c.shippingCost)}`);
       parts.push(
         `min ${rule.marginFloorPct}% net margin (${rule.marginFloorMode ?? 'clamp'}, ${feeParts.join(', ')})`,
       );
@@ -318,7 +434,7 @@ export function summarizePriceRule(rule: PriceRule): string {
     }
   }
   if (rule.unitCostOp === 'set' && rule.unitCostValue !== undefined) {
-    parts.push(`cost $${rule.unitCostValue.toFixed(2)}`);
+    parts.push(`cost ${fmtAmt(rule.unitCostValue)}`);
   } else if (rule.unitCostOp === 'adjust_pct' && rule.unitCostValue !== undefined) {
     parts.push(`cost ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`);
   }

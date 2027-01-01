@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { formatMoneyAmount } from './engine.js';
 import type { Store } from './store.js';
 import type {
   BillingInterval,
@@ -613,6 +614,7 @@ export async function pushShopifyVariantPrices(
   accessToken: string,
   updates: Array<{ productId: string; variantId: string; price: number; compareAtPrice: number | null }>,
   onBatchApplied?: (variantIds: string[]) => void,
+  currencyCode?: string,
 ): Promise<void> {
   const byProduct = new Map<string, typeof updates>();
   for (const u of updates) {
@@ -639,8 +641,9 @@ export async function pushShopifyVariantPrices(
         productId,
         batch: items.slice(i, i + 100).map((item) => ({
           id: item.variantId,
-          price: item.price.toFixed(2),
-          compareAtPrice: item.compareAtPrice === null ? null : item.compareAtPrice.toFixed(2),
+          price: formatMoneyAmount(item.price, currencyCode),
+          compareAtPrice:
+            item.compareAtPrice === null ? null : formatMoneyAmount(item.compareAtPrice, currencyCode),
         })),
       });
     }
@@ -691,6 +694,7 @@ export async function pushShopifyInventoryCosts(
   accessToken: string,
   updates: Array<{ inventoryItemId: string; cost: number }>,
   onItemApplied?: (inventoryItemId: string) => void,
+  currencyCode?: string,
 ): Promise<void> {
   const mutation = `
     mutation InventoryItemUpdate($id: ID!, $input: InventoryItemInput!) {
@@ -707,7 +711,7 @@ export async function pushShopifyInventoryCosts(
       inventoryItemUpdate: { userErrors: Array<{ field: string[]; message: string }> };
     }>(shop, accessToken, mutation, {
       id: item.inventoryItemId,
-      input: { cost: item.cost.toFixed(2) },
+      input: { cost: formatMoneyAmount(item.cost, currencyCode) },
     });
     const errs = res.inventoryItemUpdate.userErrors;
     if (errs.length > 0) {

@@ -15,28 +15,44 @@ import { CheckIcon } from '@shopify/polaris-icons';
 import { useLocale } from '../lib/i18n';
 import { computeTagChange, filterVariants, summarizeTagRule } from '../lib/priceEngine';
 import type { FilterSpec, ProductVariant, TagRule } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
+  mode: 'live' | 'sandbox';
   busy: boolean;
   onApply: (title: string, targets: ProductVariant[], rule: TagRule) => Promise<void>;
 }
 
 const PREVIEW_PAGE_SIZE = 100;
 
-export function TagEditorView({ variants, busy, onApply }: Props) {
-  const { t } = useLocale();
+export function TagEditorView({ variants, mode, busy, onApply }: Props) {
+  const { lang, t } = useLocale();
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
-  const [rule, setRule] = useState<TagRule>({
-    op: 'add',
-    tagsInput: 'flash-ready, seasonal-promo',
-    replaceFrom: 'clearance',
-    replaceTo: 'archive-sale',
-  });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [rule, setRule] = useState<TagRule>(() =>
+    mode === 'sandbox'
+      ? {
+          op: 'add',
+          tagsInput: 'flash-ready, seasonal-promo',
+          replaceFrom: 'clearance',
+          replaceTo: 'archive-sale',
+        }
+      : {
+          op: 'add',
+          tagsInput: '',
+          replaceFrom: '',
+          replaceTo: '',
+        },
+  );
+
+  const hasValidInput =
+    rule.op === 'replace' ? rule.replaceFrom.trim().length > 0 : rule.tagsInput.trim().length > 0;
+  const ruleSummary = summarizeTagRule(rule, lang);
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
   const targets = useMemo(
@@ -136,6 +152,7 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
         filtered={filtered}
         selectedIds={selectedIds}
         filter={filter}
+        hideSelectAll
         onChange={handleFilterChange}
         onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
@@ -205,8 +222,8 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
                   fullWidth
                   icon={CheckIcon}
                   loading={busy}
-                  disabled={busy || targets.length === 0}
-                  onClick={() => void onApply(summarizeTagRule(rule), targets, rule)}
+                  disabled={busy || targets.length === 0 || !hasValidInput}
+                  onClick={() => setConfirmOpen(true)}
                 >
                   {t(
                     `Apply to ${targetProductCount} products`,
@@ -375,6 +392,26 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
             )}
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title={t('Confirm Bulk Tag Update', '대량 태그 변경 확인')}
+        confirmLabel={t(`Apply to ${targetProductCount} products`, `${targetProductCount}개 상품에 적용`)}
+        loading={busy}
+        summaryLines={[
+          `${t('Target products', '대상 상품')}: ${targetProductCount} (${t(`${targets.length} variants`, `옵션 ${targets.length}개`)})`,
+          `${t('Tag rule', '태그 규칙')}: ${ruleSummary}`,
+          t(
+            'A pre-change snapshot will be recorded automatically for 1-Click Rollback.',
+            '변경 전 태그 스냅샷이 1-클릭 복원용으로 자동 저장됩니다.',
+          ),
+        ]}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={async () => {
+          setConfirmOpen(false);
+          await onApply(ruleSummary, targets, rule);
+        }}
+      />
     </BlockStack>
   );
 }

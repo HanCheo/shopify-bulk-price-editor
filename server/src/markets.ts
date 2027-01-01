@@ -1,4 +1,4 @@
-import { applyCharmRounding, roundMoney } from './engine.js';
+import { applyCharmRounding, formatMoneyAmount, isZeroDecimalCurrency, roundMoney } from './engine.js';
 import { runConcurrent, shopifyGraphql } from './shopify.js';
 import type {
   MarketCatalogInfo,
@@ -207,11 +207,11 @@ export async function pushShopifyMarketFixedPrices(
   await runConcurrent(batches, 4, async (chunk) => {
     const prices = chunk.map((u) => ({
       variantId: u.variantId,
-      price: { amount: u.price.toFixed(2), currencyCode },
+      price: { amount: formatMoneyAmount(u.price, currencyCode), currencyCode },
       compareAtPrice:
         u.compareAtPrice === null
           ? null
-          : { amount: u.compareAtPrice.toFixed(2), currencyCode },
+          : { amount: formatMoneyAmount(u.compareAtPrice, currencyCode), currencyCode },
     }));
     const res = await shopifyGraphql<{
       priceListFixedPricesAdd: {
@@ -261,28 +261,39 @@ export async function deleteShopifyMarketFixedPrices(
 }
 
 export function computeAutoMarketPrice(basePrice: number, market: MarketCatalogInfo): number {
+  const currency = market.currencyCode || 'USD';
   const val = market.adjustmentValue ?? 0;
   if (market.adjustmentType === 'PERCENTAGE_INCREASE' && val) {
-    return roundMoney(basePrice * (1 + val / 100));
+    return roundMoney(basePrice * (1 + val / 100), currency);
   }
   if (market.adjustmentType === 'PERCENTAGE_DECREASE' && val) {
-    return roundMoney(basePrice * (1 - val / 100));
+    return roundMoney(basePrice * (1 - val / 100), currency);
   }
-  return roundMoney(basePrice);
+  return roundMoney(basePrice, currency);
 }
 
 export function computeMarketPriceSnapshot(
   variant: ProductVariant,
   market: MarketCatalogInfo,
   rule: MarketPriceRule,
+  storeCurrencyCode?: string,
 ): SnapshotItem {
+  const marketCurrency = market.currencyCode || 'USD';
+  const isCrossCurrency = Boolean(
+    storeCurrencyCode && marketCurrency.toUpperCase() !== storeCurrencyCode.toUpperCase(),
+  );
   const existing = market.fixedPrices[variant.id];
   const prevMarketFixed = existing?.originType === 'FIXED';
-  const prevPrice = existing ? existing.price : computeAutoMarketPrice(variant.price, market);
+  const missingCrossFx = !existing && isCrossCurrency;
+  const prevPrice = existing
+    ? existing.price
+    : missingCrossFx
+      ? 0
+      : computeAutoMarketPrice(variant.price, market);
   const prevCompareAt = existing ? existing.compareAtPrice : null;
 
   if (rule.mode === 'reset') {
-    const autoPrice = computeAutoMarketPrice(variant.price, market);
+    const autoPrice = isCrossCurrency ? prevPrice : computeAutoMarketPrice(variant.price, market);
     return {
       productId: variant.productId,
       variantId: variant.id,
@@ -298,6 +309,28 @@ export function computeMarketPriceSnapshot(
       newTags: variant.tags,
       prevMarketFixed,
       newMarketFixed: false,
+      fxUnavailable: isCrossCurrency || undefined,
+    };
+  }
+
+  if (missingCrossFx && rule.op !== 'fixed') {
+    return {
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice: 0,
+      newPrice: 0,
+      guardrail: 'skipped',
+      prevCompareAt: null,
+      newCompareAt: null,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+      prevMarketFixed: false,
+      newMarketFixed: false,
+      fxUnavailable: true,
     };
   }
 
@@ -323,14 +356,18 @@ export function computeMarketPriceSnapshot(
       break;
   }
 
-  const newPrice = applyCharmRounding(rawPrice, rule.rounding);
+  const newPrice = applyCharmRounding(rawPrice, rule.rounding, marketCurrency);
   let newCompareAt = prevCompareAt;
   if (rule.compareAtMode === 'move_current') {
-    newCompareAt = prevPrice > newPrice ? prevPrice : prevCompareAt;
+    newCompareAt = !missingCrossFx && prevPrice > newPrice ? prevPrice : prevCompareAt;
   } else if (rule.compareAtMode === 'clear') {
     newCompareAt = null;
   } else if (rule.compareAtMode === 'add_pct') {
-    newCompareAt = applyCharmRounding(newPrice * (1 + (rule.compareAtPct ?? 25) / 100), rule.rounding);
+    newCompareAt = applyCharmRounding(
+      newPrice * (1 + (rule.compareAtPct ?? 25) / 100),
+      rule.rounding,
+      marketCurrency,
+    );
   }
 
   return {
@@ -348,6 +385,7 @@ export function computeMarketPriceSnapshot(
     newTags: variant.tags,
     prevMarketFixed,
     newMarketFixed: true,
+    fxUnavailable: missingCrossFx || undefined,
   };
 }
 
@@ -359,15 +397,26 @@ export function summarizeMarketPriceRule(
   if (rule.mode === 'reset') {
     return `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`;
   }
+  const formattedVal = formatMoneyAmount(rule.value, currencyCode);
   const opMap: Record<MarketPriceRule['op'], string> = {
     keep: 'Keep price',
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
-    decrease_amt: `-${rule.value.toFixed(2)} ${currencyCode}`,
-    increase_amt: `+${rule.value.toFixed(2)} ${currencyCode}`,
-    fixed: `Set ${rule.value.toFixed(2)} ${currencyCode}`,
+    decrease_amt: `-${formattedVal} ${currencyCode}`,
+    increase_amt: `+${formattedVal} ${currencyCode}`,
+    fixed: `Set ${formattedVal} ${currencyCode}`,
   };
   const parts = [`${marketTitle} (${currencyCode})`, opMap[rule.op]];
-  if (rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
+  if (rule.rounding !== 'none') {
+    parts.push(
+      isZeroDecimalCurrency(currencyCode)
+        ? rule.rounding === '99'
+          ? 'charm 900/90'
+          : rule.rounding === '95'
+            ? 'charm 500/50'
+            : 'round 100'
+        : `.${rule.rounding}`,
+    );
+  }
   return parts.join(' · ');
 }
