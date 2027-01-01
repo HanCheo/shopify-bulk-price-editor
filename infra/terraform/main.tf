@@ -182,7 +182,9 @@ resource "google_cloud_run_v2_service" "takt" {
   deletion_protection = false
 
   template {
-    service_account = google_service_account.runtime.email
+    service_account                  = google_service_account.runtime.email
+    timeout                          = "30s"
+    max_instance_request_concurrency = 80
 
     scaling {
       min_instance_count = 0
@@ -244,7 +246,7 @@ resource "google_cloud_run_v2_service" "takt" {
       dynamic "env" {
         for_each = var.public_host != "" ? [var.public_host] : []
         content {
-          name  = "HOST"
+          name  = "SHOPIFY_APP_URL"
           value = env.value
         }
       }

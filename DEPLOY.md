@@ -73,8 +73,9 @@ fly deploy
 ## 3. Install, Verify Billing, and Submit
 1. Visit `https://<your-domain>/api/auth?shop=<your-dev-store>.myshopify.com` to complete OAuth install.
 2. Verify `GET /health` returns `{ "ok": true, "mode": "firestore", "schedulerMode": "external" }` on Cloud Run (`"postgres"` when `DATABASE_URL` is configured).
-3. Test a bulk price update (`productVariantsBulkUpdate`), tag update (`tagsAdd`/`tagsRemove`), lazy snapshot preview (`GET /api/jobs/:id`), and Managed Billing (`POST /api/billing/subscribe` with `test: true`, Monthly & Annual intervals, 7-day trial).
-4. Run `shopify app deploy` and submit the app listing in Shopify Partners.
+3. Test a bulk price update (`productVariantsBulkUpdate`), tag update (`tagsAdd`/`tagsRemove`), lazy snapshot preview (`GET /api/jobs/:id`), and Managed Billing (`SHOPIFY_BILLING_TEST=true`, Monthly & Annual intervals, 7-day trial).
+4. Before enabling live merchant charges, switch `SHOPIFY_BILLING_TEST=false` on Cloud Run (and `shopify_billing_test = false` in `infra/terraform/terraform.tfvars`). Client payloads cannot override `test` mode.
+5. Once `https://price.inkbevel.com/health` resolves with valid TLS, set `SHOPIFY_APP_URL=https://price.inkbevel.com` on Cloud Run, confirm the Privacy Policy URL is `https://inkbevel.com/privacy` in Shopify Partners, run `shopify app deploy`, and submit the app listing.
 
 ## 4. Shopify Embedded App Store Review Checklist (2026)
 - **App Bridge (`shopify-api-key` + `app-bridge.js`):** When `SHOPIFY_API_KEY` is configured, `server/src/index.ts` dynamically injects `<meta name="shopify-api-key" ...>` and `https://cdn.shopify.com/shopifycloud/app-bridge.js` into `<head>` on `GET /` and SPA routes without modifying the static GitHub Pages build.
