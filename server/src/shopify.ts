@@ -440,6 +440,23 @@ export async function shopifyGraphql<T>(
   return json.data;
 }
 
+export async function fetchShopCurrencyCode(
+  shop: string,
+  accessToken: string,
+): Promise<string> {
+  const query = `
+    query ShopCurrencyCode {
+      shop {
+        currencyCode
+      }
+    }
+  `;
+  const data = await shopifyGraphql<{
+    shop: { currencyCode?: string } | null;
+  }>(shop, accessToken, query);
+  return data.shop?.currencyCode || 'USD';
+}
+
 export async function fetchShopifyProducts(
   shop: string,
   accessToken: string,
@@ -454,7 +471,10 @@ export async function fetchShopifyProducts(
           productType
           status
           tags
-          collections(first: 10) { nodes { title } }
+          collections(first: 25) {
+            pageInfo { hasNextPage endCursor }
+            nodes { title }
+          }
           variants(first: 100) {
             pageInfo { hasNextPage endCursor }
             nodes {
@@ -482,6 +502,17 @@ export async function fetchShopifyProducts(
   const nextPageQuery = `
     query FetchProductsPage($cursor: String) {
       ${productsField}
+    }
+  `;
+
+  const collectionsQuery = `
+    query FetchProductCollections($productId: ID!, $cursor: String) {
+      product(id: $productId) {
+        collections(first: 25, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { title }
+        }
+      }
     }
   `;
 
@@ -524,11 +555,23 @@ export async function fetchShopifyProducts(
     productType: string;
     status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
     tags: string[];
-    collections: { nodes: Array<{ title: string }> };
+    collections: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: Array<{ title: string }>;
+    };
     variants: {
       pageInfo: { hasNextPage: boolean; endCursor: string | null };
       nodes: VariantNode[];
     };
+  }
+
+  interface ProductCollectionsQuery {
+    product: {
+      collections: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: Array<{ title: string }>;
+      };
+    } | null;
   }
 
   interface ProductsQuery {
@@ -584,6 +627,25 @@ export async function fetchShopifyProducts(
     }
     for (const p of data.products.nodes) {
       const cols = p.collections.nodes.map((c) => c.title);
+      let colCursor: string | null = p.collections.pageInfo.hasNextPage
+        ? p.collections.pageInfo.endCursor
+        : null;
+      let colPages = 0;
+      while (colCursor && colPages < 10) {
+        const moreCols = await shopifyGraphql<ProductCollectionsQuery>(
+          shop,
+          accessToken,
+          collectionsQuery,
+          { productId: p.id, cursor: colCursor },
+        );
+        const colPage = moreCols.product?.collections;
+        if (!colPage) break;
+        for (const c of colPage.nodes) {
+          cols.push(c.title);
+        }
+        colCursor = colPage.pageInfo.hasNextPage ? colPage.pageInfo.endCursor : null;
+        colPages += 1;
+      }
       for (const v of p.variants.nodes) {
         pushVariant(p, cols, v);
       }
@@ -692,7 +754,7 @@ export async function runConcurrent<T>(
 export async function pushShopifyInventoryCosts(
   shop: string,
   accessToken: string,
-  updates: Array<{ inventoryItemId: string; cost: number }>,
+  updates: Array<{ inventoryItemId: string; cost: number | null }>,
   onItemApplied?: (inventoryItemId: string) => void,
   currencyCode?: string,
 ): Promise<void> {
@@ -711,11 +773,14 @@ export async function pushShopifyInventoryCosts(
       inventoryItemUpdate: { userErrors: Array<{ field: string[]; message: string }> };
     }>(shop, accessToken, mutation, {
       id: item.inventoryItemId,
-      input: { cost: formatMoneyAmount(item.cost, currencyCode) },
+      input: {
+        cost: item.cost === null ? null : formatMoneyAmount(item.cost, currencyCode),
+      },
     });
     const errs = res.inventoryItemUpdate.userErrors;
     if (errs.length > 0) {
-      throw new Error(errs.map((e) => e.message).join('; '));
+      const msg = errs.map((e) => e.message).join('; ');
+      throw new Error(item.cost === null ? `Failed to clear unit cost: ${msg}` : msg);
     }
     onItemApplied?.(item.inventoryItemId);
   });

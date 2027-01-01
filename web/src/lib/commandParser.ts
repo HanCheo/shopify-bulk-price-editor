@@ -1,4 +1,5 @@
 import type { FilterSpec, PriceRule, ProductVariant, TagRule } from '../types';
+import type { UiLocale } from './i18n';
 
 export interface ParsedCommand {
   filter: Partial<FilterSpec>;
@@ -83,7 +84,12 @@ function parseAmountNumber(raw: string): number {
   return Number(raw.replace(/,/g, ''));
 }
 
-export function parseQuickCommand(input: string, variants: ProductVariant[]): ParsedCommand {
+export function parseQuickCommand(
+  input: string,
+  variants: ProductVariant[],
+  lang: UiLocale = 'en',
+): ParsedCommand {
+  const ko = lang === 'ko';
   const lower = input.toLowerCase();
   const filter: Partial<FilterSpec> = {};
   const rule: Partial<PriceRule> = {};
@@ -108,14 +114,19 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     lower.match(/(\d+(?:\.\d+)?)\s*%\s*(?:인상|올림|올려|추가)/i);
 
   const incAmt =
-    lower.match(new RegExp(`(?:\\+|increase\\s+(?:by\\s+)?)${currPrefix}\\s*${numPat}`, 'i')) ||
+    lower.match(
+      new RegExp(
+        `(?:\\+\\s*|(?:increase|raise)\\s+(?:[^%$\\n₩¥€£]*?\\s+)?(?:by\\s+)?)${currPrefix}\\s*${numPat}`,
+        'i',
+      ),
+    ) ||
     lower.match(new RegExp(`\\+\\s*${numPat}\\s*원`, 'i')) ||
     lower.match(new RegExp(`${currPrefix}?\\s*${numPat}\\s*원?\\s*(?:인상|올림|올려|추가)`, 'i'));
 
   const decAmt =
     lower.match(
       new RegExp(
-        `-\\s*${currPrefix}\\s*${numPat}|${currPrefix}\\s*${numPat}\\s*(?:off|할인|인하)|decrease\\s+(?:by\\s+)?${currPrefix}\\s*${numPat}`,
+        `-\\s*${currPrefix}\\s*${numPat}|${currPrefix}\\s*${numPat}\\s*(?:off|할인|인하)|(?:decrease|drop|cut)\\s+(?:[^%$\\n₩¥€£]*?\\s+)?(?:by\\s+)?${currPrefix}\\s*${numPat}`,
         'i',
       ),
     ) ||
@@ -127,7 +138,7 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     if (Number.isFinite(val) && val > 0) {
       rule.op = 'fixed';
       rule.value = val;
-      matchedTokens.push(`Set ${val}`);
+      matchedTokens.push(ko ? `고정가 ${val}` : `Set ${val}`);
     }
   } else if (offPct) {
     const num = Number(offPct[1] ?? offPct[2] ?? offPct[3]);
@@ -156,25 +167,27 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     }
   }
 
+  const useKoLabel = ko || /[가-힣]/.test(lower);
+
   // 2. Rounding
   if (/(?:round\s+)?\.99\b|끝자리\s*(?:99|900|90)|900\s*원?\s*끝자리/.test(lower)) {
     rule.rounding = '99';
-    matchedTokens.push(/[가-힣]/.test(lower) ? '끝자리 900' : 'Round .99');
+    matchedTokens.push(useKoLabel ? '끝자리 900' : 'Round .99');
   } else if (/(?:round\s+)?\.95\b|끝자리\s*(?:95|500|50)|500\s*원?\s*끝자리/.test(lower)) {
     rule.rounding = '95';
-    matchedTokens.push(/[가-힣]/.test(lower) ? '끝자리 500' : 'Round .95');
+    matchedTokens.push(useKoLabel ? '끝자리 500' : 'Round .95');
   } else if (/(?:round\s+)?\.00\b|정수\s*(?:반올림|단위)|100\s*단위/.test(lower)) {
     rule.rounding = '00';
-    matchedTokens.push(/[가-힣]/.test(lower) ? '100 단위' : 'Round .00');
+    matchedTokens.push(useKoLabel ? '100 단위' : 'Round .00');
   } else if (/반올림\s*(?:없음|끄기|해제)|no\s+round(?:ing)?/.test(lower)) {
     rule.rounding = 'none';
-    matchedTokens.push(/[가-힣]/.test(lower) ? '반올림 없음' : 'No rounding');
+    matchedTokens.push(useKoLabel ? '반올림 없음' : 'No rounding');
   }
 
   // 3. Margin Floor Guardrail (ON or OFF)
   if (/no\s+margin|margin\s*(?:floor\s*)?off|마진\s*(?:하한\s*)?(?:끄기|끔|없음|해제|무시)/.test(lower)) {
     rule.marginFloorPct = null;
-    matchedTokens.push('Margin floor OFF');
+    matchedTokens.push(useKoLabel ? '마진 하한 끔' : 'Margin floor OFF');
   } else {
     const marginMatch =
       lower.match(
@@ -187,7 +200,11 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
       if (floor > 0 && floor < 99) {
         rule.marginFloorPct = floor;
         rule.marginFloorMode = /\bskip\b|건너뛰|스킵/.test(lower) ? 'skip' : 'clamp';
-        matchedTokens.push(`Margin >= ${floor}% (${rule.marginFloorMode})`);
+        matchedTokens.push(
+          useKoLabel
+            ? `마진 >= ${floor}% (${rule.marginFloorMode === 'skip' ? '제외' : '보정'})`
+            : `Margin >= ${floor}% (${rule.marginFloorMode})`,
+        );
       }
     }
   }
@@ -195,16 +212,18 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
   // 4. Compare-at mode
   if (/move\s+compare-?at|strike-?through|비교가\s*(?:이동|유지|설정)|정가\s*이동/.test(lower)) {
     rule.compareAtMode = 'move_current';
-    matchedTokens.push('Compare-at <- current');
+    matchedTokens.push(useKoLabel ? '비교가 ← 현재가' : 'Compare-at <- current');
   } else if (/clear\s+compare-?at|비교가\s*(?:삭제|제거|초기화)|정가\s*삭제/.test(lower)) {
     rule.compareAtMode = 'clear';
-    matchedTokens.push('Clear compare-at');
+    matchedTokens.push(useKoLabel ? '비교가 삭제' : 'Clear compare-at');
   } else {
     const compPct = lower.match(/(?:compare-?at|비교가)\s*\+?\s*(\d+(?:\.\d+)?)\s*%/i);
     if (compPct) {
       rule.compareAtMode = 'add_pct';
       rule.compareAtPct = Number(compPct[1]);
-      matchedTokens.push(`Compare-at +${rule.compareAtPct}%`);
+      matchedTokens.push(
+        useKoLabel ? `비교가 +${rule.compareAtPct}%` : `Compare-at +${rule.compareAtPct}%`,
+      );
     }
   }
 
@@ -217,7 +236,7 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     const firstWord = colLower.split(' ')[0];
     if (lower.includes(colLower) || (firstWord.length >= 5 && lower.includes(firstWord))) {
       filter.collection = col;
-      matchedTokens.push(`Collection: ${col}`);
+      matchedTokens.push(useKoLabel ? `컬렉션: ${col}` : `Collection: ${col}`);
       break;
     }
   }
@@ -230,7 +249,7 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     const firstWord = vLower.split(' ')[0];
     if (lower.includes(vLower) || (firstWord.length >= 5 && lower.includes(firstWord))) {
       filter.vendor = vendor;
-      matchedTokens.push(`Vendor: ${vendor}`);
+      matchedTokens.push(useKoLabel ? `공급업체: ${vendor}` : `Vendor: ${vendor}`);
       break;
     }
   }
@@ -246,10 +265,14 @@ export function parseQuickCommand(input: string, variants: ProductVariant[]): Pa
     input.match(/([a-z0-9_가-힣,-]+)\s*태그\s*(?:제거|삭제)/i);
   if (addTag) {
     tagRule = { op: 'add', tagsInput: addTag[1].trim(), replaceFrom: '', replaceTo: '' };
-    matchedTokens.push(`Add tag: ${addTag[1].trim()}`);
+    matchedTokens.push(
+      useKoLabel ? `태그 추가: ${addTag[1].trim()}` : `Add tag: ${addTag[1].trim()}`,
+    );
   } else if (rmTag) {
     tagRule = { op: 'remove', tagsInput: rmTag[1].trim(), replaceFrom: '', replaceTo: '' };
-    matchedTokens.push(`Remove tag: ${rmTag[1].trim()}`);
+    matchedTokens.push(
+      useKoLabel ? `태그 제거: ${rmTag[1].trim()}` : `Remove tag: ${rmTag[1].trim()}`,
+    );
   }
 
   return { filter, rule, tagRule, matchedTokens };

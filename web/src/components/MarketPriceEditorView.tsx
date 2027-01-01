@@ -122,6 +122,11 @@ export function MarketPriceEditorView({
     };
   }, [filtered, selectedIds, selectedMarket, rule, currencyCode]);
 
+  const roundingOptions = useMemo(
+    () => getCharmRoundingOptions(selectedMarket?.currencyCode ?? currencyCode, lang),
+    [selectedMarket?.currencyCode, currencyCode, lang],
+  );
+
   if (!selectedMarket) {
     return (
       <Card>
@@ -156,10 +161,6 @@ export function MarketPriceEditorView({
   const applicableCount =
     rule.mode === 'reset' ? activeTargets.length : Math.max(0, activeTargets.length - skippedFxCount);
   const marketStep = isZeroDecimalCurrency(selectedMarket.currencyCode) ? 1 : 0.01;
-  const roundingOptions = useMemo(
-    () => getCharmRoundingOptions(selectedMarket.currencyCode, lang),
-    [selectedMarket.currencyCode, lang],
-  );
   const summaryText = summarizeMarketPriceRule(
     rule,
     selectedMarket.title,

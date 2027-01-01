@@ -251,7 +251,8 @@
     }).join('');
 
     const activeNames = dayNames.filter((_, idx) => activeDays[idx]);
-    const winText = activeNames.length ? activeNames.join(', ') + ' · 00:00–23:59 (Store Timezone)' : t('clock_none');
+    const tzLabel = t('store_timezone') || 'Store Timezone';
+    const winText = activeNames.length ? activeNames.join(', ') + ' · 00:00–23:59 (' + tzLabel + ')' : t('clock_none');
     clockMeta.innerHTML =
       '<span><strong>' + t('clock_window_label') + ':</strong> ' + winText + '</span>' +
       '<span><strong>' + t('clock_webhook_label') + ':</strong> ' + t('clock_sync_val') + '</span>';
@@ -404,11 +405,11 @@
       return;
     }
     chaseIndex = 0;
-    renderClock();
     chaseTimer = setInterval(() => {
       chaseIndex = (chaseIndex + 1) % 7;
       renderClock();
     }, 420);
+    renderClock();
   });
 
   billingBtns.forEach((btn) => {

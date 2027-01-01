@@ -128,9 +128,14 @@ export async function fetchShopifyMarkets(
   shop: string,
   accessToken: string,
 ): Promise<MarketCatalogInfo[]> {
+  const MAX_PAGES = 20;
   const catalogsQuery = `
-    query FetchMarketCatalogs {
-      catalogs(first: 25, type: MARKET) {
+    query FetchMarketCatalogs($cursor: String) {
+      catalogs(first: 25, after: $cursor, type: MARKET) {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         nodes {
           id
           title
@@ -143,15 +148,27 @@ export async function fetchShopifyMarkets(
   `;
 
   try {
-    const data = await shopifyGraphql<{
-      catalogs: {
-        nodes: Array<{ id: string; title: string; priceList: RawPriceList | null }>;
-      };
-    }>(shop, accessToken, catalogsQuery);
+    const catalogNodes: Array<{ id: string; title: string; priceList: RawPriceList }> = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const data: {
+        catalogs: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: Array<{ id: string; title: string; priceList: RawPriceList | null }>;
+        };
+      } = await shopifyGraphql(shop, accessToken, catalogsQuery, { cursor });
+      for (const c of data.catalogs.nodes) {
+        if (c.priceList) {
+          catalogNodes.push({ id: c.id, title: c.title, priceList: c.priceList });
+        }
+      }
+      cursor = data.catalogs.pageInfo.hasNextPage ? data.catalogs.pageInfo.endCursor : null;
+      pages += 1;
+    } while (cursor && pages < MAX_PAGES);
+
     const out = await Promise.all(
-      data.catalogs.nodes
-        .filter((c): c is { id: string; title: string; priceList: RawPriceList } => Boolean(c.priceList))
-        .map((c) => hydratePriceList(shop, accessToken, c.priceList, c.id, c.title)),
+      catalogNodes.map((c) => hydratePriceList(shop, accessToken, c.priceList, c.id, c.title)),
     );
     if (out.length > 0) return out;
   } catch {
@@ -159,8 +176,12 @@ export async function fetchShopifyMarkets(
   }
 
   const priceListsQuery = `
-    query FetchPriceLists {
-      priceLists(first: 25) {
+    query FetchPriceLists($cursor: String) {
+      priceLists(first: 25, after: $cursor) {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         nodes {
           ${PRICE_LIST_FIELDS}
         }
@@ -169,11 +190,23 @@ export async function fetchShopifyMarkets(
   `;
 
   try {
-    const data = await shopifyGraphql<{
-      priceLists: { nodes: RawPriceList[] };
-    }>(shop, accessToken, priceListsQuery);
+    const priceLists: RawPriceList[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const data: {
+        priceLists: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: RawPriceList[];
+        };
+      } = await shopifyGraphql(shop, accessToken, priceListsQuery, { cursor });
+      priceLists.push(...data.priceLists.nodes);
+      cursor = data.priceLists.pageInfo.hasNextPage ? data.priceLists.pageInfo.endCursor : null;
+      pages += 1;
+    } while (cursor && pages < MAX_PAGES);
+
     return await Promise.all(
-      data.priceLists.nodes.map((pl) => hydratePriceList(shop, accessToken, pl, pl.id, pl.name)),
+      priceLists.map((pl) => hydratePriceList(shop, accessToken, pl, pl.id, pl.name)),
     );
   } catch {
     return [];

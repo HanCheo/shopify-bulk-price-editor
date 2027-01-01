@@ -1,5 +1,6 @@
+import { formatMoneyAmount } from './engine.js';
 import { shopifyGraphql } from './shopify.js';
-import type { AutoDiscount, CreateAutoDiscountInput } from './types.js';
+import { ValidationError, type AutoDiscount, type CreateAutoDiscountInput } from './types.js';
 
 interface RawDiscountBasic {
   __typename?: string;
@@ -112,10 +113,9 @@ export function summarizeAutoDiscount(
   input: CreateAutoDiscountInput,
   currencyCode = 'USD',
 ): string {
-  const amountLabel =
-    currencyCode === 'USD'
-      ? `$${input.value.toFixed(2)}`
-      : `${input.value.toFixed(2)} ${currencyCode}`;
+  const code = (currencyCode || 'USD').toUpperCase();
+  const formattedAmount = formatMoneyAmount(input.value, code);
+  const amountLabel = code === 'USD' ? `$${formattedAmount}` : `${formattedAmount} ${code}`;
   const valueText =
     input.valueType === 'percentage' ? `${input.value}% off` : `${amountLabel} off each item`;
   const scopeText =
@@ -178,10 +178,16 @@ export async function createShopifyAutoDiscount(
   shop: string,
   accessToken: string,
   input: CreateAutoDiscountInput,
+  currencyCode = 'USD',
 ): Promise<AutoDiscount> {
-  const uniqueProductIds = Array.from(new Set(input.productIds)).slice(0, 250);
+  const uniqueProductIds = Array.from(new Set(input.productIds ?? []));
   if (input.scope === 'products' && uniqueProductIds.length === 0) {
-    throw new Error('Select at least one product when discount scope is specific products');
+    throw new ValidationError('Select at least one product when discount scope is specific products');
+  }
+  if (input.scope === 'products' && uniqueProductIds.length > 250) {
+    throw new ValidationError(
+      `Shopify automatic discounts support up to 250 specific products per discount (${uniqueProductIds.length} selected). Narrow your filter or apply to all products.`,
+    );
   }
 
   const mutation = `
@@ -212,7 +218,7 @@ export async function createShopifyAutoDiscount(
           ? { percentage: Number((input.value / 100).toFixed(4)) }
           : {
               discountAmount: {
-                amount: input.value.toFixed(2),
+                amount: formatMoneyAmount(input.value, currencyCode),
                 appliesOnEachItem: true,
               },
             },

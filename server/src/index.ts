@@ -32,6 +32,7 @@ import {
   exchangeAccessToken,
   exchangeSessionTokenForOfflineAccessToken,
   fetchActiveSubscriptionPlan,
+  fetchShopCurrencyCode,
   fetchShopPartnerDevelopment,
   getValidAccessToken,
   isValidShopDomain,
@@ -42,7 +43,9 @@ import {
 } from './shopify.js';
 import { createStore } from './store.js';
 import {
+  ConflictError,
   PlanLimitError,
+  ValidationError,
   type AutoDiscount,
   type BillingInterval,
   type BillingTier,
@@ -200,8 +203,222 @@ function resolveHost(req: express.Request): string {
   return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
 }
 
+const OAUTH_STATE_COOKIE = 'inkbevel_oauth_state';
+const OAUTH_STATE_TTL_SEC = 600;
+const VALID_PRICE_OPS = new Set([
+  'keep',
+  'decrease_pct',
+  'increase_pct',
+  'decrease_amt',
+  'increase_amt',
+  'fixed',
+]);
+const VALID_MARKET_OPS = new Set([
+  'decrease_pct',
+  'increase_pct',
+  'decrease_amt',
+  'increase_amt',
+  'fixed',
+]);
+const VALID_ROUNDINGS = new Set(['none', '99', '95', '00']);
+const VALID_COMPARE_AT_MODES = new Set(['keep', 'move_current', 'clear', 'add_pct']);
+const VALID_MARGIN_MODES = new Set(['skip', 'clamp']);
+const VALID_COST_OPS = new Set(['keep', 'set', 'adjust_pct']);
+const VALID_TAG_OPS = new Set(['add', 'remove', 'replace']);
+
 function errorStatus(err: unknown): number {
-  return err instanceof PlanLimitError ? err.statusCode : 500;
+  if (
+    err instanceof PlanLimitError ||
+    err instanceof ValidationError ||
+    err instanceof ConflictError
+  ) {
+    return err.statusCode;
+  }
+  return 500;
+}
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function signOAuthState(shop: string, state: string, secret: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ shop, state, exp: Date.now() + OAUTH_STATE_TTL_SEC * 1000 }),
+    'utf8',
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyOAuthStateCookie(
+  cookieVal: string | undefined,
+  shop: string,
+  state: string,
+  secret: string,
+): boolean {
+  if (!cookieVal || !state || !secret) return false;
+  const dotIdx = cookieVal.indexOf('.');
+  if (dotIdx <= 0) return false;
+  const payload = cookieVal.slice(0, dotIdx);
+  const sig = cookieVal.slice(dotIdx + 1);
+  if (!sig) return false;
+
+  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      shop?: unknown;
+      state?: unknown;
+      exp?: unknown;
+    };
+    if (
+      typeof parsed.shop !== 'string' ||
+      typeof parsed.state !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      !Number.isFinite(parsed.exp) ||
+      parsed.exp <= Date.now()
+    ) {
+      return false;
+    }
+    if (parsed.shop !== shop) return false;
+    const stateBuf = Buffer.from(state, 'utf8');
+    const cookieStateBuf = Buffer.from(parsed.state, 'utf8');
+    return (
+      stateBuf.length === cookieStateBuf.length &&
+      crypto.timingSafeEqual(stateBuf, cookieStateBuf)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function buildOAuthCookieHeader(value: string, maxAgeSec: number, secure: boolean): string {
+  return `${OAUTH_STATE_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/api/auth/callback; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`;
+}
+
+function validatePriceRule(rule: unknown): string | null {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    return 'rule object is required';
+  }
+  const r = rule as Record<string, unknown>;
+  if (typeof r.op !== 'string' || !VALID_PRICE_OPS.has(r.op)) {
+    return 'Invalid price rule operation';
+  }
+  if (typeof r.value !== 'number' || !Number.isFinite(r.value)) {
+    return 'Price rule value must be a finite number';
+  }
+  if (r.op === 'fixed' && r.value <= 0) {
+    return 'Fixed price value must be greater than 0';
+  }
+  if (r.op !== 'keep' && r.op !== 'fixed' && r.value < 0) {
+    return 'Price adjustment value must be non-negative';
+  }
+  if (typeof r.rounding !== 'string' || !VALID_ROUNDINGS.has(r.rounding)) {
+    return 'Invalid rounding mode';
+  }
+  if (typeof r.compareAtMode !== 'string' || !VALID_COMPARE_AT_MODES.has(r.compareAtMode)) {
+    return 'Invalid compare-at price mode';
+  }
+  if (r.compareAtPct !== undefined) {
+    if (typeof r.compareAtPct !== 'number' || !Number.isFinite(r.compareAtPct) || r.compareAtPct < 0) {
+      return 'compareAtPct must be a non-negative finite number';
+    }
+  }
+  if (r.minMarginPct !== undefined && r.minMarginPct !== null) {
+    if (
+      typeof r.minMarginPct !== 'number' ||
+      !Number.isFinite(r.minMarginPct) ||
+      r.minMarginPct < 0 ||
+      r.minMarginPct >= 100
+    ) {
+      return 'minMarginPct must be between 0 and 99.99';
+    }
+  }
+  if (r.marginFloorMode !== undefined && (typeof r.marginFloorMode !== 'string' || !VALID_MARGIN_MODES.has(r.marginFloorMode))) {
+    return 'Invalid marginFloorMode';
+  }
+  if (r.unitCostOp !== undefined) {
+    if (typeof r.unitCostOp !== 'string' || !VALID_COST_OPS.has(r.unitCostOp)) {
+      return 'Invalid unitCostOp';
+    }
+    if (r.unitCostOp === 'set') {
+      if (typeof r.unitCostValue !== 'number' || !Number.isFinite(r.unitCostValue) || r.unitCostValue < 0) {
+        return 'unitCostValue must be a non-negative finite number when setting unit cost';
+      }
+    } else if (r.unitCostOp === 'adjust_pct') {
+      if (typeof r.unitCostValue !== 'number' || !Number.isFinite(r.unitCostValue)) {
+        return 'unitCostValue must be a finite number when adjusting unit cost';
+      }
+    }
+  }
+  return null;
+}
+
+function validateTagRule(rule: unknown): string | null {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    return 'rule object is required';
+  }
+  const r = rule as Record<string, unknown>;
+  if (typeof r.op !== 'string' || !VALID_TAG_OPS.has(r.op)) {
+    return 'Invalid tag rule operation';
+  }
+  if (r.op === 'replace') {
+    if (typeof r.replaceFrom !== 'string' || !r.replaceFrom.trim() || typeof r.replaceTo !== 'string') {
+      return 'replaceFrom and replaceTo strings are required for tag replacement';
+    }
+  } else if (typeof r.tagsInput !== 'string' || !r.tagsInput.trim()) {
+    return 'tagsInput is required';
+  }
+  return null;
+}
+
+function validateMarketPriceRule(rule: unknown): string | null {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    return 'rule object is required';
+  }
+  const r = rule as Record<string, unknown>;
+  if (r.mode !== 'apply' && r.mode !== 'reset') {
+    return 'Invalid market price mode';
+  }
+  if (r.mode === 'reset') return null;
+  if (typeof r.op !== 'string' || !VALID_MARKET_OPS.has(r.op)) {
+    return 'Invalid market price operation';
+  }
+  if (typeof r.value !== 'number' || !Number.isFinite(r.value)) {
+    return 'Market price value must be a finite number';
+  }
+  if (r.op === 'fixed' && r.value <= 0) {
+    return 'Fixed market price must be greater than 0';
+  }
+  if (r.op !== 'fixed' && r.value < 0) {
+    return 'Market price adjustment value must be non-negative';
+  }
+  if (typeof r.rounding !== 'string' || !VALID_ROUNDINGS.has(r.rounding)) {
+    return 'Invalid rounding mode';
+  }
+  if (typeof r.compareAtMode !== 'string' || !VALID_COMPARE_AT_MODES.has(r.compareAtMode)) {
+    return 'Invalid compare-at price mode';
+  }
+  if (r.compareAtPct !== undefined) {
+    if (typeof r.compareAtPct !== 'number' || !Number.isFinite(r.compareAtPct) || r.compareAtPct < 0) {
+      return 'compareAtPct must be a non-negative finite number';
+    }
+  }
+  return null;
 }
 
 function isValidTimeZone(tz: string): boolean {
@@ -452,18 +669,25 @@ app.post('/api/cron/tick', async (req, res) => {
 
 // Shopify OAuth install entry
 app.get('/api/auth', (req, res) => {
-  const shop = typeof req.query.shop === 'string' ? req.query.shop.trim() : '';
+  const shop = typeof req.query.shop === 'string' ? req.query.shop.trim().toLowerCase() : '';
   if (!isValidShopDomain(shop)) {
     res.status(400).json({ error: 'Invalid shop domain' });
     return;
   }
-  const apiKey = process.env.SHOPIFY_API_KEY;
-  if (!apiKey) {
-    res.status(503).json({ error: 'SHOPIFY_API_KEY is not configured' });
+  const apiKey = process.env.SHOPIFY_API_KEY?.trim();
+  const secret = process.env.SHOPIFY_API_SECRET?.trim();
+  if (!apiKey || !secret) {
+    res.status(503).json({ error: 'Shopify OAuth credentials are not configured' });
     return;
   }
   const state = crypto.randomBytes(16).toString('hex');
-  const redirectUri = `${resolveHost(req)}/api/auth/callback`;
+  const host = resolveHost(req);
+  const secureCookie = req.secure || req.protocol === 'https' || host.startsWith('https://');
+  res.setHeader(
+    'Set-Cookie',
+    buildOAuthCookieHeader(signOAuthState(shop, state, secret), OAUTH_STATE_TTL_SEC, secureCookie),
+  );
+  const redirectUri = `${host}/api/auth/callback`;
   const authUrl =
     `https://${shop}/admin/oauth/authorize` +
     `?client_id=${encodeURIComponent(apiKey)}` +
@@ -473,21 +697,31 @@ app.get('/api/auth', (req, res) => {
   res.redirect(authUrl);
 });
 
-// Shopify OAuth callback with HMAC verification
+// Shopify OAuth callback with HMAC + CSRF state verification
 app.get('/api/auth/callback', async (req, res) => {
-  const secret = process.env.SHOPIFY_API_SECRET ?? '';
+  const secret = process.env.SHOPIFY_API_SECRET?.trim() ?? '';
   const query = req.query as Record<string, string | string[] | undefined>;
-  const shop = typeof query.shop === 'string' ? query.shop : '';
+  const shop = typeof query.shop === 'string' ? query.shop.trim().toLowerCase() : '';
   const code = typeof query.code === 'string' ? query.code : '';
+  const state = typeof query.state === 'string' ? query.state : '';
+  const host = resolveHost(req);
+  const secureCookie = req.secure || req.protocol === 'https' || host.startsWith('https://');
+  res.setHeader('Set-Cookie', buildOAuthCookieHeader('', 0, secureCookie));
 
   if (!isValidShopDomain(shop) || !code || !verifyQueryHmac(query, secret)) {
     res.status(401).json({ error: 'Invalid OAuth callback signature' });
     return;
   }
 
+  const cookies = parseCookies(req.header('cookie'));
+  if (!verifyOAuthStateCookie(cookies[OAUTH_STATE_COOKIE], shop, state, secret)) {
+    res.status(403).json({ error: 'Invalid or expired OAuth state parameter' });
+    return;
+  }
+
   try {
     const tokenResult = await exchangeAccessToken(shop, code);
-    const existing = await store.getShop(shop);
+    const existing = await store.getShop(shop, { bypassCache: true });
     const now = new Date().toISOString();
     await store.upsertShop({
       shop,
@@ -527,7 +761,7 @@ app.post('/api/webhooks/:topic', async (req, res) => {
   } else if (topic === 'app-subscriptions-update' && shop) {
     billingPlanCache.delete(shop);
     try {
-      const existing = await store.getShop(shop);
+      const existing = await store.getShop(shop, { bypassCache: true });
       if (existing) {
         let nextPlan: PlanKey | null = null;
         try {
@@ -541,7 +775,7 @@ app.post('/api/webhooks/:topic', async (req, res) => {
           nextPlan = parseSubscriptionWebhookPlan(rawBody);
         }
         if (nextPlan && nextPlan !== normalizePlan(existing.plan)) {
-          const latest = (await store.getShop(shop)) ?? existing;
+          const latest = (await store.getShop(shop, { bypassCache: true })) ?? existing;
           await store.upsertShop({
             ...latest,
             plan: nextPlan,
@@ -596,6 +830,11 @@ app.get('/api/jobs/:id', requireEmbeddedSession, async (req, res) => {
     res.status(404).json({ error: 'Job not found' });
     return;
   }
+  const returnAll = req.query.all === '1' || req.query.all === 'true';
+  if (returnAll) {
+    res.json({ job });
+    return;
+  }
   const rawLimit = Number(req.query.limit);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 25;
   res.json({ job: { ...job, snapshots: job.snapshots.slice(0, limit) } });
@@ -609,6 +848,11 @@ app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
     filter: FilterSpec;
     rule: PriceRule;
   };
+  const ruleError = validatePriceRule(rule);
+  if (ruleError) {
+    res.status(400).json({ error: ruleError });
+    return;
+  }
   try {
     const job = await applyBulkPriceJob(store, {
       shop,
@@ -632,6 +876,11 @@ app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
     filter: FilterSpec;
     rule: TagRule;
   };
+  const ruleError = validateTagRule(rule);
+  if (ruleError) {
+    res.status(400).json({ error: ruleError });
+    return;
+  }
   try {
     const job = await applyBulkTagJob(store, {
       shop,
@@ -701,6 +950,11 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     res.status(400).json({ error: 'name is required' });
     return;
   }
+  const ruleError = validatePriceRule(rule);
+  if (ruleError) {
+    res.status(400).json({ error: ruleError });
+    return;
+  }
   const resolvedTz = timezone?.trim() || 'UTC';
   if (scheduleType === 'weekly') {
     if (
@@ -735,7 +989,7 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
   }
 
   if (isPlanEnforced()) {
-    const session = await store.getShop(shop);
+    const session = await store.getShop(shop, { bypassCache: true });
     const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
     if (scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
       res.status(402).json({
@@ -813,6 +1067,11 @@ app.post('/api/jobs/market-price', requireEmbeddedSession, async (req, res) => {
     res.status(400).json({ error: 'priceListId and rule are required' });
     return;
   }
+  const ruleError = validateMarketPriceRule(rule);
+  if (ruleError) {
+    res.status(400).json({ error: ruleError });
+    return;
+  }
   try {
     const job = await applyMarketPriceJob(store, {
       shop,
@@ -852,13 +1111,44 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   const input = req.body as CreateAutoDiscountInput;
-  if (!input?.title?.trim() || !input.startsAt || !Number.isFinite(Number(input.value)) || Number(input.value) <= 0) {
-    res.status(400).json({ error: 'title, startsAt, and positive value are required' });
+  if (
+    !input?.title?.trim() ||
+    !input.startsAt ||
+    Number.isNaN(new Date(input.startsAt).getTime()) ||
+    !Number.isFinite(Number(input.value)) ||
+    Number(input.value) <= 0
+  ) {
+    res.status(400).json({ error: 'title, valid startsAt, and positive value are required' });
+    return;
+  }
+  if (input.valueType !== 'percentage' && input.valueType !== 'amount') {
+    res.status(400).json({ error: 'Invalid discount valueType' });
+    return;
+  }
+  if (input.valueType === 'percentage' && Number(input.value) > 100) {
+    res.status(400).json({ error: 'Percentage discount value must be 100 or less' });
+    return;
+  }
+  if (input.scope !== 'all' && input.scope !== 'products') {
+    res.status(400).json({ error: 'Invalid discount scope' });
+    return;
+  }
+  const uniqueProductIds = input.scope === 'all' ? [] : Array.from(new Set(input.productIds ?? []));
+  if (input.scope === 'products' && uniqueProductIds.length === 0) {
+    res.status(400).json({
+      error: 'Select at least one product when discount scope is specific products',
+    });
+    return;
+  }
+  if (input.scope === 'products' && uniqueProductIds.length > 250) {
+    res.status(400).json({
+      error: `Shopify automatic discounts support up to 250 specific products per discount (${uniqueProductIds.length} selected). Narrow your filter or apply to all products.`,
+    });
     return;
   }
 
   try {
-    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop, { bypassCache: true }) : null;
     const isLive = Boolean(session);
     const accessToken = isLive ? await getValidAccessToken(store, shop, sessionToken) : '';
 
@@ -885,20 +1175,13 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
     }
 
     if (isLive) {
-      const discount = await createShopifyAutoDiscount(shop, accessToken, input);
+      const currencyCode = await fetchShopCurrencyCode(shop, accessToken);
+      const discount = await createShopifyAutoDiscount(shop, accessToken, input, currencyCode);
       res.json({ discount });
       return;
     }
 
     const existingDemo = await store.getDemoDiscounts();
-    const productIds =
-      input.scope === 'all' ? [] : Array.from(new Set(input.productIds ?? [])).slice(0, 250);
-    if (input.scope === 'products' && productIds.length === 0) {
-      res.status(400).json({
-        error: 'Select at least one product when discount scope is specific products',
-      });
-      return;
-    }
     const discount: AutoDiscount = {
       id: `gid://shopify/DiscountAutomaticNode/${crypto.randomBytes(4).toString('hex')}`,
       title: input.title.trim(),
@@ -906,8 +1189,8 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
       valueType: input.valueType,
       value: Number(input.value),
       scope: input.scope,
-      productIds,
-      productCount: productIds.length,
+      productIds: uniqueProductIds,
+      productCount: uniqueProductIds.length,
       startsAt: new Date(input.startsAt).toISOString(),
       endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
       combinesWith: input.combinesWith,
@@ -931,9 +1214,35 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, async (req, res) =
   }
 
   try {
-    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
-    if (session) {
-      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop, { bypassCache: true }) : null;
+    const isLive = Boolean(session);
+    const accessToken = isLive ? await getValidAccessToken(store, shop, sessionToken) : '';
+
+    if (action === 'activate' && isPlanEnforced()) {
+      const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+      if (limits.maxAutoDiscounts !== null) {
+        if (limits.maxAutoDiscounts <= 0) {
+          res.status(402).json({
+            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Price Growth or higher.`,
+          });
+          return;
+        }
+        const existing = isLive
+          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          : await store.getDemoDiscounts();
+        const activeOtherCount = existing.filter(
+          (d) => d.id !== id && d.status !== 'EXPIRED',
+        ).length;
+        if (activeOtherCount >= limits.maxAutoDiscounts) {
+          res.status(402).json({
+            error: `${limits.name} supports up to ${limits.maxAutoDiscounts} active or scheduled automatic discounts. Upgrade your plan for higher limits.`,
+          });
+          return;
+        }
+      }
+    }
+
+    if (isLive) {
       if (action === 'activate') await activateShopifyAutoDiscount(shop, accessToken, id);
       else if (action === 'deactivate') await deactivateShopifyAutoDiscount(shop, accessToken, id);
       else await deleteShopifyAutoDiscount(shop, accessToken, id);
@@ -1002,7 +1311,7 @@ app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   const forceRefresh = req.query.refresh === '1';
-  const session = await store.getShop(shop);
+  const session = await store.getShop(shop, { bypassCache: true });
   let plan: PlanKey = normalizePlan(session?.plan);
 
   if (session) {
@@ -1017,7 +1326,7 @@ app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
         billingPlanCache.set(shop, { plan: livePlan, expiresAt: Date.now() + BILLING_SYNC_TTL_MS });
         if (livePlan !== plan) {
           plan = livePlan;
-          const latest = (await store.getShop(shop)) ?? session;
+          const latest = (await store.getShop(shop, { bypassCache: true })) ?? session;
           await store.upsertShop({ ...latest, plan, updatedAt: new Date().toISOString() });
         }
       } catch {
@@ -1058,7 +1367,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
     res.status(400).json({ error: 'Invalid billing interval' });
     return;
   }
-  const session = await store.getShop(shop);
+  const session = await store.getShop(shop, { bypassCache: true });
   if (!session) {
     res.status(400).json({
       error: 'Connect a Shopify store via OAuth before creating a Managed Billing subscription',
