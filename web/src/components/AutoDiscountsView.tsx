@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Percent, Play, Pause, Trash2 } from 'lucide-react';
+import { formatDateTime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
 import { summarizeAutoDiscount } from '../lib/priceEngine';
 import type { AutoDiscount, CreateAutoDiscountInput, ProductVariant } from '../types';
+import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
   discounts: AutoDiscount[];
+  currencyCode: string;
   busy: boolean;
   onCreate: (input: CreateAutoDiscountInput) => Promise<void>;
   onAction: (id: string, action: 'activate' | 'deactivate' | 'delete') => Promise<void>;
@@ -19,14 +22,22 @@ interface ProductOption {
 
 const MAX_DISCOUNT_PRODUCTS = 250;
 
-export function AutoDiscountsView({ variants, discounts, busy, onCreate, onAction }: Props) {
+export function AutoDiscountsView({
+  variants,
+  discounts,
+  currencyCode,
+  busy,
+  onCreate,
+  onAction,
+}: Props) {
+  const { lang, t } = useLocale();
   const [title, setTitle] = useState('Summer Automatic 15% Off');
   const [valueType, setValueType] = useState<CreateAutoDiscountInput['valueType']>('percentage');
   const [value, setValue] = useState(15);
   const [scope, setScope] = useState<CreateAutoDiscountInput['scope']>('all');
   const [productQuery, setProductQuery] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
-  const [startsAt, setStartsAt] = useState(() => new Date().toISOString().slice(0, 16));
+  const [startsAt, setStartsAt] = useState(() => toLocalDatetimeValue(new Date()));
   const [endsAt, setEndsAt] = useState('');
   const [combinesWith, setCombinesWith] = useState({
     productDiscounts: false,
@@ -90,16 +101,19 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
     Boolean(startsAt) &&
     (scope === 'all' || productIds.length > 0);
 
-  const previewSummary = summarizeAutoDiscount({
-    title: title.trim(),
-    valueType,
-    value: Number.isFinite(value) ? value : 0,
-    scope,
-    productIds,
-    startsAt,
-    endsAt: endsAt || null,
-    combinesWith,
-  });
+  const previewSummary = summarizeAutoDiscount(
+    {
+      title: title.trim(),
+      valueType,
+      value: Number.isFinite(value) ? value : 0,
+      scope,
+      productIds,
+      startsAt,
+      endsAt: endsAt || null,
+      combinesWith,
+    },
+    currencyCode,
+  );
 
   function handleSubmit() {
     if (!canCreate) return;
@@ -120,7 +134,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
       <aside className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Create Automatic Discount</h2>
+            <h2 className="panel-title">{t('Create Automatic Discount', '자동 할인 생성')}</h2>
             <p className="panel-subtitle">{previewSummary}</p>
           </div>
         </div>
@@ -128,7 +142,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
         <div className="panel-body rule-stack">
           <div className="field">
             <label className="field-label" htmlFor="disc-title">
-              Discount title
+              {t('Discount title', '할인 이름')}
             </label>
             <input
               id="disc-title"
@@ -142,23 +156,23 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
           <div className="inline-pair">
             <div className="field">
               <label className="field-label" htmlFor="disc-type">
-                Discount type
+                {t('Discount type', '할인 유형')}
               </label>
-              <select
+              <SearchableSelect
                 id="disc-type"
-                className="select"
                 value={valueType}
-                onChange={(e) =>
-                  setValueType(e.target.value as CreateAutoDiscountInput['valueType'])
+                options={[
+                  { value: 'percentage', label: t('Percentage (%)', '정률 (%)') },
+                  { value: 'amount', label: t('Fixed amount (/item)', '정액 (개당)') },
+                ]}
+                onChange={(val) =>
+                  setValueType(val as CreateAutoDiscountInput['valueType'])
                 }
-              >
-                <option value="percentage">Percentage (%)</option>
-                <option value="amount">Fixed amount ($/item)</option>
-              </select>
+              />
             </div>
             <div className="field">
               <label className="field-label" htmlFor="disc-value">
-                {valueType === 'percentage' ? 'Percent off (%)' : 'Amount off ($)'}
+                {valueType === 'percentage' ? t('Percent off (%)', '할인율 (%)') : t('Amount off', '할인 금액')}
               </label>
               <input
                 id="disc-value"
@@ -175,24 +189,27 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
 
           <div className="field">
             <label className="field-label" htmlFor="disc-scope">
-              Applies to
+              {t('Applies to', '적용 대상')}
             </label>
-            <select
+            <SearchableSelect
               id="disc-scope"
-              className="select"
               value={scope}
-              onChange={(e) => setScope(e.target.value as CreateAutoDiscountInput['scope'])}
-            >
-              <option value="all">All products</option>
-              <option value="products">Specific products (max 250)</option>
-            </select>
+              options={[
+                { value: 'all', label: t('All products', '전체 상품') },
+                {
+                  value: 'products',
+                  label: t('Specific products (max 250)', '특정 상품 (최대 250개)'),
+                },
+              ]}
+              onChange={(val) => setScope(val as CreateAutoDiscountInput['scope'])}
+            />
           </div>
 
           {scope === 'products' && (
             <div className="field">
               <div className="row-card-top" style={{ alignItems: 'center' }}>
                 <label className="field-label" htmlFor="disc-prod-search">
-                  Target products ({selectedProductIds.size}/{MAX_DISCOUNT_PRODUCTS})
+                  {t(`Target products (${selectedProductIds.size}/${MAX_DISCOUNT_PRODUCTS})`, `대상 상품 (${selectedProductIds.size}/${MAX_DISCOUNT_PRODUCTS})`)}
                 </label>
                 <div className="row-card-actions">
                   <button
@@ -201,7 +218,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                     onClick={selectVisibleProducts}
                     disabled={visibleProducts.length === 0}
                   >
-                    Select visible
+                    {t('Select visible', '표시 항목 선택')}
                   </button>
                   <button
                     type="button"
@@ -209,7 +226,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                     onClick={() => setSelectedProductIds(new Set())}
                     disabled={selectedProductIds.size === 0}
                   >
-                    Clear
+                    {t('Clear', '초기화')}
                   </button>
                 </div>
               </div>
@@ -217,7 +234,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                 id="disc-prod-search"
                 className="input"
                 type="text"
-                placeholder="Filter products or vendors…"
+                placeholder={t('Filter products or vendors…', '상품 또는 공급업체 검색…')}
                 value={productQuery}
                 onChange={(e) => setProductQuery(e.target.value)}
               />
@@ -227,14 +244,14 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                   overflowY: 'auto',
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius-sm)',
-                  padding: '6px 8px',
+                  padding: '8px 12px',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 6,
+                  gap: 8,
                 }}
               >
                 {visibleProducts.length === 0 ? (
-                  <span className="product-meta">No matching products</span>
+                  <span className="product-meta">{t('No matching products', '일치하는 상품이 없습니다')}</span>
                 ) : (
                   visibleProducts.map((p) => (
                     <label
@@ -265,7 +282,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
 
           <div className="field">
             <label className="field-label" htmlFor="disc-start">
-              Starts at
+              {t('Starts at', '시작 일시')}
             </label>
             <input
               id="disc-start"
@@ -278,7 +295,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
 
           <div className="field">
             <label className="field-label" htmlFor="disc-end">
-              Ends at (optional)
+              {t('Ends at (optional)', '종료 일시 (선택)')}
             </label>
             <input
               id="disc-end"
@@ -290,8 +307,8 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
           </div>
 
           <div className="field">
-            <span className="field-label">Combinations</span>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <span className="field-label">{t('Combinations', '할인 중복 적용')}</span>
+            <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={combinesWith.productDiscounts}
@@ -299,9 +316,9 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                   setCombinesWith({ ...combinesWith, productDiscounts: e.target.checked })
                 }
               />
-              Product discounts
+              {t('Product discounts', '상품 할인')}
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={combinesWith.orderDiscounts}
@@ -309,9 +326,9 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                   setCombinesWith({ ...combinesWith, orderDiscounts: e.target.checked })
                 }
               />
-              Order discounts
+              {t('Order discounts', '주문 할인')}
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={combinesWith.shippingDiscounts}
@@ -319,7 +336,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                   setCombinesWith({ ...combinesWith, shippingDiscounts: e.target.checked })
                 }
               />
-              Shipping discounts
+              {t('Shipping discounts', '배송비 할인')}
             </label>
           </div>
 
@@ -330,7 +347,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
             onClick={handleSubmit}
           >
             <Percent size={14} aria-hidden="true" />
-            Create Automatic Discount
+            {t('Create Automatic Discount', '자동 할인 생성')}
           </button>
         </div>
       </aside>
@@ -338,27 +355,30 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Automatic Product Discounts</h2>
+            <h2 className="panel-title">{t('Automatic Product Discounts', '자동 상품 할인')}</h2>
             <p className="panel-subtitle">
-              Checkout-level discounts without modifying catalog product prices
+              {t(
+                'Checkout-level discounts without modifying catalog product prices',
+                '상품 카탈로그 가격을 바꾸지 않고 결제 단계에서 자동 할인을 적용합니다',
+              )}
             </p>
           </div>
-          <span className="badge badge-neutral tabular">{discounts.length} total</span>
+          <span className="badge badge-neutral tabular">{t(`${discounts.length} total`, `총 ${discounts.length}개`)}</span>
         </div>
 
         <div className="panel-body">
           {discounts.length === 0 ? (
             <div className="empty-state">
-              <h3>No automatic discounts configured</h3>
-              <p>Create a percentage or fixed-amount automatic discount on the left.</p>
+              <h3>{t('No automatic discounts configured', '설정된 자동 할인이 없습니다')}</h3>
+              <p>{t('Create a percentage or fixed-amount automatic discount on the left.', '왼쪽에서 정률 또는 정액 자동 할인을 만들어 보세요.')}</p>
             </div>
           ) : (
             <div className="list-stack">
               {discounts.map((d) => {
                 const comboLabels = [
-                  d.combinesWith.productDiscounts ? 'Product' : null,
-                  d.combinesWith.orderDiscounts ? 'Order' : null,
-                  d.combinesWith.shippingDiscounts ? 'Shipping' : null,
+                  d.combinesWith.productDiscounts ? t('Product', '상품') : null,
+                  d.combinesWith.orderDiscounts ? t('Order', '주문') : null,
+                  d.combinesWith.shippingDiscounts ? t('Shipping', '배송비') : null,
                 ].filter((x): x is string => x !== null);
 
                 return (
@@ -368,26 +388,26 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: 14 }}>{d.title}</strong>
                           {d.status === 'ACTIVE' && (
-                            <span className="badge badge-success">Active</span>
+                            <span className="badge badge-success">{t('Active', '활성')}</span>
                           )}
                           {d.status === 'SCHEDULED' && (
-                            <span className="badge badge-warning">Scheduled</span>
+                            <span className="badge badge-warning">{t('Scheduled', '예약됨')}</span>
                           )}
                           {d.status === 'EXPIRED' && (
-                            <span className="badge badge-neutral">Inactive</span>
+                            <span className="badge badge-neutral">{t('Inactive', '비활성')}</span>
                           )}
                           <span className="badge badge-neutral">
                             {comboLabels.length > 0
-                              ? `Combines: ${comboLabels.join(', ')}`
-                              : 'No combinations'}
+                              ? t(`Combines: ${comboLabels.join(', ')}`, `중복: ${comboLabels.join(', ')}`)
+                              : t('No combinations', '중복 불가')}
                           </span>
                         </div>
                         <div className="product-meta" style={{ marginTop: 4 }}>
                           {d.summary}
                         </div>
                         <div className="product-meta mono" style={{ marginTop: 4 }}>
-                          {new Date(d.startsAt).toLocaleString()}
-                          {d.endsAt ? ` → ${new Date(d.endsAt).toLocaleString()}` : ' · No end date'}
+                          {formatDateTime(d.startsAt, lang)}
+                          {d.endsAt ? ` → ${formatDateTime(d.endsAt, lang)}` : t(' · No end date', ' · 종료일 없음')}
                         </div>
                       </div>
 
@@ -400,7 +420,7 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                             onClick={() => onAction(d.id, 'activate')}
                           >
                             <Play size={12} aria-hidden="true" />
-                            Activate
+                            {t('Activate', '활성화')}
                           </button>
                         ) : (
                           <button
@@ -410,14 +430,14 @@ export function AutoDiscountsView({ variants, discounts, busy, onCreate, onActio
                             onClick={() => onAction(d.id, 'deactivate')}
                           >
                             <Pause size={12} aria-hidden="true" />
-                            Deactivate
+                            {t('Deactivate', '비활성화')}
                           </button>
                         )}
                         <button
                           type="button"
                           className="btn btn-danger-outline btn-sm"
                           disabled={busy}
-                          aria-label={`Delete ${d.title}`}
+                          aria-label={t(`Delete ${d.title}`, `${d.title} 삭제`)}
                           onClick={() => onAction(d.id, 'delete')}
                         >
                           <Trash2 size={12} aria-hidden="true" />

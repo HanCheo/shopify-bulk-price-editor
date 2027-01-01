@@ -426,14 +426,11 @@ app.get('/privacy', (_req, res) => {
   res.status(200).type('html').send(PRIVACY_HTML);
 });
 
-app.get('/health', async (_req, res) => {
-  const schedules = await store.listSchedules();
-  const activeOrPending = schedules.filter((s) => s.status !== 'reverted').length;
+app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     mode: store.mode,
     schedulerMode: useExternalScheduler ? 'external' : 'interval',
-    scheduledJobs: activeOrPending,
   });
 });
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Globe, RotateCcw } from 'lucide-react';
+import { useLocale } from '../lib/i18n';
 import {
   computeMarketPriceSnapshot,
   filterVariants,
@@ -10,13 +11,17 @@ import type {
   FilterSpec,
   MarketCatalogInfo,
   MarketPriceRule,
+  PlanLimits,
   ProductVariant,
 } from '../types';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
+import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
   markets: MarketCatalogInfo[];
+  currencyCode: string;
+  limits: PlanLimits;
   busy: boolean;
   onApply: (params: {
     title: string;
@@ -24,6 +29,7 @@ interface Props {
     targets: ProductVariant[];
     rule: MarketPriceRule;
   }) => Promise<void>;
+  onOpenPlans: () => void;
 }
 
 const DEFAULT_MARKET_RULE: MarketPriceRule = {
@@ -42,7 +48,16 @@ function formatMarketAdjustment(market: MarketCatalogInfo): string {
   return `Auto ${sign}${val}%`;
 }
 
-export function MarketPriceEditorView({ variants, markets, busy, onApply }: Props) {
+export function MarketPriceEditorView({
+  variants,
+  markets,
+  currencyCode,
+  limits,
+  busy,
+  onApply,
+  onOpenPlans,
+}: Props) {
+  const { t } = useLocale();
   const [selectedPriceListId, setSelectedPriceListId] = useState(
     markets[0]?.priceListId ?? '',
   );
@@ -59,9 +74,12 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
       <section className="panel">
         <div className="empty-state">
           <Globe size={28} aria-hidden="true" />
-          <h3>No Shopify Markets found</h3>
+          <h3>{t('No Shopify Markets found', '설정된 Shopify 마켓이 없습니다')}</h3>
           <p>
-            Configure international markets in Shopify Admin to adjust per-market price lists.
+            {t(
+              'Configure international markets in Shopify Admin to adjust per-market price lists.',
+              'Shopify 관리자에서 해외 마켓을 설정하면 마켓별 가격표를 조정할 수 있습니다.',
+            )}
           </p>
         </div>
       </section>
@@ -95,6 +113,20 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
 
   return (
     <div>
+      {!limits.allowMarketPrices && (
+        <div className="plan-gate-banner" role="status">
+          <span>
+            {t(
+              'Market Price Editor requires the Scale plan. Preview fixed overrides below or upgrade to apply live.',
+              '마켓 가격 편집기는 Scale 플랜에서 적용할 수 있습니다. 아래에서 미리보기를 확인하거나 플랜을 업그레이드하세요.',
+            )}
+          </span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenPlans}>
+            {t('View Plans', '플랜 보기')}
+          </button>
+        </div>
+      )}
+
       <FilterBar
         variants={variants}
         filtered={filtered}
@@ -109,9 +141,9 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
         <aside className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Market Price Rules</h2>
+              <h2 className="panel-title">{t('Market Price Rules', '마켓 가격 규칙')}</h2>
               <p className="panel-subtitle">
-                Override or reset fixed prices per Shopify Market
+                {t('Override or reset fixed prices per Shopify Market', 'Shopify 마켓별 고정 가격을 지정하거나 자동 환율로 초기화합니다')}
               </p>
             </div>
           </div>
@@ -119,31 +151,29 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
           <div className="panel-body rule-stack">
             <div className="field">
               <label className="field-label" htmlFor="market-select">
-                Target market
+                {t('Target market', '대상 마켓')}
               </label>
-              <select
+              <SearchableSelect
                 id="market-select"
-                className="select"
                 value={selectedMarket.priceListId}
-                onChange={(e) => setSelectedPriceListId(e.target.value)}
-              >
-                {markets.map((m) => (
-                  <option key={m.priceListId} value={m.priceListId}>
-                    {m.title} ({m.currencyCode}) · {formatMarketAdjustment(m)}
-                  </option>
-                ))}
-              </select>
+                options={markets.map((m) => ({
+                  value: m.priceListId,
+                  label: `${m.title} (${m.currencyCode}) · ${formatMarketAdjustment(m)}`,
+                  keywords: `${m.title} ${m.currencyCode}`,
+                }))}
+                onChange={setSelectedPriceListId}
+              />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="market-title">
-                Job label (optional)
+                {t('Job label (optional)', '작업 이름 (선택)')}
               </label>
               <input
                 id="market-title"
                 className="input"
                 type="text"
-                placeholder={`e.g. ${selectedMarket.title} Localization`}
+                placeholder={t(`e.g. ${selectedMarket.title} Localization`, `예: ${selectedMarket.title} 현지화`)}
                 value={jobTitle}
                 onChange={(e) => setJobTitle(e.target.value)}
               />
@@ -151,54 +181,65 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
 
             <div className="field">
               <label className="field-label" htmlFor="market-mode">
-                Action mode
+                {t('Action mode', '작업 유형')}
               </label>
-              <select
+              <SearchableSelect
                 id="market-mode"
-                className="select"
                 value={rule.mode}
-                onChange={(e) =>
-                  setRule({ ...rule, mode: e.target.value as MarketPriceRule['mode'] })
-                }
-              >
-                <option value="apply">Set fixed market prices</option>
-                <option value="reset">Reset fixed overrides to auto rate</option>
-              </select>
+                options={[
+                  { value: 'apply', label: t('Set fixed market prices', '마켓 고정 가격 설정') },
+                  {
+                    value: 'reset',
+                    label: t('Reset fixed overrides to auto rate', '고정가 해제 (자동 환율 복원)'),
+                  },
+                ]}
+                onChange={(mode) => setRule({ ...rule, mode: mode as MarketPriceRule['mode'] })}
+              />
             </div>
 
             {rule.mode === 'apply' && (
               <>
                 <div className="field">
                   <label className="field-label" htmlFor="market-op">
-                    Price operation
+                    {t('Price operation', '가격 변경 방식')}
                   </label>
-                  <select
+                  <SearchableSelect
                     id="market-op"
-                    className="select"
                     value={rule.op}
-                    onChange={(e) =>
-                      setRule({ ...rule, op: e.target.value as MarketPriceRule['op'] })
-                    }
-                  >
-                    <option value="decrease_pct">Decrease by %</option>
-                    <option value="increase_pct">Increase by %</option>
-                    <option value="decrease_amt">
-                      Decrease by {selectedMarket.currencyCode}
-                    </option>
-                    <option value="increase_amt">
-                      Increase by {selectedMarket.currencyCode}
-                    </option>
-                    <option value="fixed">
-                      Set fixed price ({selectedMarket.currencyCode})
-                    </option>
-                  </select>
+                    options={[
+                      { value: 'decrease_pct', label: t('Decrease by %', '정률 인하 (%)') },
+                      { value: 'increase_pct', label: t('Increase by %', '정률 인상 (%)') },
+                      {
+                        value: 'decrease_amt',
+                        label: t(
+                          `Decrease by ${selectedMarket.currencyCode}`,
+                          `${selectedMarket.currencyCode} 정액 인하`,
+                        ),
+                      },
+                      {
+                        value: 'increase_amt',
+                        label: t(
+                          `Increase by ${selectedMarket.currencyCode}`,
+                          `${selectedMarket.currencyCode} 정액 인상`,
+                        ),
+                      },
+                      {
+                        value: 'fixed',
+                        label: t(
+                          `Set fixed price (${selectedMarket.currencyCode})`,
+                          `고정 가격 지정 (${selectedMarket.currencyCode})`,
+                        ),
+                      },
+                    ]}
+                    onChange={(op) => setRule({ ...rule, op: op as MarketPriceRule['op'] })}
+                  />
                 </div>
 
                 <div className="field">
                   <label className="field-label" htmlFor="market-val">
                     {rule.op.endsWith('_pct')
-                      ? 'Percentage (%)'
-                      : `Amount (${selectedMarket.currencyCode})`}
+                      ? t('Percentage (%)', '비율 (%)')
+                      : t(`Amount (${selectedMarket.currencyCode})`, `금액 (${selectedMarket.currencyCode})`)}
                   </label>
                   <input
                     id="market-val"
@@ -213,30 +254,42 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
 
                 <div className="field">
                   <label className="field-label" htmlFor="market-compare">
-                    Compare-at strike-through
+                    {t('Compare-at strike-through', '비교 가격 (취소선)')}
                   </label>
-                  <select
+                  <SearchableSelect
                     id="market-compare"
-                    className="select"
                     value={rule.compareAtMode}
-                    onChange={(e) =>
+                    options={[
+                      { value: 'keep', label: t('Keep existing compare-at', '기존 비교 가격 유지') },
+                      {
+                        value: 'move_current',
+                        label: t(
+                          'Move current market price to Compare-at',
+                          '현재 마켓 가격을 비교 가격으로 이동',
+                        ),
+                      },
+                      {
+                        value: 'add_pct',
+                        label: t(
+                          'Set Compare-at +X% above new price',
+                          '새 가격 기준 +X%로 비교 가격 설정',
+                        ),
+                      },
+                      { value: 'clear', label: t('Clear Compare-at price', '비교 가격 지우기') },
+                    ]}
+                    onChange={(compareAtMode) =>
                       setRule({
                         ...rule,
-                        compareAtMode: e.target.value as MarketPriceRule['compareAtMode'],
+                        compareAtMode: compareAtMode as MarketPriceRule['compareAtMode'],
                       })
                     }
-                  >
-                    <option value="keep">Keep existing compare-at</option>
-                    <option value="move_current">Move current market price to Compare-at</option>
-                    <option value="add_pct">Set Compare-at +X% above new price</option>
-                    <option value="clear">Clear Compare-at price</option>
-                  </select>
+                  />
                 </div>
 
                 {rule.compareAtMode === 'add_pct' && (
                   <div className="field">
                     <label className="field-label" htmlFor="market-compare-pct">
-                      Compare-at markup (%)
+                      {t('Compare-at markup (%)', '비교 가격 마크업 (%)')}
                     </label>
                     <input
                       id="market-compare-pct"
@@ -253,21 +306,21 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
 
                 <div className="field">
                   <label className="field-label" htmlFor="market-round">
-                    Charm rounding
+                    {t('Charm rounding', '끝자리 반올림')}
                   </label>
-                  <select
+                  <SearchableSelect
                     id="market-round"
-                    className="select"
                     value={rule.rounding}
-                    onChange={(e) =>
-                      setRule({ ...rule, rounding: e.target.value as MarketPriceRule['rounding'] })
+                    options={[
+                      { value: 'none', label: t('None (exact decimals)', '사용 안 함 (정확한 값)') },
+                      { value: '99', label: t('End in .99', '.99 끝자리') },
+                      { value: '95', label: t('End in .95', '.95 끝자리') },
+                      { value: '00', label: t('Whole unit (.00)', '정수 단위 (.00)') },
+                    ]}
+                    onChange={(rounding) =>
+                      setRule({ ...rule, rounding: rounding as MarketPriceRule['rounding'] })
                     }
-                  >
-                    <option value="none">None (exact decimals)</option>
-                    <option value="99">End in .99</option>
-                    <option value="95">End in .95</option>
-                    <option value="00">Whole unit (.00)</option>
-                  </select>
+                  />
                 </div>
               </>
             )}
@@ -291,8 +344,8 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
                 <Check size={14} aria-hidden="true" />
               )}
               {rule.mode === 'reset'
-                ? `Reset ${activeTargets.length} overrides`
-                : `Apply to ${activeTargets.length} variants`}
+                ? t(`Reset ${activeTargets.length} overrides`, `${activeTargets.length}개 고정가 초기화`)
+                : t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
             </button>
           </div>
         </aside>
@@ -301,23 +354,26 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
           <div className="panel-header">
             <div>
               <h2 className="panel-title">
-                {selectedMarket.title} ({selectedMarket.currencyCode}) Preview
+                {selectedMarket.title} ({selectedMarket.currencyCode}) {t('Preview', '미리보기')}
               </h2>
               <p className="panel-subtitle tabular">
-                {summaryText} · {activeTargets.length} target variants
+                {summaryText} · {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
               </p>
             </div>
             <div className="row-card-actions">
               <span className="badge badge-neutral tabular">
-                {fixedCount} fixed · {activeTargets.length - fixedCount} auto-rate
+                {t(
+                  `${fixedCount} fixed · ${activeTargets.length - fixedCount} auto-rate`,
+                  `고정가 ${fixedCount}개 · 자동 환율 ${activeTargets.length - fixedCount}개`,
+                )}
               </span>
             </div>
           </div>
 
           {previews.length === 0 ? (
             <div className="empty-state">
-              <h3>No variants match the active filter</h3>
-              <p>Clear or widen a filter above to preview market prices.</p>
+              <h3>{t('No variants match the active filter', '조건에 맞는 옵션이 없습니다')}</h3>
+              <p>{t('Clear or widen a filter above to preview market prices.', '위 필터를 초기화하거나 범위를 넓혀 마켓 가격을 미리보세요.')}</p>
             </div>
           ) : (
             <div className="table-wrap">
@@ -327,7 +383,7 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
                     <th style={{ width: 32 }}>
                       <input
                         type="checkbox"
-                        aria-label="Select all filtered variants"
+                        aria-label={t('Select all filtered variants', '검색된 옵션 전체 선택')}
                         checked={
                           filtered.length > 0 && filtered.every((v) => selectedIds.has(v.id))
                         }
@@ -338,13 +394,13 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
                         }
                       />
                     </th>
-                    <th>Product / Variant</th>
-                    <th className="num-col">Base (USD)</th>
-                    <th className="num-col">Current Market</th>
-                    <th className="num-col">New Market</th>
-                    <th className="num-col">Delta</th>
-                    <th className="num-col">Compare-At</th>
-                    <th>Pricing Mode</th>
+                    <th>{t('Product / Variant', '상품 / 옵션')}</th>
+                    <th className="num-col">{t('Store Base', '스토어 기준가')}</th>
+                    <th className="num-col">{t('Current Market', '현재 마켓가')}</th>
+                    <th className="num-col">{t('New Market', '변경 마켓가')}</th>
+                    <th className="num-col">{t('Delta', '변동')}</th>
+                    <th className="num-col">{t('Compare-At', '비교 가격')}</th>
+                    <th>{t('Pricing Mode', '가격 모드')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -368,7 +424,7 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
                             {variant.variantTitle} · <span className="mono">{variant.sku}</span>
                           </div>
                         </td>
-                        <td className="num-col tabular">{formatMoney(variant.price)}</td>
+                        <td className="num-col tabular">{formatMoney(variant.price, currencyCode)}</td>
                         <td className="num-col tabular">
                           {formatMoney(snapshot.prevPrice, selectedMarket.currencyCode)}
                         </td>
@@ -379,7 +435,9 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
                         </td>
                         <td className="num-col tabular">
                           {Math.abs(delta) < 0.005 ? (
-                            <span className="product-meta">0.00</span>
+                            <span className="product-meta">
+                              {formatMoney(0, selectedMarket.currencyCode)}
+                            </span>
                           ) : (
                             <span className={delta < 0 ? 'delta-down' : 'delta-up'}>
                               {delta > 0 ? '+' : ''}
@@ -400,9 +458,9 @@ export function MarketPriceEditorView({ variants, markets, busy, onApply }: Prop
                         </td>
                         <td>
                           {snapshot.newMarketFixed ? (
-                            <span className="badge badge-success">Fixed</span>
+                            <span className="badge badge-success">{t('Fixed', '고정가')}</span>
                           ) : (
-                            <span className="badge badge-neutral">Auto rate</span>
+                            <span className="badge badge-neutral">{t('Auto rate', '자동 환율')}</span>
                           )}
                         </td>
                       </tr>

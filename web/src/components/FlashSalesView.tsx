@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { CalendarClock, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { formatDateTime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
 import { filterVariants, summarizeFilter, summarizePriceRule } from '../lib/priceEngine';
-import type { FilterSpec, PriceRule, ProductVariant, ScheduledSale } from '../types';
+import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, ScheduledSale } from '../types';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
+import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
   schedules: ScheduledSale[];
+  currencyCode: string;
+  limits: PlanLimits;
   mode: 'live' | 'sandbox';
   busy: boolean;
   onCreate: (params: {
@@ -26,9 +30,11 @@ interface Props {
     autoRevert: boolean;
   }) => Promise<void>;
   onAction: (id: string, action: 'start' | 'revert' | 'delete') => Promise<void>;
+  onOpenPlans: () => void;
 }
 
-const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEKDAY_LABELS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEKDAY_LABELS_KO = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
 const COMMON_TIMEZONES = [
   'UTC',
@@ -43,11 +49,6 @@ const COMMON_TIMEZONES = [
   'Australia/Sydney',
 ];
 
-function toLocalDatetimeValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 function defaultWindow() {
   const now = Date.now();
   return {
@@ -56,19 +57,25 @@ function defaultWindow() {
   };
 }
 
-function formatSaleTime(iso: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
-}
-
-export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAction }: Props) {
+export function FlashSalesView({
+  variants,
+  schedules,
+  currencyCode,
+  limits,
+  mode,
+  busy,
+  onCreate,
+  onAction,
+  onOpenPlans,
+}: Props) {
+  const { lang, t } = useLocale();
+  const weekdayLabels = lang === 'ko' ? WEEKDAY_LABELS_KO : WEEKDAY_LABELS_EN;
   const [win] = useState(defaultWindow);
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const timezoneOptions = Array.from(new Set([localTz, ...COMMON_TIMEZONES]));
 
   const [name, setName] = useState('Weekend Flash Sale -25%');
-  const [filter, setFilter] = useState<FilterSpec>({ ...EMPTY_FILTER, collection: 'Winter Edit' });
+  const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [scheduleType, setScheduleType] = useState<'once' | 'weekly'>('once');
   const [timezone, setTimezone] = useState(localTz);
@@ -126,15 +133,15 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
         <aside className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Schedule Flash Sale</h2>
-              <p className="panel-subtitle">Captures pre-sale snapshot before dropping prices</p>
+              <h2 className="panel-title">{t('Schedule Flash Sale', '타임세일 예약')}</h2>
+              <p className="panel-subtitle">{t('Captures pre-sale snapshot before dropping prices', '가격 인하 전 원본 스냅샷을 자동 저장합니다')}</p>
             </div>
           </div>
 
           <div className="panel-body rule-stack">
             <div className="field">
               <label className="field-label" htmlFor="sale-name">
-                Campaign name
+                {t('Campaign name', '캠페인 이름')}
               </label>
               <input
                 id="sale-name"
@@ -148,22 +155,22 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
             <div className="inline-pair">
               <div className="field">
                 <label className="field-label" htmlFor="sale-op">
-                  Discount rule
+                  {t('Discount rule', '할인 방식')}
                 </label>
-                <select
+                <SearchableSelect
                   id="sale-op"
-                  className="select"
                   value={rule.op}
-                  onChange={(e) => setRule({ ...rule, op: e.target.value as PriceRule['op'] })}
-                >
-                  <option value="decrease_pct">Decrease %</option>
-                  <option value="decrease_amt">Decrease $</option>
-                  <option value="fixed">Fixed price $</option>
-                </select>
+                  options={[
+                    { value: 'decrease_pct', label: t('Decrease %', '정률 인하 (%)') },
+                    { value: 'decrease_amt', label: t('Decrease amount', '정액 인하') },
+                    { value: 'fixed', label: t('Fixed price', '고정 가격') },
+                  ]}
+                  onChange={(op) => setRule({ ...rule, op: op as PriceRule['op'] })}
+                />
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="sale-val">
-                  Value
+                  {t('Value', '값')}
                 </label>
                 <input
                   id="sale-val"
@@ -180,25 +187,25 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
             <div className="inline-pair">
               <div className="field">
                 <label className="field-label" htmlFor="sale-round">
-                  Charm rounding
+                  {t('Charm rounding', '끝자리 반올림')}
                 </label>
-                <select
+                <SearchableSelect
                   id="sale-round"
-                  className="select"
                   value={rule.rounding}
-                  onChange={(e) =>
-                    setRule({ ...rule, rounding: e.target.value as PriceRule['rounding'] })
+                  options={[
+                    { value: 'none', label: t('None', '없음') },
+                    { value: '99', label: '.99' },
+                    { value: '95', label: '.95' },
+                    { value: '00', label: '.00' },
+                  ]}
+                  onChange={(rounding) =>
+                    setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
                   }
-                >
-                  <option value="none">None</option>
-                  <option value="99">.99</option>
-                  <option value="95">.95</option>
-                  <option value="00">.00</option>
-                </select>
+                />
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="sale-floor">
-                  Min margin %
+                  {t('Min margin %', '최소 마진 %')}
                 </label>
                 <input
                   id="sale-floor"
@@ -206,7 +213,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                   type="number"
                   min="0"
                   max="95"
-                  placeholder="Off"
+                  placeholder={t('Off', '끄기')}
                   value={rule.marginFloorPct ?? ''}
                   onChange={(e) =>
                     setRule({
@@ -219,15 +226,26 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
             </div>
 
             <div className="field">
-              <span className="field-label">Cadence</span>
-              <div className="interval-toggle" role="group" aria-label="Schedule cadence">
+              <div className="field-label-row">
+                <span className="field-label">{t('Cadence', '반복 주기')}</span>
+                {!limits.allowWeeklySchedule && (
+                  <button
+                    type="button"
+                    className="tier-link-btn"
+                    onClick={onOpenPlans}
+                  >
+                    {t('Weekly: Pro+', '매주 반복: Pro+')}
+                  </button>
+                )}
+              </div>
+              <div className="interval-toggle" role="group" aria-label={t('Schedule cadence', '예약 주기')}>
                 <button
                   type="button"
                   className={`interval-btn ${scheduleType === 'once' ? 'active' : ''}`}
                   aria-pressed={scheduleType === 'once'}
                   onClick={() => setScheduleType('once')}
                 >
-                  One-time
+                  {t('One-time', '1회 실행')}
                 </button>
                 <button
                   type="button"
@@ -235,7 +253,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                   aria-pressed={scheduleType === 'weekly'}
                   onClick={() => setScheduleType('weekly')}
                 >
-                  Weekly recurring
+                  {t('Weekly recurring', '매주 반복')}
                 </button>
               </div>
             </div>
@@ -244,7 +262,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
               <>
                 <div className="field">
                   <label className="field-label" htmlFor="sale-start">
-                    Starts at
+                    {t('Starts at', '시작 일시')}
                   </label>
                   <input
                     id="sale-start"
@@ -257,7 +275,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
 
                 <div className="field">
                   <label className="field-label" htmlFor="sale-end">
-                    Ends at
+                    {t('Ends at', '종료 일시')}
                   </label>
                   <input
                     id="sale-end"
@@ -271,9 +289,9 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
             ) : (
               <>
                 <div className="field">
-                  <span className="field-label">Days of week</span>
-                  <div className="weekday-group" role="group" aria-label="Days of week">
-                    {WEEKDAY_LABELS.map((label, dayIdx) => {
+                  <span className="field-label">{t('Days of week', '요일 선택')}</span>
+                  <div className="weekday-group" role="group" aria-label={t('Days of week', '요일 선택')}>
+                    {weekdayLabels.map((label, dayIdx) => {
                       const active = weeklyDays.includes(dayIdx);
                       return (
                         <button
@@ -293,7 +311,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                 <div className="inline-pair">
                   <div className="field">
                     <label className="field-label" htmlFor="sale-weekly-start">
-                      Start time
+                      {t('Start time', '시작 시각')}
                     </label>
                     <input
                       id="sale-weekly-start"
@@ -305,7 +323,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="sale-weekly-end">
-                      End time
+                      {t('End time', '종료 시각')}
                     </label>
                     <input
                       id="sale-weekly-end"
@@ -319,41 +337,46 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
 
                 <div className="field">
                   <label className="field-label" htmlFor="sale-tz">
-                    Timezone
+                    {t('Timezone', '시간대')}
                   </label>
-                  <select
+                  <SearchableSelect
                     id="sale-tz"
-                    className="select"
                     value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                  >
-                    {timezoneOptions.map((tz) => (
-                      <option key={tz} value={tz}>
-                        {tz}
-                      </option>
-                    ))}
-                  </select>
+                    options={timezoneOptions.map((tz) => ({ value: tz, label: tz }))}
+                    onChange={setTimezone}
+                  />
                 </div>
               </>
             )}
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={autoRevert}
                 onChange={(e) => setAutoRevert(e.target.checked)}
               />
-              Auto-revert prices &amp; compare-at when sale ends
+              {t('Auto-revert prices & compare-at when sale ends', '종료 시 가격 및 비교 가격 자동 복원')}
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={syncNewProducts}
-                onChange={(e) => setSyncNewProducts(e.target.checked)}
-              />
-              Auto-apply to new matching products while active
-            </label>
+            <div className="field-label-row">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={syncNewProducts}
+                  onChange={(e) => setSyncNewProducts(e.target.checked)}
+                />
+                {t('Auto-apply to new matching products while active', '진행 중 조건에 맞는 신규 상품 자동 적용')}
+              </label>
+              {!limits.allowNewProductSync && (
+                <button
+                  type="button"
+                  className="tier-link-btn"
+                  onClick={onOpenPlans}
+                >
+                  {t('Pro+', 'Pro+')}
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
@@ -379,7 +402,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
               }
             >
               <CalendarClock size={14} aria-hidden="true" />
-              Schedule ({targets.length} variants)
+              {t(`Schedule (${targets.length} variants)`, `예약 생성 (${targets.length}개 옵션)`)}
             </button>
           </div>
         </aside>
@@ -387,11 +410,17 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Scheduled &amp; Active Flash Sales</h2>
+              <h2 className="panel-title">{t('Scheduled & Active Flash Sales', '예약 및 진행 중 타임세일')}</h2>
               <p className="panel-subtitle">
                 {mode === 'sandbox'
-                  ? 'Use Simulate Start / End & Auto-Revert to watch live price drop and rollback'
-                  : 'Background scheduler ticks every 60s on connected stores'}
+                  ? t(
+                      'Use Simulate Start / End & Auto-Revert to watch live price drop and rollback',
+                      '즉시 시작 / 종료 및 복원 버튼으로 가격 인하와 자동 복원을 테스트할 수 있습니다',
+                    )
+                  : t(
+                      'Background scheduler ticks every 60s on connected stores',
+                      '연결된 스토어에서 백그라운드 스케줄러가 60초마다 자동 실행됩니다',
+                    )}
               </p>
             </div>
           </div>
@@ -399,8 +428,8 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
           <div className="panel-body">
             {schedules.length === 0 ? (
               <div className="empty-state">
-                <h3>No flash sales scheduled</h3>
-                <p>Create a campaign on the left to queue automated price drops and rollbacks.</p>
+                <h3>{t('No flash sales scheduled', '예약된 타임세일이 없습니다')}</h3>
+                <p>{t('Create a campaign on the left to queue automated price drops and rollbacks.', '왼쪽에서 캠페인을 만들어 자동 가격 인하와 복원을 예약하세요.')}</p>
               </div>
             ) : (
               <div className="list-stack">
@@ -411,32 +440,32 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: 14 }}>{sale.name}</strong>
                           {sale.status === 'scheduled' && (
-                            <span className="badge badge-warning">Scheduled</span>
+                            <span className="badge badge-warning">{t('Scheduled', '예약됨')}</span>
                           )}
                           {sale.status === 'active' && (
-                            <span className="badge badge-success">Active</span>
+                            <span className="badge badge-success">{t('Active', '진행 중')}</span>
                           )}
                           {sale.status === 'reverted' && (
-                            <span className="badge badge-neutral">Completed / Reverted</span>
+                            <span className="badge badge-neutral">{t('Completed / Reverted', '완료 / 복원됨')}</span>
                           )}
                           {sale.scheduleType === 'weekly' && (
-                            <span className="badge badge-neutral">Weekly</span>
+                            <span className="badge badge-neutral">{t('Weekly', '매주')}</span>
                           )}
                           {sale.autoRevert && (
-                            <span className="badge badge-neutral">Auto-revert</span>
+                            <span className="badge badge-neutral">{t('Auto-revert', '자동 복원')}</span>
                           )}
                           {sale.syncNewProducts && (
-                            <span className="badge badge-neutral">Auto-sync new</span>
+                            <span className="badge badge-neutral">{t('Auto-sync new', '신규 자동 반영')}</span>
                           )}
                         </div>
                         <div className="product-meta" style={{ marginTop: 4 }}>
                           {sale.filterSummary || summarizeFilter(sale.filter)} ·{' '}
-                          {summarizePriceRule(sale.rule)}
+                          {summarizePriceRule(sale.rule, currencyCode)}
                         </div>
                         <div className="product-meta mono" style={{ marginTop: 4 }}>
                           {sale.scheduleType === 'weekly'
-                            ? `Weekly: ${(sale.weeklyDays ?? []).map((d) => WEEKDAY_LABELS[d] ?? d).join(', ')} · ${sale.weeklyStartTime ?? ''}–${sale.weeklyEndTime ?? ''} (${sale.timezone || 'UTC'})`
-                            : `${formatSaleTime(sale.startsAt)} → ${formatSaleTime(sale.endsAt)}`}
+                            ? `${t('Weekly', '매주')}: ${(sale.weeklyDays ?? []).map((d) => weekdayLabels[d] ?? d).join(', ')} · ${sale.weeklyStartTime ?? ''}–${sale.weeklyEndTime ?? ''} (${sale.timezone || 'UTC'})`
+                            : `${formatDateTime(sale.startsAt, lang)} → ${formatDateTime(sale.endsAt, lang)}`}
                         </div>
                       </div>
 
@@ -449,7 +478,7 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                             onClick={() => onAction(sale.id, 'start')}
                           >
                             <Play size={12} aria-hidden="true" />
-                            Simulate Start
+                            {mode === 'sandbox' ? t('Simulate Start', '시작 시뮬레이션') : t('Start now', '지금 시작')}
                           </button>
                         )}
                         {sale.status === 'active' && (
@@ -460,7 +489,9 @@ export function FlashSalesView({ variants, schedules, mode, busy, onCreate, onAc
                             onClick={() => onAction(sale.id, 'revert')}
                           >
                             <RotateCcw size={12} aria-hidden="true" />
-                            Simulate End &amp; Auto-Revert
+                            {mode === 'sandbox'
+                              ? t('Simulate End & Auto-Revert', '종료 및 복원 시뮬레이션')
+                              : t('End & Auto-Revert', '종료 및 자동 복원')}
                           </button>
                         )}
                         <button

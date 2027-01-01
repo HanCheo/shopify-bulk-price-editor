@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useLocale } from '../lib/i18n';
 import type { FilterSpec, ProductVariant } from '../types';
+import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
@@ -40,6 +42,7 @@ export function FilterBar({
   onSelectAllFiltered,
   onClearSelection,
 }: Props) {
+  const { t } = useLocale();
   const [showMore, setShowMore] = useState(false);
 
   const collections = Array.from(new Set(variants.flatMap((v) => v.collections))).sort();
@@ -74,7 +77,7 @@ export function FilterBar({
       <div className="filter-grid">
         <div className="field">
           <label className="field-label" htmlFor="filter-search">
-            Search product, SKU, or tag
+            {t('Search product, SKU, or tag', '상품명, SKU 또는 태그 검색')}
           </label>
           <div className="input-icon-wrap">
             <Search size={14} className="input-icon" aria-hidden="true" />
@@ -82,7 +85,7 @@ export function FilterBar({
               id="filter-search"
               className="input with-icon"
               type="search"
-              placeholder="Merino, PP-101, winter-25..."
+              placeholder={t('Product name, SKU, or tag…', '상품명, SKU 또는 태그 입력…')}
               value={filter.search}
               onChange={(e) => onChange({ ...filter, search: e.target.value })}
             />
@@ -91,64 +94,55 @@ export function FilterBar({
 
         <div className="field">
           <label className="field-label" htmlFor="filter-collection">
-            Collection
+            {t('Collection', '컬렉션')}
           </label>
-          <select
+          <SearchableSelect
             id="filter-collection"
-            className="select"
+            clearable
             value={filter.collection}
-            onChange={(e) => onChange({ ...filter, collection: e.target.value })}
-          >
-            <option value="">All collections</option>
-            {collections.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('All collections', '전체 컬렉션') },
+              ...collections.map((c) => ({ value: c, label: c })),
+            ]}
+            onChange={(collection) => onChange({ ...filter, collection })}
+          />
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="filter-vendor">
-            Vendor
+            {t('Vendor', '공급업체')}
           </label>
-          <select
+          <SearchableSelect
             id="filter-vendor"
-            className="select"
+            clearable
             value={filter.vendor}
-            onChange={(e) => onChange({ ...filter, vendor: e.target.value })}
-          >
-            <option value="">All vendors</option>
-            {vendors.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('All vendors', '전체 공급업체') },
+              ...vendors.map((v) => ({ value: v, label: v })),
+            ]}
+            onChange={(vendor) => onChange({ ...filter, vendor })}
+          />
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="filter-tag">
-            Tag
+            {t('Tag', '태그')}
           </label>
-          <select
+          <SearchableSelect
             id="filter-tag"
-            className="select"
+            clearable
             value={filter.tag}
-            onChange={(e) => onChange({ ...filter, tag: e.target.value })}
-          >
-            <option value="">All tags</option>
-            {tags.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: t('All tags', '전체 태그') },
+              ...tags.map((tagItem) => ({ value: tagItem, label: tagItem })),
+            ]}
+            onChange={(tag) => onChange({ ...filter, tag })}
+          />
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="filter-min">
-            Min $
+            {t('Min price', '최소 가격')}
           </label>
           <input
             id="filter-min"
@@ -163,7 +157,7 @@ export function FilterBar({
 
         <div className="field">
           <label className="field-label" htmlFor="filter-max">
-            Max $
+            {t('Max price', '최대 가격')}
           </label>
           <input
             id="filter-max"
@@ -181,10 +175,10 @@ export function FilterBar({
           className="btn"
           disabled={!hasFilters}
           onClick={() => onChange(EMPTY_FILTER)}
-          title="Clear all filters"
+          title={t('Clear all filters', '모든 필터 초기화')}
         >
           <RotateCcw size={13} aria-hidden="true" />
-          Clear
+          {t('Clear', '초기화')}
         </button>
       </div>
 
@@ -193,85 +187,81 @@ export function FilterBar({
           <div className="filter-advanced-grid">
             <div className="field">
               <label className="field-label" htmlFor="filter-type">
-                Product type
+                {t('Product type', '상품 유형')}
               </label>
-              <select
+              <SearchableSelect
                 id="filter-type"
-                className="select"
+                clearable
                 value={filter.productType}
-                onChange={(e) => onChange({ ...filter, productType: e.target.value })}
-              >
-                <option value="">All types</option>
-                {productTypes.map((pt) => (
-                  <option key={pt} value={pt}>
-                    {pt}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: t('All types', '전체 유형') },
+                  ...productTypes.map((pt) => ({ value: pt, label: pt })),
+                ]}
+                onChange={(productType) => onChange({ ...filter, productType })}
+              />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="filter-status">
-                Status
+                {t('Status', '상태')}
               </label>
-              <select
+              <SearchableSelect
                 id="filter-status"
-                className="select"
+                clearable
                 value={filter.status}
-                onChange={(e) =>
-                  onChange({ ...filter, status: e.target.value as FilterSpec['status'] })
+                options={[
+                  { value: '', label: t('All statuses', '전체 상태') },
+                  { value: 'ACTIVE', label: t('Active', '활성') },
+                  { value: 'DRAFT', label: t('Draft', '임시 저장') },
+                  { value: 'ARCHIVED', label: t('Archived', '보관됨') },
+                ]}
+                onChange={(status) =>
+                  onChange({ ...filter, status: status as FilterSpec['status'] })
                 }
-              >
-                <option value="">All statuses</option>
-                <option value="ACTIVE">Active</option>
-                <option value="DRAFT">Draft</option>
-                <option value="ARCHIVED">Archived</option>
-              </select>
+              />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="filter-compare-at">
-                Compare-at
+                {t('Compare-at', '비교 가격')}
               </label>
-              <select
+              <SearchableSelect
                 id="filter-compare-at"
-                className="select"
+                clearable
                 value={filter.hasCompareAt}
-                onChange={(e) =>
+                options={[
+                  { value: '', label: t('Any', '전체') },
+                  { value: 'yes', label: t('Has compare-at', '비교 가격 있음') },
+                  { value: 'no', label: t('No compare-at', '비교 가격 없음') },
+                ]}
+                onChange={(hasCompareAt) =>
                   onChange({
                     ...filter,
-                    hasCompareAt: e.target.value as FilterSpec['hasCompareAt'],
+                    hasCompareAt: hasCompareAt as FilterSpec['hasCompareAt'],
                   })
                 }
-              >
-                <option value="">Any</option>
-                <option value="yes">Has compare-at</option>
-                <option value="no">No compare-at</option>
-              </select>
+              />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="filter-exclude-tag">
-                Exclude tag (NOT)
+                {t('Exclude tag (NOT)', '제외 태그 (NOT)')}
               </label>
-              <select
+              <SearchableSelect
                 id="filter-exclude-tag"
-                className="select"
+                clearable
                 value={filter.excludeTag}
-                onChange={(e) => onChange({ ...filter, excludeTag: e.target.value })}
-              >
-                <option value="">None</option>
-                {tags.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: t('None', '없음') },
+                  ...tags.map((tagItem) => ({ value: tagItem, label: tagItem })),
+                ]}
+                onChange={(excludeTag) => onChange({ ...filter, excludeTag })}
+              />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="filter-min-inv">
-                Min inv
+                {t('Min inv', '최소 재고')}
               </label>
               <input
                 id="filter-min-inv"
@@ -286,7 +276,7 @@ export function FilterBar({
 
             <div className="field">
               <label className="field-label" htmlFor="filter-max-inv">
-                Max inv
+                {t('Max inv', '최대 재고')}
               </label>
               <input
                 id="filter-max-inv"
@@ -301,7 +291,7 @@ export function FilterBar({
 
             <div className="field">
               <label className="field-label" htmlFor="filter-min-margin">
-                Min margin %
+                {t('Min margin %', '최소 마진율 %')}
               </label>
               <input
                 id="filter-min-margin"
@@ -315,7 +305,7 @@ export function FilterBar({
 
             <div className="field">
               <label className="field-label" htmlFor="filter-max-margin">
-                Max margin %
+                {t('Max margin %', '최대 마진율 %')}
               </label>
               <input
                 id="filter-max-margin"
@@ -331,40 +321,34 @@ export function FilterBar({
           <div className="filter-tag-row">
             <div className="field" style={{ minWidth: 0, flex: '1 1 180px' }}>
               <label className="field-label" htmlFor="filter-multi-tag">
-                Multi-tag filter
+                {t('Multi-tag filter', '다중 태그 필터')}
               </label>
-              <select
+              <SearchableSelect
                 id="filter-multi-tag"
-                className="select"
+                clearValueOnSelect
+                placeholder={t('Search & add tag…', '태그 검색 및 추가…')}
                 value=""
-                onChange={(e) => {
-                  const tag = e.target.value;
+                options={tags
+                  .filter((tagItem) => !filter.tags.includes(tagItem))
+                  .map((tagItem) => ({ value: tagItem, label: tagItem }))}
+                onChange={(tag) => {
                   if (tag && !filter.tags.includes(tag)) {
                     onChange({ ...filter, tags: [...filter.tags, tag] });
                   }
                 }}
-              >
-                <option value="">Add tag...</option>
-                {tags
-                  .filter((t) => !filter.tags.includes(t))
-                  .map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-              </select>
+              />
             </div>
 
             <div className="field">
-              <span className="field-label">Tag match</span>
-              <div className="interval-toggle" role="group" aria-label="Tag match mode">
+              <span className="field-label">{t('Tag match', '태그 일치 조건')}</span>
+              <div className="interval-toggle" role="group" aria-label={t('Tag match mode', '태그 일치 방식')}>
                 <button
                   type="button"
                   className={`interval-btn ${filter.tagMatchMode === 'any' ? 'active' : ''}`}
                   aria-pressed={filter.tagMatchMode === 'any'}
                   onClick={() => onChange({ ...filter, tagMatchMode: 'any' })}
                 >
-                  ANY
+                  {t('ANY', '하나라도 일치')}
                 </button>
                 <button
                   type="button"
@@ -372,24 +356,24 @@ export function FilterBar({
                   aria-pressed={filter.tagMatchMode === 'all'}
                   onClick={() => onChange({ ...filter, tagMatchMode: 'all' })}
                 >
-                  ALL
+                  {t('ALL', '모두 일치')}
                 </button>
               </div>
             </div>
 
             {filter.tags.length > 0 && (
               <div className="tag-list" style={{ alignSelf: 'end', paddingBottom: 4 }}>
-                {filter.tags.map((t) => (
+                {filter.tags.map((tagItem) => (
                   <button
-                    key={t}
+                    key={tagItem}
                     type="button"
                     className="tag-chip tag-chip-removable"
-                    aria-label={`Remove tag ${t}`}
+                    aria-label={t(`Remove tag ${tagItem}`, `태그 ${tagItem} 제거`)}
                     onClick={() =>
-                      onChange({ ...filter, tags: filter.tags.filter((item) => item !== t) })
+                      onChange({ ...filter, tags: filter.tags.filter((item) => item !== tagItem) })
                     }
                   >
-                    {t}
+                    {tagItem}
                     <X size={11} aria-hidden="true" />
                   </button>
                 ))}
@@ -402,10 +386,11 @@ export function FilterBar({
       <div className="filter-meta">
         <div className="summary-strip tabular">
           <span>
-            Showing <strong>{filtered.length}</strong> of <strong>{variants.length}</strong> variants
+            {t('Showing', '표시 중')} <strong>{filtered.length}</strong> /{' '}
+            <strong>{variants.length}</strong> {t('variants', '개 옵션')}
           </span>
           <span>
-            Selected: <strong>{selectedIds.size}</strong>
+            {t('Selected:', '선택됨:')} <strong>{selectedIds.size}</strong>
           </span>
         </div>
         <div className="row-card-actions">
@@ -416,11 +401,12 @@ export function FilterBar({
             onClick={() => setShowMore((prev) => !prev)}
           >
             <SlidersHorizontal size={12} aria-hidden="true" />
-            More filters{advancedCount > 0 ? ` (${advancedCount})` : ''}
+            {t('More filters', '상세 필터')}
+            {advancedCount > 0 ? ` (${advancedCount})` : ''}
             {showMore ? <ChevronUp size={12} aria-hidden="true" /> : <ChevronDown size={12} aria-hidden="true" />}
           </button>
           <button type="button" className="btn btn-sm" onClick={onSelectAllFiltered}>
-            Select all matched ({filtered.length})
+            {t(`Select all matched (${filtered.length})`, `검색 결과 전체 선택 (${filtered.length})`)}
           </button>
           <button
             type="button"
@@ -428,7 +414,7 @@ export function FilterBar({
             disabled={selectedIds.size === 0}
             onClick={onClearSelection}
           >
-            Clear selection
+            {t('Clear selection', '선택 해제')}
           </button>
         </div>
       </div>
