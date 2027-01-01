@@ -1,4 +1,21 @@
-/* Minimal Polaris helper styles — all surfaces, spacing, typography, and controls come from @shopify/polaris */
+/* Modern Shopify Admin surface alignment on top of @shopify/polaris */
+
+:root {
+  --p-color-bg: #ffffff;
+  --p-color-bg-surface: #ffffff;
+  --p-color-bg-surface-secondary: #f7f7f7;
+  --p-color-border: #ebebeb;
+  --p-color-border-secondary: #e3e3e3;
+  --p-color-input-border: #dcdcdc;
+  --p-color-input-border-hover: #b5b5b5;
+}
+
+html,
+body,
+#root {
+  background: #ffffff;
+  color: #1a1a1a;
+}
 
 :lang(ko) {
   word-break: keep-all;
@@ -17,28 +34,230 @@
   color: var(--p-color-text-subdued);
 }
 
-.native-input {
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 12px;
-  font-size: var(--p-font-size-325);
-  line-height: var(--p-font-line-height-500);
-  color: var(--p-color-text);
-  background: var(--p-color-bg-surface);
-  border: 0.04125rem solid var(--p-color-input-border);
-  border-radius: var(--p-border-radius-200);
-  font-family: inherit;
-}
-
-.native-input:hover {
-  border-color: var(--p-color-input-border-hover);
-}
-
-.native-input:focus {
-  outline: 2px solid var(--p-color-border-focus);
-  outline-offset: 1px;
-}
-
-.polaris-app-embedded {
+/* White canvas & Sidekick bottom clearance */
+.polaris-app-shell {
   min-height: 100vh;
+  background: #ffffff;
+  padding-bottom: 84px;
+}
+
+.polaris-app-shell .Polaris-Page {
+  background: #ffffff;
+  padding-inline: 20px;
+}
+
+.polaris-app-shell .Polaris-Page-Header {
+  padding-block: 14px 10px;
+}
+
+.polaris-app-shell .Polaris-Header-Title {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+/* Single hairline elevation — remove heavy legacy Polaris 13 bevel drop shadows */
+.polaris-app-shell .Polaris-ShadowBevel {
+  --pc-shadow-bevel-box-shadow-xs: none;
+  box-shadow: none;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+}
+
+/* Modern Shopify Admin pill buttons */
+.polaris-app-shell .Polaris-Button:not(.Polaris-Button--variantPlain):not(.Polaris-Button--variantMonochromePlain) {
+  border-radius: 9999px;
+  box-shadow: none;
+  background-image: none;
+}
+
+.polaris-app-shell .Polaris-Button--variantSecondary {
+  background: #ffffff;
+  border: 1px solid #e3e3e3;
+  color: #1a1a1a;
+}
+
+.polaris-app-shell .Polaris-Button--variantSecondary:hover:not(:disabled) {
+  background: #f7f7f7;
+  border-color: #d4d4d4;
+}
+
+.polaris-app-shell .Polaris-Button--variantPrimary {
+  background: #1a1a1a;
+  border: 1px solid #1a1a1a;
+  color: #ffffff;
+}
+
+.polaris-app-shell .Polaris-Button--variantPrimary:hover:not(:disabled) {
+  background: #303030;
+  border-color: #303030;
+}
+
+.polaris-app-shell .Polaris-Button--variantPrimary.Polaris-Button--toneCritical {
+  background: #c70a24;
+  border-color: #c70a24;
+}
+
+/* Keep segmented button groups cleanly connected inside pill caps */
+.polaris-app-shell .Polaris-ButtonGroup--variantSegmented .Polaris-ButtonGroup__Item .Polaris-Button {
+  border-radius: 0;
+}
+
+.polaris-app-shell .Polaris-ButtonGroup--variantSegmented .Polaris-ButtonGroup__Item:first-child .Polaris-Button {
+  border-radius: 9999px 0 0 9999px;
+}
+
+.polaris-app-shell .Polaris-ButtonGroup--variantSegmented .Polaris-ButtonGroup__Item:last-child .Polaris-Button {
+  border-radius: 0 9999px 9999px 0;
+}
+
+/* Modern pill badges */
+.polaris-app-shell .Polaris-Badge {
+  border-radius: 9999px;
+  font-weight: 500;
+}
+
+/* Crisp flat inputs */
+.polaris-app-shell .Polaris-TextField__Backdrop,
+.polaris-app-shell .Polaris-Select__Backdrop {
+  border-radius: 8px;
+  border-color: #dcdcdc;
+  box-shadow: none;
+}
+
+/* High-density Shopify Admin IndexTable */
+.polaris-app-shell .Polaris-IndexTable__TableHeading {
+  background: #f7f7f7;
+  color: #616161;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding-block: 8px;
+  border-bottom: 1px solid #ebebeb;
+}
+
+.polaris-app-shell .Polaris-IndexTable__TableCell {
+  padding-block: 6px;
+  border-bottom: 1px solid #f2f2f2;
+}
+
+.polaris-app-shell .Polaris-IndexTable__TableRow:hover {
+  background: #fafafa;
+}
+
+/* Unified full-width admin workspace surface */
+.admin-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+}
+
+.admin-summary-metrics {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.admin-metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 24px;
+  border-right: 1px solid #f0f0f0;
+}
+
+.admin-metric-item:last-child {
+  border-right: none;
+  padding-right: 0;
+}
+
+.admin-metric-label {
+  font-size: 0.75rem;
+  color: #616161;
+  line-height: 1.25;
+}
+
+.admin-metric-value {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1a1a1a;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.admin-surface {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.admin-toolbar {
+  padding: 10px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid #ebebeb;
+}
+
+.admin-command-strip {
+  padding: 8px 14px;
+  background: #fafafa;
+  border-bottom: 1px solid #ebebeb;
+}
+
+.admin-rule-ribbon {
+  padding: 10px 14px;
+  background: #fafafa;
+  border-bottom: 1px solid #ebebeb;
+}
+
+.admin-table-bar {
+  padding: 8px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.ink-split {
+  display: grid;
+  grid-template-columns: 312px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.ink-split-panel {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.ink-split-panel .Polaris-FormLayout {
+  margin-top: 0;
+}
+
+.ink-split-panel .Polaris-FormLayout__Item {
+  margin-top: 10px;
+}
+
+.ink-split-main {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.ink-split-main--padded {
+  padding: 14px;
+}
+
+@media (max-width: 960px) {
+  .ink-split {
+    grid-template-columns: 1fr;
+  }
 }

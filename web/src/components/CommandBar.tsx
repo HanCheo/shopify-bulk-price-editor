@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, BlockStack, Button, Card, Icon, InlineStack, Text, TextField } from '@shopify/polaris';
+import { Badge, Button, Icon, InlineStack, TextField } from '@shopify/polaris';
 import { CodeIcon } from '@shopify/polaris-icons';
 import { COMMAND_PRESETS, parseQuickCommand, type ParsedCommand } from '../lib/commandParser';
 import { useLocale } from '../lib/i18n';
@@ -23,9 +23,10 @@ export function CommandBar({ variants, onParseApply }: Props) {
   }
 
   return (
-    <Card>
-      <BlockStack gap="300">
+    <div className="admin-command-strip">
+      <InlineStack gap="200" align="space-between" blockAlign="center" wrap>
         <div
+          style={{ flex: '1 1 360px', minWidth: 220 }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -39,49 +40,42 @@ export function CommandBar({ variants, onParseApply }: Props) {
             autoComplete="off"
             prefix={<Icon source={CodeIcon} tone="subdued" />}
             placeholder={t(
-              'Quick command: e.g. "20% off Winter, round .99, min 25% margin, add tag winter-sale"',
-              '빠른 명령어: 예) "20% off Winter, round .99, min 25% margin, add tag winter-sale"',
+              'Quick command: "20% off Winter, round .99, min 25% margin"',
+              '빠른 명령어: "20% off Winter, round .99, min 25% margin"',
             )}
             value={command}
             onChange={setCommand}
             connectedRight={
               <Button
-                variant="primary"
                 disabled={!command.trim()}
                 onClick={() => executeCommand(command)}
               >
-                {t('Load rule', '규칙 불러오기')}
+                {t('Load', '적용')}
               </Button>
             }
           />
         </div>
 
-        <InlineStack gap="200" align="space-between" blockAlign="center" wrap>
-          <InlineStack align="start" gap="200" blockAlign="center" wrap>
-            <Text as="span" variant="bodySm" tone="subdued">
-              {t('Presets:', '프리셋:')}
-            </Text>
-            {COMMAND_PRESETS.map((p) => (
-              <Button
-                key={p.label}
-                size="micro"
-                onClick={() => {
-                  setCommand(p.command);
-                  executeCommand(p.command);
-                }}
-              >
-                {p.label}
-              </Button>
-            ))}
-          </InlineStack>
-
+        <InlineStack align="start" gap="150" blockAlign="center" wrap>
+          {COMMAND_PRESETS.map((p) => (
+            <Button
+              key={p.label}
+              size="micro"
+              onClick={() => {
+                setCommand(p.command);
+                executeCommand(p.command);
+              }}
+            >
+              {p.label}
+            </Button>
+          ))}
           {lastTokens.length > 0 && (
             <Badge tone="info">
-              {`${t('Parsed:', '해석됨:')} ${lastTokens.join(' · ')}`}
+              {`${t('Parsed:', '해석:')} ${lastTokens.join(' · ')}`}
             </Badge>
           )}
         </InlineStack>
-      </BlockStack>
-    </Card>
+      </InlineStack>
+    </div>
   );
 }

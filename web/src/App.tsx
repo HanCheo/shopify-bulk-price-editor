@@ -385,7 +385,7 @@ export default function App() {
 
   return (
     <AppProvider i18n={lang === 'ko' ? koTranslations : enTranslations}>
-      <div className={embedded ? 'polaris-app-embedded' : undefined}>
+      <div className="polaris-app-shell">
         {embedded && (
           <ui-nav-menu>
             {navItems.map((item) => (
@@ -418,11 +418,11 @@ export default function App() {
           <Page
             fullWidth
             title={embedded ? activeNav.label : 'Inkbevel Price'}
-            subtitle={activeNav.subtitle}
+            subtitle={embedded ? undefined : activeNav.subtitle}
             titleMetadata={titleMetadata}
             secondaryActions={secondaryActions}
           >
-            <BlockStack gap="400">
+            <BlockStack gap="300">
               {!embedded && (
                 <Box borderBlockEndWidth="025" borderColor="border">
                   <Tabs
