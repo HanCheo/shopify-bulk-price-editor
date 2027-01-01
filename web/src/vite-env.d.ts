@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 
+import type { DetailedHTMLProps, HTMLAttributes } from 'react';
+
 declare global {
   interface Window {
     shopify?: {
@@ -9,6 +11,12 @@ declare global {
         shop?: string;
       };
     };
+  }
+
+  namespace JSX {
+    interface IntrinsicElements {
+      's-app-nav': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
+    }
   }
 }
 

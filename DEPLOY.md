@@ -73,7 +73,7 @@ fly deploy
 ## 3. Install, Verify Billing, and Submit
 1. Visit `https://<your-domain>/api/auth?shop=<your-dev-store>.myshopify.com` to complete OAuth install.
 2. Verify `GET /health` returns `{ "ok": true, "mode": "firestore", "schedulerMode": "external" }` on Cloud Run (`"postgres"` when `DATABASE_URL` is configured).
-3. Test a bulk price update (`productVariantsBulkUpdate`), tag update (`tagsAdd`/`tagsRemove`), lazy snapshot preview (`GET /api/jobs/:id`), and Managed Billing (`SHOPIFY_BILLING_TEST=true`, Monthly & Annual intervals, 7-day trial).
+3. Test a bulk price update (`productVariantsBulkUpdate`), tag update (`tagsAdd`/`tagsRemove`), lazy snapshot preview (`GET /api/jobs/:id`), and Managed Billing (`SHOPIFY_BILLING_TEST=true`, Monthly & Annual intervals).
 4. Before enabling live merchant charges, switch `SHOPIFY_BILLING_TEST=false` on Cloud Run (and `shopify_billing_test = false` in `infra/terraform/terraform.tfvars`). Client payloads cannot override `test` mode.
 5. Once `https://price.inkbevel.com/health` resolves with valid TLS, set `SHOPIFY_APP_URL=https://price.inkbevel.com` on Cloud Run, confirm the Privacy Policy URL is `https://inkbevel.com/privacy` in Shopify Partners, run `shopify app deploy`, and submit the app listing.
 
@@ -85,4 +85,4 @@ fly deploy
 - **Frame Ancestors CSP:** `GET /` and SPA HTML routes emit `Content-Security-Policy: frame-ancestors https://<shop> https://admin.shopify.com;` for valid `?shop=` domains and `frame-ancestors 'none';` otherwise (without `X-Frame-Options`).
 - **Compliance & Uninstall Webhooks:** `POST /api/webhooks/:topic` verifies `X-Shopify-Hmac-Sha256` (fail-closed when secret is empty) for `app/uninstalled`, `customers/data_request`, `customers/redact`, and `shop/redact`, purging shop records, jobs, snapshots, and schedules on uninstall/redact.
 - **Privacy Policy URL:** Point the Shopify App Store listing Privacy Policy field to `https://<your-domain>/privacy` (served directly by `GET /privacy`, documenting 7–30 day snapshot retention and 24h post-revert purge).
-- **Shopify Billing Verification:** Confirm `Inkbevel Price Growth` (`$6.99/mo` or `$67/yr`, 7-day trial), `Inkbevel Price Pro` (`$9.99/mo` or `$95/yr`, 7-day trial), and `Inkbevel Price Scale` (`$12.99/mo` or `$124/yr`, 7-day trial) upgrades in the Pricing tab call `POST /api/billing/subscribe` (`test: true` on dev stores) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.
+- **Shopify Billing Verification:** Confirm `Inkbevel Price Growth` (`$6.99/mo` or `$59/yr`), `Inkbevel Price Pro` (`$14.99/mo` or `$119/yr`), and `Inkbevel Price Scale` (`$29.99/mo` or `$239/yr`) upgrades in the Pricing tab call `POST /api/billing/subscribe` (`test: true` on dev stores) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.

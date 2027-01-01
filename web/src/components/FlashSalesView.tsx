@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarClock, Play, RotateCcw, Trash2 } from 'lucide-react';
 import { formatDateTime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
-import { filterVariants, summarizeFilter, summarizePriceRule } from '../lib/priceEngine';
+import { filterVariants, hasNetCosts, summarizeFilter, summarizePriceRule } from '../lib/priceEngine';
 import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, ScheduledSale } from '../types';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import { SearchableSelect } from './SearchableSelect';
@@ -208,7 +208,9 @@ export function FlashSalesView({
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="sale-floor">
-                  {t('Min margin %', '최소 마진 %')}
+                  {hasNetCosts(rule)
+                    ? t('Min net margin %', '최소 순마진 %')
+                    : t('Min margin %', '최소 마진 %')}
                 </label>
                 <input
                   id="sale-floor"
@@ -225,6 +227,101 @@ export function FlashSalesView({
                     })
                   }
                 />
+              </div>
+            </div>
+
+            <div className="net-cost-box">
+              <div className="field-label-row">
+                <span className="product-meta">
+                  {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
+                </span>
+                <div className="net-cost-presets">
+                  <button
+                    type="button"
+                    className={`tier-link-btn ${
+                      rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3 ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
+                    }
+                  >
+                    {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
+                  </button>
+                  {hasNetCosts(rule) && (
+                    <button
+                      type="button"
+                      className="tier-link-btn"
+                      onClick={() =>
+                        setRule({ ...rule, paymentFeePct: 0, paymentFeeFixed: 0, shippingCost: 0 })
+                      }
+                    >
+                      {t('Clear', '초기화')}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="net-cost-grid">
+                <div className="field">
+                  <label className="field-label-xs" htmlFor="sale-fee-pct">
+                    {t('Fee %', '결제 수수료 %')}
+                  </label>
+                  <input
+                    id="sale-fee-pct"
+                    className="input input-sm tabular"
+                    type="number"
+                    min="0"
+                    max="95"
+                    step="0.1"
+                    placeholder="0"
+                    value={rule.paymentFeePct || ''}
+                    onChange={(e) =>
+                      setRule({
+                        ...rule,
+                        paymentFeePct: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label-xs" htmlFor="sale-fee-fixed">
+                    {t('Fixed fee', '고정 수수료')}
+                  </label>
+                  <input
+                    id="sale-fee-fixed"
+                    className="input input-sm tabular"
+                    type="number"
+                    min="0"
+                    step="0.05"
+                    placeholder="0.00"
+                    value={rule.paymentFeeFixed || ''}
+                    onChange={(e) =>
+                      setRule({
+                        ...rule,
+                        paymentFeeFixed: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label-xs" htmlFor="sale-ship-cost">
+                    {t('Shipping', '배송비')}
+                  </label>
+                  <input
+                    id="sale-ship-cost"
+                    className="input input-sm tabular"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    placeholder="0.00"
+                    value={rule.shippingCost || ''}
+                    onChange={(e) =>
+                      setRule({
+                        ...rule,
+                        shippingCost: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                  />
+                </div>
               </div>
             </div>
 

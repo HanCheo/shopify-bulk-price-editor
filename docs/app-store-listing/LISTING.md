@@ -60,14 +60,14 @@ Inkbevel Price helps Shopify merchants run repeatable pricing operations inside 
 
 ## 3. Pricing Plans (Shopify Managed Billing)
 
-All paid tiers include a **7-day free trial** and support both **Monthly** and **Annual (20% off)** billing via Shopify Billing API (`appSubscriptionCreate`). Plans match `server/src/shopify.ts` (`PLAN_LIMITS`) and `web/src/components/PlansDeployView.tsx`.
+Start forever free with 200 monthly variant edits (`trialDays: 0` on paid tiers). Paid plans support both **Monthly** and **Annual (save up to 34%)** billing via Shopify Billing API (`appSubscriptionCreate`). Plans match `server/src/shopify.ts` (`PLAN_LIMITS`) and `web/src/components/PlansDeployView.tsx`.
 
 | Plan | Monthly (USD) | Annual (USD) | Trial | Key Limits & Included Features |
 | --- | ---: | ---: | --- | --- |
-| **Inkbevel Price Free** | `$0/mo` | `$0/yr` | None (Free forever) | Up to 200 variants/job, 200 monthly variant edits, up to 2 active flash sales, up to 2 automatic product discounts, 3 rollback snapshots (7-day retention), margin floor guardrail & bulk tag editor |
-| **Inkbevel Price Growth** *(Recommended)* | `$6.99/mo` | `$67/yr` (`$5.58/mo`) | 7 days | Up to 1,000 variants/job, unlimited monthly variant edits, up to 10 active flash sales with auto-revert, up to 10 automatic product discounts, 10 rollback snapshots (30-day retention), deterministic quick-command bar & margin guardrail |
-| **Inkbevel Price Pro** | `$9.99/mo` | `$95/yr` (`$7.92/mo`) | 7 days | Up to 2,500 variants/job, unlimited monthly variant edits, up to 20 active flash sales with auto-revert, up to 20 automatic product discounts, weekly recurring schedules & new-product auto-sync, 15 rollback snapshots (30-day retention) |
-| **Inkbevel Price Scale** | `$12.99/mo` | `$124/yr` (`$10.33/mo`) | 7 days | Up to 5,000 variants/job, unlimited monthly variant edits, up to 50 active flash sales with auto-revert, unlimited automatic product discounts, Shopify Markets price editor (multi-currency overrides), unit cost & margin editor, 25 rollback snapshots (30-day retention) |
+| **Inkbevel Price Free** | `$0/mo` | `$0/yr` | None (Free forever) | Up to 200 variants/job, 200 monthly variant edits, up to 2 active flash sales, up to 2 automatic product discounts, 3 rollback snapshots (7-day retention), net-margin floor guardrail (payment fees + shipping) & bulk tag editor |
+| **Inkbevel Price Growth** | `$6.99/mo` | `$59/yr` (`$4.92/mo`, save 30%) | None | Up to 1,000 variants/job, unlimited monthly variant edits, up to 10 active flash sales with auto-revert, up to 10 automatic product discounts, 10 rollback snapshots (30-day retention), deterministic quick-command bar & net-margin guardrail |
+| **Inkbevel Price Pro** *(Recommended)* | `$14.99/mo` | `$119/yr` (`$9.92/mo`, save 34%) | None | Up to 2,500 variants/job, unlimited monthly variant edits, up to 20 active flash sales with auto-revert, up to 20 automatic product discounts, weekly recurring schedules & new-product auto-sync, 15 rollback snapshots (30-day retention) |
+| **Inkbevel Price Scale** | `$29.99/mo` | `$239/yr` (`$19.92/mo`, save 34%) | None | Up to 5,000 variants/job, unlimited monthly variant edits, up to 50 active flash sales with auto-revert, unlimited automatic product discounts, Shopify Markets price editor (multi-currency overrides), unit cost & net-margin editor, 25 rollback snapshots (30-day retention) |
 
 ---
 
@@ -87,7 +87,7 @@ All paid tiers include a **7-day free trial** and support both **Monthly** and *
 | 2 | `docs/app-store-listing/screenshots/02-scheduled-flash-sales.png` | Scheduled Flash Sales (one-time & weekly recurring, store IANA timezone, auto-revert) | `Scheduled flash sales view with weekly recurring cadence, store timezone selector, and active auto-revert campaigns` | 115 / 125 |
 | 3 | `docs/app-store-listing/screenshots/03-rollback-snapshots.png` | 1-Click Rollback & Job History with expandable pre-change variant snapshots | `1-Click Rollback job history showing pre-change price and compare-at snapshots with single-click restore` | 104 / 125 |
 | 4 | `docs/app-store-listing/screenshots/04-markets-pricing.png` | Shopify Markets multi-currency price overrides alongside USD base prices | `Shopify Markets pricing editor displaying multi-currency EUR overrides alongside USD base prices and deltas` | 107 / 125 |
-| 5 | `docs/app-store-listing/screenshots/05-plans-overview.png` | Transparent pricing tiers (Free, Growth, Pro, Scale) with 7-day trials via Shopify Billing | `Inkbevel Price transparent pricing plans from Free to Scale with 7-day free trials via Shopify Managed Billing` | 110 / 125 |
+| 5 | `docs/app-store-listing/screenshots/05-plans-overview.png` | Transparent pricing tiers (Free, Growth, Pro, Scale) with monthly & annual Shopify Billing | `Inkbevel Price transparent pricing plans from Free to Scale with monthly and annual Shopify Managed Billing` | 107 / 125 |
 
 ---
 

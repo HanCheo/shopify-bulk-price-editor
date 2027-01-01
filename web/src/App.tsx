@@ -22,6 +22,7 @@ import {
   createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
+  isEmbeddedShopify,
   loadWorkspace,
   resetSandboxState,
   revertHistoryJob,
@@ -207,6 +208,7 @@ export default function App() {
     });
   }
 
+  const embedded = isEmbeddedShopify();
   const activeSalesCount =
     workspace?.schedules.filter((s) => s.status === 'active' || s.status === 'scheduled').length ?? 0;
   const activeDiscountsCount =
@@ -214,13 +216,40 @@ export default function App() {
   const appliedJobsCount =
     workspace?.jobs.filter((j) => j.status === 'applied').length ?? 0;
 
+  const navItems: Array<{ id: ConsoleTab; href: string; label: string }> = [
+    { id: 'price', href: '/', label: t('Bulk Price Editor', '대량 가격 편집') },
+    { id: 'flash', href: '/flash-sales', label: t('Scheduled Flash Sales', '타임세일 예약') },
+    { id: 'markets', href: '/markets', label: t('Markets', '마켓 가격') },
+    { id: 'discounts', href: '/discounts', label: t('Auto Discounts', '자동 할인') },
+    { id: 'history', href: '/rollback', label: t('1-Click Rollback', '1-클릭 복원') },
+    { id: 'tags', href: '/tags', label: t('Bulk Tag Editor', '대량 태그 편집') },
+    { id: 'plans', href: '/plans', label: t('Plans', '플랜') },
+  ];
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${embedded ? 'is-embedded' : ''}`}>
+      {embedded && (
+        <s-app-nav>
+          {navItems.map((item) => (
+            <a
+              key={item.id}
+              href={item.href}
+              rel={item.id === 'price' ? 'home' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                setTab(item.id);
+              }}
+            >
+              {item.label}
+            </a>
+          ))}
+        </s-app-nav>
+      )}
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand-group">
             <div className="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 1200 1200" width="36" height="36" aria-hidden="true">
+              <svg viewBox="0 0 1200 1200" width="32" height="32" aria-hidden="true">
                 <rect width="1200" height="1200" fill="#114232" />
                 <path
                   d="M 260.00 304.00 A 44.00 44.00 0 0 1 304.00 260.00 L 680.06 260.00 A 24.00 24.00 0 0 1 697.03 267.03 L 932.97 502.97 A 24.00 24.00 0 0 1 940.00 519.94 L 940.00 896.00 A 44.00 44.00 0 0 1 896.00 940.00 L 304.00 940.00 A 44.00 44.00 0 0 1 260.00 896.00 Z M 406.00 426.00 A 20.00 20.00 0 0 1 426.00 406.00 L 620.20 406.00 A 14.00 14.00 0 0 1 630.10 410.10 L 789.90 569.90 A 14.00 14.00 0 0 1 794.00 579.80 L 794.00 774.00 A 20.00 20.00 0 0 1 774.00 794.00 L 426.00 794.00 A 20.00 20.00 0 0 1 406.00 774.00 Z"
@@ -392,6 +421,7 @@ export default function App() {
                 variants={workspace.variants}
                 currencyCode={workspace.currencyCode}
                 limits={workspace.limits}
+                monthlyVariantCount={workspace.monthlyVariantCount}
                 busy={busy}
                 onApply={handlePriceApply}
                 onOpenPlans={() => setTab('plans')}

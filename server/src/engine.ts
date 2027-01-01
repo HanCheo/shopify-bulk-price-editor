@@ -1,6 +1,7 @@
 import type {
   CharmRounding,
   FilterSpec,
+  NetCostAssumptions,
   PriceRule,
   ProductVariant,
   SnapshotItem,
@@ -82,10 +83,54 @@ export function filterVariants(variants: ProductVariant[], filter: FilterSpec): 
   });
 }
 
-export function computeFloorPrice(unitCost: number | null, marginFloorPct?: number | null): number | null {
-  if (unitCost === null || marginFloorPct === undefined || marginFloorPct === null) return null;
-  if (marginFloorPct <= 0 || marginFloorPct >= 99) return null;
-  return roundMoney(unitCost / (1 - marginFloorPct / 100));
+function normalizeNetCosts(costs?: NetCostAssumptions): {
+  paymentFeePct: number;
+  paymentFeeFixed: number;
+  shippingCost: number;
+} {
+  const feePct = Number.isFinite(costs?.paymentFeePct)
+    ? Math.max(0, Math.min(95, Number(costs?.paymentFeePct)))
+    : 0;
+  const feeFixed = Number.isFinite(costs?.paymentFeeFixed)
+    ? Math.max(0, Number(costs?.paymentFeeFixed))
+    : 0;
+  const ship = Number.isFinite(costs?.shippingCost)
+    ? Math.max(0, Number(costs?.shippingCost))
+    : 0;
+  return { paymentFeePct: feePct, paymentFeeFixed: feeFixed, shippingCost: ship };
+}
+
+export function hasNetCosts(costs?: NetCostAssumptions): boolean {
+  const c = normalizeNetCosts(costs);
+  return c.paymentFeePct > 0 || c.paymentFeeFixed > 0 || c.shippingCost > 0;
+}
+
+export function calcMarginPct(
+  price: number,
+  unitCost: number | null,
+  costs?: NetCostAssumptions,
+): number | null {
+  if (unitCost === null || !Number.isFinite(unitCost) || price <= 0) return null;
+  const { paymentFeePct, paymentFeeFixed, shippingCost } = normalizeNetCosts(costs);
+  const netProfit =
+    price - unitCost - shippingCost - price * (paymentFeePct / 100) - paymentFeeFixed;
+  return (netProfit / price) * 100;
+}
+
+export function computeFloorPrice(
+  unitCost: number | null,
+  marginFloorPct?: number | null,
+  costs?: NetCostAssumptions,
+): number | null {
+  if (unitCost === null || !Number.isFinite(unitCost) || marginFloorPct === undefined || marginFloorPct === null) {
+    return null;
+  }
+  if (!Number.isFinite(marginFloorPct) || marginFloorPct <= 0 || marginFloorPct >= 99) return null;
+  const { paymentFeePct, paymentFeeFixed, shippingCost } = normalizeNetCosts(costs);
+  const denom = 1 - (marginFloorPct + paymentFeePct) / 100;
+  if (denom <= 0.01) return null;
+  const raw = (unitCost + shippingCost + paymentFeeFixed) / denom;
+  return Math.max(0.01, Math.ceil((raw - 1e-9) * 100) / 100);
 }
 
 export function computePriceChange(variant: ProductVariant, rule: PriceRule): SnapshotItem {
@@ -123,7 +168,36 @@ export function computePriceChange(variant: ProductVariant, rule: PriceRule): Sn
     newCost = roundMoney(variant.unitCost * (1 + rule.unitCostValue / 100));
   }
 
-  const floorPrice = computeFloorPrice(newCost, rule.marginFloorPct);
+  const netCosts = normalizeNetCosts(rule);
+  const impossibleFloor =
+    newCost !== null &&
+    rule.marginFloorPct !== undefined &&
+    rule.marginFloorPct !== null &&
+    Number.isFinite(rule.marginFloorPct) &&
+    rule.marginFloorPct > 0 &&
+    rule.marginFloorPct + netCosts.paymentFeePct >= 99;
+
+  if (impossibleFloor) {
+    return {
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice: variant.price,
+      newPrice: variant.price,
+      unclampedPrice,
+      guardrail: 'skipped',
+      prevCompareAt: variant.compareAtPrice,
+      newCompareAt: variant.compareAtPrice,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+      inventoryItemId: variant.inventoryItemId,
+    };
+  }
+
+  const floorPrice = computeFloorPrice(newCost, rule.marginFloorPct, netCosts);
   if (floorPrice !== null && unclampedPrice < floorPrice) {
     if ((rule.marginFloorMode ?? 'clamp') === 'skip') {
       return {
@@ -227,7 +301,21 @@ export function summarizePriceRule(rule: PriceRule): string {
   if (rule.compareAtMode === 'clear') parts.push('clear compare-at');
   if (rule.compareAtMode === 'add_pct') parts.push(`compare-at +${rule.compareAtPct ?? 25}%`);
   if (rule.marginFloorPct && rule.marginFloorPct > 0) {
-    parts.push(`min ${rule.marginFloorPct}% margin (${rule.marginFloorMode ?? 'clamp'})`);
+    const c = normalizeNetCosts(rule);
+    if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0 || c.shippingCost > 0) {
+      const feeParts: string[] = [];
+      if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0) {
+        const pct = c.paymentFeePct > 0 ? `${c.paymentFeePct}%` : '';
+        const fix = c.paymentFeeFixed > 0 ? `$${c.paymentFeeFixed.toFixed(2)}` : '';
+        feeParts.push(`fee ${[pct, fix].filter(Boolean).join('+')}`);
+      }
+      if (c.shippingCost > 0) feeParts.push(`ship $${c.shippingCost.toFixed(2)}`);
+      parts.push(
+        `min ${rule.marginFloorPct}% net margin (${rule.marginFloorMode ?? 'clamp'}, ${feeParts.join(', ')})`,
+      );
+    } else {
+      parts.push(`min ${rule.marginFloorPct}% margin (${rule.marginFloorMode ?? 'clamp'})`);
+    }
   }
   if (rule.unitCostOp === 'set' && rule.unitCostValue !== undefined) {
     parts.push(`cost $${rule.unitCostValue.toFixed(2)}`);

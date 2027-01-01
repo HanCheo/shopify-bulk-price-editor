@@ -13,9 +13,8 @@ interface TierSpec {
   key: 'free' | BillingTier;
   name: string;
   monthlyPrice: string;
-  annualPrice: string;
-  annualEffectiveMonthly: [string, string] | null;
-  trialLabel: [string, string] | null;
+  annualMonthlyEq: string;
+  annualBillingNote: [string, string] | null;
   limitSummary: [string, string];
   recommended: boolean;
   features: Array<[string, string]>;
@@ -26,9 +25,8 @@ const TIERS: TierSpec[] = [
     key: 'free',
     name: 'Inkbevel Price Free',
     monthlyPrice: '$0',
-    annualPrice: '$0',
-    annualEffectiveMonthly: null,
-    trialLabel: null,
+    annualMonthlyEq: '$0',
+    annualBillingNote: null,
     limitSummary: ['Up to 200 variants/job · 200 monthly edits', '작업당 최대 200개 옵션 · 월 200건 수정'],
     recommended: false,
     features: [
@@ -37,36 +35,34 @@ const TIERS: TierSpec[] = [
       ['Up to 2 active flash sales', '진행 중 타임세일 최대 2개'],
       ['Up to 2 automatic product discounts', '자동 상품 할인 최대 2개'],
       ['3 rollback snapshots · 7-day retention', '복원 스냅샷 3개 · 7일 보관'],
-      ['Margin floor guardrail & bulk tag editor', '마진 하한 가드레일 · 대량 태그 편집'],
+      ['Net-margin floor guardrail (fees & shipping) & bulk tags', '순마진 하한 가드레일(수수료·배송비) · 대량 태그'],
     ],
   },
   {
     key: 'growth',
     name: 'Inkbevel Price Growth',
     monthlyPrice: '$6.99',
-    annualPrice: '$67',
-    annualEffectiveMonthly: ['$5.58/mo billed annually', '연간 결제 시 월 $5.58'],
-    trialLabel: ['7-day free trial', '7일 무료 체험'],
+    annualMonthlyEq: '$4.92',
+    annualBillingNote: ['Billed $59/yr · Save 30%', '연 $59 일시 결제 · 30% 절약'],
     limitSummary: ['Up to 1,000 variants/job · Unlimited monthly', '작업당 최대 1,000개 옵션 · 월 무제한'],
-    recommended: true,
+    recommended: false,
     features: [
       ['Up to 1,000 variants per job', '작업당 최대 1,000개 옵션'],
       ['Unlimited monthly variant edits', '월 옵션 수정 횟수 무제한'],
       ['Up to 10 active flash sales with auto-revert', '자동 복원 타임세일 최대 10개'],
       ['Up to 10 automatic product discounts', '자동 상품 할인 최대 10개'],
       ['10 rollback snapshots · 30-day retention', '복원 스냅샷 10개 · 30일 보관'],
-      ['Deterministic quick-command bar & margin guardrail', '빠른 명령어 바 · 마진 가드레일'],
+      ['Deterministic quick-command bar & net-margin guardrail', '빠른 명령어 바 · 순마진 가드레일'],
     ],
   },
   {
     key: 'pro',
     name: 'Inkbevel Price Pro',
-    monthlyPrice: '$9.99',
-    annualPrice: '$95',
-    annualEffectiveMonthly: ['$7.92/mo billed annually', '연간 결제 시 월 $7.92'],
-    trialLabel: ['7-day free trial', '7일 무료 체험'],
+    monthlyPrice: '$14.99',
+    annualMonthlyEq: '$9.92',
+    annualBillingNote: ['Billed $119/yr · Save 34%', '연 $119 일시 결제 · 34% 절약'],
     limitSummary: ['Up to 2,500 variants/job · Unlimited monthly', '작업당 최대 2,500개 옵션 · 월 무제한'],
-    recommended: false,
+    recommended: true,
     features: [
       ['Up to 2,500 variants per job', '작업당 최대 2,500개 옵션'],
       ['Unlimited monthly variant edits', '월 옵션 수정 횟수 무제한'],
@@ -79,10 +75,9 @@ const TIERS: TierSpec[] = [
   {
     key: 'scale',
     name: 'Inkbevel Price Scale',
-    monthlyPrice: '$12.99',
-    annualPrice: '$124',
-    annualEffectiveMonthly: ['$10.33/mo billed annually', '연간 결제 시 월 $10.33'],
-    trialLabel: ['7-day free trial', '7일 무료 체험'],
+    monthlyPrice: '$29.99',
+    annualMonthlyEq: '$19.92',
+    annualBillingNote: ['Billed $239/yr · Save 34%', '연 $239 일시 결제 · 34% 절약'],
     limitSummary: ['Up to 5,000 variants/job · Unlimited monthly', '작업당 최대 5,000개 옵션 · 월 무제한'],
     recommended: false,
     features: [
@@ -90,14 +85,14 @@ const TIERS: TierSpec[] = [
       ['Unlimited automatic product discounts', '자동 상품 할인 무제한'],
       ['Up to 50 active flash sales with auto-revert', '자동 복원 타임세일 최대 50개'],
       ['Market Price Editor (multi-currency overrides)', '마켓 가격 편집기 (다중 통화 고정가)'],
-      ['Unit cost & margin editor · 25 rollback snapshots (30d)', '원가·마진 일괄 편집 · 스냅샷 25개 (30일)'],
+      ['Unit cost & net-margin editor · 25 snapshots (30d)', '원가·순마진 일괄 편집 · 스냅샷 25개 (30일)'],
     ],
   },
 ];
 
 export function PlansDeployView({ mode, currentPlan }: Props) {
   const { t } = useLocale();
-  const [interval, setInterval] = useState<BillingInterval>('EVERY_30_DAYS');
+  const [interval, setInterval] = useState<BillingInterval>('ANNUAL');
   const [upgradingTier, setUpgradingTier] = useState<BillingTier | null>(null);
   const [billingStatus, setBillingStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
     null,
@@ -163,7 +158,7 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
                 aria-pressed={interval === 'ANNUAL'}
                 onClick={() => setInterval('ANNUAL')}
               >
-                {t('Annual (Save 20%)', '연간 (20% 할인)')}
+                {t('Annual (Save up to 34%)', '연간 (최대 34% 할인)')}
               </button>
             </div>
             <span className="badge badge-success">
@@ -176,8 +171,8 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
           <div className="panel-body" style={{ paddingTop: 12, paddingBottom: 12 }}>
             <p className="product-meta" style={{ margin: 0 }}>
               {t(
-                'Interactive sandbox mode: install Inkbevel Price in a Shopify store to start a 7-day free trial via Shopify Billing.',
-                '샌드박스 모드입니다. Shopify 스토어에 Inkbevel Price를 설치하면 Shopify 결제로 7일 무료 체험을 시작할 수 있습니다.',
+                'Interactive sandbox mode: start on the forever-free tier in your Shopify store and upgrade anytime via Shopify Billing.',
+                '샌드박스 모드입니다. Shopify 스토어에 설치하면 무료 플랜으로 바로 시작하고 필요할 때 Shopify 결제로 업그레이드할 수 있습니다.',
               )}
             </p>
           </div>
@@ -197,31 +192,31 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
         {TIERS.map((tier) => {
           const isAnnual = interval === 'ANNUAL';
           const isCurrent = currentPlan === tier.key;
-          const displayPrice = isAnnual ? tier.annualPrice : tier.monthlyPrice;
-          const displayPeriod =
-            tier.key === 'free'
-              ? t('/mo', '/월')
-              : isAnnual
-                ? t('/yr', '/년')
-                : t('/mo', '/월');
+          const displayPrice = isAnnual ? tier.annualMonthlyEq : tier.monthlyPrice;
+          const displayPeriod = t('/mo', '/월');
           return (
             <div className={`plan-card ${tier.recommended ? 'recommended' : ''}`} key={tier.key}>
               <div className="plan-card-head">
-                <strong style={{ fontSize: 16 }}>{tier.name}</strong>
+                <strong style={{ fontSize: 15 }}>{tier.name}</strong>
                 <div className="plan-badges">
                   {isCurrent && <span className="badge badge-success">{t('Current', '현재 플랜')}</span>}
                   {tier.recommended && <span className="badge badge-success">{t('Recommended', '추천')}</span>}
-                  {tier.trialLabel && (
-                    <span className="badge badge-neutral">{t(tier.trialLabel[0], tier.trialLabel[1])}</span>
-                  )}
                 </div>
               </div>
               <div className="tabular">
                 <span className="plan-price">{displayPrice}</span>
                 <span className="product-meta">{displayPeriod}</span>
-                {isAnnual && tier.annualEffectiveMonthly && (
+                {isAnnual && tier.annualBillingNote ? (
                   <div className="product-meta" style={{ marginTop: 4 }}>
-                    {t(tier.annualEffectiveMonthly[0], tier.annualEffectiveMonthly[1])}
+                    {t(tier.annualBillingNote[0], tier.annualBillingNote[1])}
+                  </div>
+                ) : tier.key !== 'free' ? (
+                  <div className="product-meta" style={{ marginTop: 4 }}>
+                    {t('Billed monthly via Shopify', 'Shopify 월간 결제')}
+                  </div>
+                ) : (
+                  <div className="product-meta" style={{ marginTop: 4 }}>
+                    {t('Free forever · No credit card', '평생 무료 · 카드 불필요')}
                   </div>
                 )}
               </div>
@@ -250,7 +245,7 @@ export function PlansDeployView({ mode, currentPlan }: Props) {
                       ? t('Current plan', '현재 사용 중')
                       : upgradingTier === tier.key
                         ? t('Redirecting to Shopify…', 'Shopify 결제로 이동 중…')
-                        : t(`Start 7-day trial · ${tier.name}`, `7일 무료 체험 시작 · ${tier.name}`)}
+                        : t(`Choose ${tier.name.replace('Inkbevel Price ', '')}`, `${tier.name.replace('Inkbevel Price ', '')} 플랜 선택`)}
                     {!isCurrent && upgradingTier !== tier.key && (
                       <ArrowUpRight size={14} aria-hidden="true" />
                     )}

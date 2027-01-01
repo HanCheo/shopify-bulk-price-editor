@@ -33,8 +33,8 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   growth: {
     name: 'Inkbevel Price Growth',
     monthlyPrice: 6.99,
-    annualPrice: 67,
-    trialDays: 7,
+    annualPrice: 59,
+    trialDays: 0,
     maxVariantsPerJob: 1000,
     monthlyVariantLimit: null,
     maxActiveSchedules: 10,
@@ -49,9 +49,9 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   },
   pro: {
     name: 'Inkbevel Price Pro',
-    monthlyPrice: 9.99,
-    annualPrice: 95,
-    trialDays: 7,
+    monthlyPrice: 14.99,
+    annualPrice: 119,
+    trialDays: 0,
     maxVariantsPerJob: 2500,
     monthlyVariantLimit: null,
     maxActiveSchedules: 20,
@@ -66,9 +66,9 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   },
   scale: {
     name: 'Inkbevel Price Scale',
-    monthlyPrice: 12.99,
-    annualPrice: 124,
-    trialDays: 7,
+    monthlyPrice: 29.99,
+    annualPrice: 239,
+    trialDays: 0,
     maxVariantsPerJob: 5000,
     monthlyVariantLimit: null,
     maxActiveSchedules: 50,
@@ -801,7 +801,7 @@ export async function createShopifySubscription(
     name: plan.name,
     returnUrl,
     test,
-    trialDays: plan.trialDays,
+    ...(plan.trialDays > 0 ? { trialDays: plan.trialDays } : {}),
     lineItems: [
       {
         plan: {

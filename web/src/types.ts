@@ -78,7 +78,13 @@ export interface FilterSpec {
   hasCompareAt: '' | 'yes' | 'no';
 }
 
-export interface PriceRule {
+export interface NetCostAssumptions {
+  paymentFeePct?: number;
+  paymentFeeFixed?: number;
+  shippingCost?: number;
+}
+
+export interface PriceRule extends NetCostAssumptions {
   op: PriceOp;
   value: number;
   compareAtMode: CompareAtMode;
