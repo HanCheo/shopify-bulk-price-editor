@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, ShieldCheck, Tag } from 'lucide-react';
+import { useLocale } from '../lib/i18n';
 import {
   calcMarginPct,
   computePriceChange,
@@ -8,14 +9,18 @@ import {
   summarizePriceRule,
 } from '../lib/priceEngine';
 import type { ParsedCommand } from '../lib/commandParser';
-import type { FilterSpec, PriceRule, ProductVariant, TagRule } from '../types';
+import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, TagRule } from '../types';
 import { CommandBar } from './CommandBar';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
+import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
+  currencyCode: string;
+  limits: PlanLimits;
   busy: boolean;
   onApply: (title: string, targets: ProductVariant[], rule: PriceRule, tagRule?: TagRule | null) => Promise<void>;
+  onOpenPlans: () => void;
 }
 
 const DEFAULT_RULE: PriceRule = {
@@ -30,7 +35,15 @@ const DEFAULT_RULE: PriceRule = {
   unitCostValue: 0,
 };
 
-export function PriceEditorView({ variants, busy, onApply }: Props) {
+export function PriceEditorView({
+  variants,
+  currencyCode,
+  limits,
+  busy,
+  onApply,
+  onOpenPlans,
+}: Props) {
+  const { t } = useLocale();
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [rule, setRule] = useState<PriceRule>(DEFAULT_RULE);
@@ -103,21 +116,21 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
         <aside className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Price &amp; Margin Rules</h2>
-              <p className="panel-subtitle">Live preview updates automatically</p>
+              <h2 className="panel-title">{t('Price & Margin Rules', '가격 및 마진 규칙')}</h2>
+              <p className="panel-subtitle">{t('Live preview updates automatically', '변경 미리보기가 실시간으로 반영됩니다')}</p>
             </div>
           </div>
 
           <div className="panel-body rule-stack">
             <div className="field">
               <label className="field-label" htmlFor="rule-title">
-                Job label (optional)
+                {t('Job label (optional)', '작업 이름 (선택)')}
               </label>
               <input
                 id="rule-title"
                 className="input"
                 type="text"
-                placeholder="e.g. Winter Clearance -20%"
+                placeholder={t('e.g. Winter Clearance -20%', '예: 시즌 할인 -20%')}
                 value={jobTitle}
                 onChange={(e) => setJobTitle(e.target.value)}
               />
@@ -125,27 +138,27 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
 
             <div className="field">
               <label className="field-label" htmlFor="rule-op">
-                Price operation
+                {t('Price operation', '가격 변경 방식')}
               </label>
-              <select
+              <SearchableSelect
                 id="rule-op"
-                className="select"
                 value={rule.op}
-                onChange={(e) => setRule({ ...rule, op: e.target.value as PriceRule['op'] })}
-              >
-                <option value="keep">Keep current price</option>
-                <option value="decrease_pct">Decrease by %</option>
-                <option value="increase_pct">Increase by %</option>
-                <option value="decrease_amt">Decrease by $</option>
-                <option value="increase_amt">Increase by $</option>
-                <option value="fixed">Set fixed price</option>
-              </select>
+                options={[
+                  { value: 'keep', label: t('Keep current price', '현재 가격 유지') },
+                  { value: 'decrease_pct', label: t('Decrease by %', '정률 인하 (%)') },
+                  { value: 'increase_pct', label: t('Increase by %', '정률 인상 (%)') },
+                  { value: 'decrease_amt', label: t('Decrease by amount', '정액 인하') },
+                  { value: 'increase_amt', label: t('Increase by amount', '정액 인상') },
+                  { value: 'fixed', label: t('Set fixed price', '고정 가격 지정') },
+                ]}
+                onChange={(op) => setRule({ ...rule, op: op as PriceRule['op'] })}
+              />
             </div>
 
             {rule.op !== 'keep' && (
               <div className="field">
                 <label className="field-label" htmlFor="rule-val">
-                  {rule.op.endsWith('_pct') ? 'Percentage (%)' : 'Amount ($)'}
+                  {rule.op.endsWith('_pct') ? t('Percentage (%)', '비율 (%)') : t('Amount', '금액')}
                 </label>
                 <input
                   id="rule-val"
@@ -161,27 +174,27 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
 
             <div className="field">
               <label className="field-label" htmlFor="rule-compare">
-                Compare-at strike-through
+                {t('Compare-at strike-through', '비교 가격 (취소선)')}
               </label>
-              <select
+              <SearchableSelect
                 id="rule-compare"
-                className="select"
                 value={rule.compareAtMode}
-                onChange={(e) =>
-                  setRule({ ...rule, compareAtMode: e.target.value as PriceRule['compareAtMode'] })
+                options={[
+                  { value: 'keep', label: t('Keep existing compare-at', '기존 비교 가격 유지') },
+                  { value: 'move_current', label: t('Move current price to Compare-at', '현재 가격을 비교 가격으로 이동') },
+                  { value: 'add_pct', label: t('Set Compare-at +X% above new price', '새 가격 기준 +X%로 비교 가격 설정') },
+                  { value: 'clear', label: t('Clear Compare-at price', '비교 가격 지우기') },
+                ]}
+                onChange={(compareAtMode) =>
+                  setRule({ ...rule, compareAtMode: compareAtMode as PriceRule['compareAtMode'] })
                 }
-              >
-                <option value="keep">Keep existing compare-at</option>
-                <option value="move_current">Move current price to Compare-at</option>
-                <option value="add_pct">Set Compare-at +X% above new price</option>
-                <option value="clear">Clear Compare-at price</option>
-              </select>
+              />
             </div>
 
             {rule.compareAtMode === 'add_pct' && (
               <div className="field">
                 <label className="field-label" htmlFor="rule-compare-pct">
-                  Compare-at markup (%)
+                  {t('Compare-at markup (%)', '비교 가격 마크업 (%)')}
                 </label>
                 <input
                   id="rule-compare-pct"
@@ -196,27 +209,29 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
 
             <div className="field">
               <label className="field-label" htmlFor="rule-round">
-                Charm rounding
+                {t('Charm rounding', '끝자리 반올림')}
               </label>
-              <select
+              <SearchableSelect
                 id="rule-round"
-                className="select"
                 disabled={rule.op === 'keep'}
                 value={rule.rounding}
-                onChange={(e) => setRule({ ...rule, rounding: e.target.value as PriceRule['rounding'] })}
-              >
-                <option value="none">None (exact cents)</option>
-                <option value="99">End in .99</option>
-                <option value="95">End in .95</option>
-                <option value="00">Whole dollar (.00)</option>
-              </select>
+                options={[
+                  { value: 'none', label: t('None (exact)', '사용 안 함 (정확한 값)') },
+                  { value: '99', label: t('End in .99', '.99 끝자리') },
+                  { value: '95', label: t('End in .95', '.95 끝자리') },
+                  { value: '00', label: t('Whole unit (.00)', '정수 단위 (.00)') },
+                ]}
+                onChange={(rounding) =>
+                  setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
+                }
+              />
             </div>
 
             <hr className="divider" />
 
             <div className="field">
               <label className="field-label" htmlFor="rule-margin-floor">
-                Margin floor guardrail (min gross margin %)
+                {t('Margin floor guardrail (min gross margin %)', '마진 하한 가드레일 (최소 매출총이익률 %)')}
               </label>
               <div className="inline-pair">
                 <input
@@ -225,7 +240,7 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                   type="number"
                   min="0"
                   max="95"
-                  placeholder="Off"
+                  placeholder={t('Off', '끄기')}
                   value={rule.marginFloorPct ?? ''}
                   onChange={(e) =>
                     setRule({
@@ -234,43 +249,54 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                     })
                   }
                 />
-                <select
-                  aria-label="Margin floor guardrail mode"
-                  className="select"
+                <SearchableSelect
+                  ariaLabel={t('Margin floor guardrail mode', '마진 하한 동작 방식')}
                   value={rule.marginFloorMode}
-                  onChange={(e) =>
+                  options={[
+                    { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
+                    { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
+                  ]}
+                  onChange={(marginFloorMode) =>
                     setRule({
                       ...rule,
-                      marginFloorMode: e.target.value as PriceRule['marginFloorMode'],
+                      marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
                     })
                   }
-                >
-                  <option value="clamp">Clamp to floor</option>
-                  <option value="skip">Skip SKU</option>
-                </select>
+                />
               </div>
             </div>
 
             <div className="field">
-              <label className="field-label" htmlFor="rule-cost-op">
-                Unit cost update (optional)
-              </label>
+              <div className="field-label-row">
+                <label className="field-label" htmlFor="rule-cost-op">
+                  {t('Unit cost update (optional)', '원가 일괄 수정 (선택)')}
+                </label>
+                {!limits.allowCostEditor && (
+                  <button
+                    type="button"
+                    className="tier-link-btn"
+                    onClick={onOpenPlans}
+                  >
+                    {t('Scale plan', 'Scale 플랜')}
+                  </button>
+                )}
+              </div>
               <div className="inline-pair">
-                <select
+                <SearchableSelect
                   id="rule-cost-op"
-                  className="select"
                   value={rule.unitCostOp}
-                  onChange={(e) =>
-                    setRule({ ...rule, unitCostOp: e.target.value as PriceRule['unitCostOp'] })
+                  options={[
+                    { value: 'keep', label: t('Keep cost', '원가 유지') },
+                    { value: 'set', label: t('Set fixed cost', '고정 원가 지정') },
+                    { value: 'adjust_pct', label: t('Adjust %', '비율 조정 (%)') },
+                  ]}
+                  onChange={(unitCostOp) =>
+                    setRule({ ...rule, unitCostOp: unitCostOp as PriceRule['unitCostOp'] })
                   }
-                >
-                  <option value="keep">Keep cost</option>
-                  <option value="set">Set fixed $</option>
-                  <option value="adjust_pct">Adjust %</option>
-                </select>
+                />
                 {rule.unitCostOp !== 'keep' && (
                   <input
-                    aria-label="Unit cost value"
+                    aria-label={t('Unit cost value', '원가 값')}
                     className="input tabular"
                     type="number"
                     step="0.01"
@@ -286,14 +312,14 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                 <div className="companion-tag-top">
                   <span className="badge badge-success">
                     <Tag size={11} aria-hidden="true" />
-                    {companionTagRule.op === 'add' ? 'Add tag' : 'Remove tag'}: {companionTagRule.tagsInput}
+                    {companionTagRule.op === 'add' ? t('Add tag', '태그 추가') : t('Remove tag', '태그 삭제')}: {companionTagRule.tagsInput}
                   </span>
                   <button
                     type="button"
                     className="btn btn-sm"
                     onClick={() => setCompanionTagRule(null)}
                   >
-                    Detach
+                    {t('Detach', '해제')}
                   </button>
                 </div>
               </div>
@@ -305,7 +331,7 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
               disabled={busy || activeTargets.length === 0}
               onClick={() =>
                 onApply(
-                  jobTitle.trim() || summarizePriceRule(rule),
+                  jobTitle.trim() || summarizePriceRule(rule, currencyCode),
                   activeTargets,
                   rule,
                   companionTagRule,
@@ -313,7 +339,7 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
               }
             >
               <Check size={14} aria-hidden="true" />
-              Apply to {activeTargets.length} variants
+              {t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
             </button>
           </div>
         </aside>
@@ -321,22 +347,25 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Before → After Diff Preview</h2>
+              <h2 className="panel-title">{t('Before → After Diff Preview', '변경 전 → 후 미리보기')}</h2>
               <p className="panel-subtitle tabular">
-                {summarizePriceRule(rule)} · {activeTargets.length} target variants
+                {summarizePriceRule(rule, currencyCode)} · {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
               </p>
             </div>
             <div className="row-card-actions">
               {protectedCount > 0 && (
                 <span className="badge badge-success tabular">
                   <ShieldCheck size={12} aria-hidden="true" />
-                  {protectedCount} SKUs protected · {formatMoney(profitProtected)}/unit saved
+                  {t(
+                    `${protectedCount} SKUs protected · ${formatMoney(profitProtected, currencyCode)}/unit saved`,
+                    `${protectedCount}개 SKU 보호됨 · 단위당 ${formatMoney(profitProtected, currencyCode)} 방어`,
+                  )}
                 </span>
               )}
               {negativeMarginCount > 0 && (
                 <span className="badge badge-danger tabular">
                   <AlertTriangle size={12} aria-hidden="true" />
-                  {negativeMarginCount} negative-margin risk
+                  {t(`${negativeMarginCount} negative-margin risk`, `역마진 위험 ${negativeMarginCount}건`)}
                 </span>
               )}
             </div>
@@ -344,8 +373,8 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
 
           {previews.length === 0 ? (
             <div className="empty-state">
-              <h3>No variants match the active filter</h3>
-              <p>Clear or widen a filter above to preview price changes.</p>
+              <h3>{t('No variants match the active filter', '조건에 맞는 옵션이 없습니다')}</h3>
+              <p>{t('Clear or widen a filter above to preview price changes.', '위 필터를 초기화하거나 범위를 넓혀 변경 미리보기를 확인하세요.')}</p>
             </div>
           ) : (
             <div className="table-wrap">
@@ -355,7 +384,7 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                     <th style={{ width: 32 }}>
                       <input
                         type="checkbox"
-                        aria-label="Select all matched variants"
+                        aria-label={t('Select all matched variants', '검색된 옵션 전체 선택')}
                         checked={
                           filtered.length > 0 && filtered.every((v) => selectedIds.has(v.id))
                         }
@@ -366,13 +395,13 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                         }
                       />
                     </th>
-                    <th>Product / Variant</th>
-                    <th className="num-col">Current</th>
-                    <th className="num-col">New Price</th>
-                    <th className="num-col">Delta</th>
-                    <th className="num-col">Compare-At</th>
-                    <th className="num-col">Margin %</th>
-                    <th>Guardrail</th>
+                    <th>{t('Product / Variant', '상품 / 옵션')}</th>
+                    <th className="num-col">{t('Current', '현재가')}</th>
+                    <th className="num-col">{t('New Price', '변경가')}</th>
+                    <th className="num-col">{t('Delta', '변동')}</th>
+                    <th className="num-col">{t('Compare-At', '비교 가격')}</th>
+                    <th className="num-col">{t('Margin %', '마진율 %')}</th>
+                    <th>{t('Guardrail', '가드레일')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -404,24 +433,24 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                             {variant.vendor}
                           </div>
                         </td>
-                        <td className="num-col tabular">{formatMoney(diff.prevPrice)}</td>
+                        <td className="num-col tabular">{formatMoney(diff.prevPrice, currencyCode)}</td>
                         <td className="num-col tabular">
-                          <strong>{formatMoney(diff.newPrice)}</strong>
+                          <strong>{formatMoney(diff.newPrice, currencyCode)}</strong>
                         </td>
                         <td className="num-col tabular">
                           {delta === 0 ? (
-                            <span className="product-meta">$0.00</span>
+                            <span className="product-meta">{formatMoney(0, currencyCode)}</span>
                           ) : (
                             <span className={delta < 0 ? 'delta-down' : 'delta-up'}>
                               {delta > 0 ? '+' : ''}
-                              {formatMoney(delta)} ({deltaPct > 0 ? '+' : ''}
+                              {formatMoney(delta, currencyCode)} ({deltaPct > 0 ? '+' : ''}
                               {deltaPct.toFixed(1)}%)
                             </span>
                           )}
                         </td>
                         <td className="num-col tabular">
                           {diff.newCompareAt !== null ? (
-                            <span className="strike">{formatMoney(diff.newCompareAt)}</span>
+                            <span className="strike">{formatMoney(diff.newCompareAt, currencyCode)}</span>
                           ) : (
                             <span className="product-meta">—</span>
                           )}
@@ -437,8 +466,9 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                           )}
                           {diff.newCost !== diff.prevCost && diff.newCost !== null && (
                             <div className="product-meta">
-                              Cost {diff.prevCost !== null ? formatMoney(diff.prevCost) : '—'} →{' '}
-                              {formatMoney(diff.newCost)}
+                              {t('Cost', '원가')}{' '}
+                              {diff.prevCost !== null ? formatMoney(diff.prevCost, currencyCode) : '—'} →{' '}
+                              {formatMoney(diff.newCost, currencyCode)}
                             </div>
                           )}
                         </td>
@@ -446,17 +476,22 @@ export function PriceEditorView({ variants, busy, onApply }: Props) {
                           {diff.guardrail === 'clamped' ? (
                             <span className="badge badge-success">
                               <ShieldCheck size={11} aria-hidden="true" />
-                              Clamped from {formatMoney(diff.unclampedPrice ?? diff.newPrice)}
+                              {t(
+                                `Clamped from ${formatMoney(diff.unclampedPrice ?? diff.newPrice, currencyCode)}`,
+                                `하한 보호 (${formatMoney(diff.unclampedPrice ?? diff.newPrice, currencyCode)})`,
+                              )}
                             </span>
                           ) : diff.guardrail === 'skipped' ? (
                             <span className="badge badge-warning">
                               <ShieldCheck size={11} aria-hidden="true" />
-                              Skipped (&lt;{rule.marginFloorPct}%)
+                              {t(`Skipped (<${rule.marginFloorPct}%)`, `건너뜀 (<${rule.marginFloorPct}%)`)}
                             </span>
                           ) : isNeg ? (
-                            <span className="badge badge-danger">Negative margin</span>
+                            <span className="badge badge-danger">{t('Negative margin', '역마진')}</span>
+                          ) : mAfter === null ? (
+                            <span className="product-meta">{t('No cost', '원가 없음')}</span>
                           ) : (
-                            <span className="product-meta">OK</span>
+                            <span className="product-meta">{t('OK', '정상')}</span>
                           )}
                         </td>
                       </tr>

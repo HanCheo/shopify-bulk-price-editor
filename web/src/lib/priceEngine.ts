@@ -230,11 +230,20 @@ export function calcMarginPct(price: number, unitCost: number | null): number | 
   return ((price - unitCost) / price) * 100;
 }
 
-export function formatMoney(amount: number, currencyCode?: string): string {
-  if (currencyCode && currencyCode !== 'USD') {
-    return `${amount.toFixed(2)} ${currencyCode}`;
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+
+export function formatMoney(amount: number, currencyCode = 'USD'): string {
+  const code = (currencyCode || 'USD').toUpperCase();
+  let fmt = moneyFormatters.get(code);
+  if (!fmt) {
+    try {
+      fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: code });
+      moneyFormatters.set(code, fmt);
+    } catch {
+      return code === 'USD' ? `$${amount.toFixed(2)}` : `${amount.toFixed(2)} ${code}`;
+    }
   }
-  return `$${amount.toFixed(2)}`;
+  return fmt.format(amount);
 }
 
 export function computeAutoMarketPrice(basePrice: number, market: MarketCatalogInfo): number {
@@ -351,11 +360,14 @@ export function summarizeMarketPriceRule(
   return parts.join(' · ');
 }
 
-export function summarizeAutoDiscount(input: CreateAutoDiscountInput): string {
+export function summarizeAutoDiscount(
+  input: CreateAutoDiscountInput,
+  currencyCode = 'USD',
+): string {
   const valueText =
     input.valueType === 'percentage'
       ? `${input.value}% off`
-      : `$${Number(input.value).toFixed(2)} off each item`;
+      : `${formatMoney(Number(input.value), currencyCode)} off each item`;
   const scopeText =
     input.scope === 'all'
       ? 'all products'
@@ -389,14 +401,14 @@ export function summarizeFilter(filter: FilterSpec, selectedCount?: number): str
   return parts.length > 0 ? parts.join(' · ') : 'All catalog variants';
 }
 
-export function summarizePriceRule(rule: PriceRule): string {
+export function summarizePriceRule(rule: PriceRule, currencyCode = 'USD'): string {
   const opMap: Record<PriceRule['op'], string> = {
     keep: 'Keep price',
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
-    decrease_amt: `-$${rule.value.toFixed(2)}`,
-    increase_amt: `+$${rule.value.toFixed(2)}`,
-    fixed: `Set $${rule.value.toFixed(2)}`,
+    decrease_amt: `-${formatMoney(rule.value, currencyCode)}`,
+    increase_amt: `+${formatMoney(rule.value, currencyCode)}`,
+    fixed: `Set ${formatMoney(rule.value, currencyCode)}`,
   };
   const parts = [opMap[rule.op]];
   if (rule.op !== 'keep' && rule.rounding !== 'none') parts.push(`.${rule.rounding}`);
@@ -407,7 +419,7 @@ export function summarizePriceRule(rule: PriceRule): string {
     parts.push(`min ${rule.marginFloorPct}% margin (${rule.marginFloorMode})`);
   }
   if (rule.unitCostOp === 'set') {
-    parts.push(`cost $${rule.unitCostValue.toFixed(2)}`);
+    parts.push(`cost ${formatMoney(rule.unitCostValue, currencyCode)}`);
   } else if (rule.unitCostOp === 'adjust_pct') {
     parts.push(`cost ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`);
   }

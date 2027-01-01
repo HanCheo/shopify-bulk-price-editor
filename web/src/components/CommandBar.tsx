@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Terminal, CornerDownLeft } from 'lucide-react';
 import { COMMAND_PRESETS, parseQuickCommand, type ParsedCommand } from '../lib/commandParser';
+import { useLocale } from '../lib/i18n';
 import type { ProductVariant } from '../types';
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 }
 
 export function CommandBar({ variants, onParseApply }: Props) {
+  const { t } = useLocale();
   const [command, setCommand] = useState('');
   const [lastTokens, setLastTokens] = useState<string[]>([]);
 
@@ -27,8 +29,11 @@ export function CommandBar({ variants, onParseApply }: Props) {
           <input
             className="input with-icon mono"
             type="text"
-            aria-label="Deterministic quick-rule command bar"
-            placeholder='Quick command: e.g. "20% off Winter, round .99, min 25% margin, add tag winter-sale"'
+            aria-label={t('Deterministic quick-rule command bar', '빠른 규칙 입력창')}
+            placeholder={t(
+              'Quick command: e.g. "20% off Winter, round .99, min 25% margin, add tag winter-sale"',
+              '빠른 명령어: 예) "20% off Winter, round .99, min 25% margin, add tag winter-sale"',
+            )}
             value={command}
             onChange={(e) => setCommand(e.target.value)}
             onKeyDown={(e) => {
@@ -46,12 +51,12 @@ export function CommandBar({ variants, onParseApply }: Props) {
           onClick={() => executeCommand(command)}
         >
           <CornerDownLeft size={14} aria-hidden="true" />
-          Load Rule
+          {t('Load Rule', '규칙 불러오기')}
         </button>
       </div>
 
       <div className="preset-row">
-        <span className="preset-label">Presets:</span>
+        <span className="preset-label">{t('Presets:', '프리셋:')}</span>
         {COMMAND_PRESETS.map((p) => (
           <button
             key={p.label}
@@ -67,7 +72,7 @@ export function CommandBar({ variants, onParseApply }: Props) {
         ))}
         {lastTokens.length > 0 && (
           <span className="parsed-summary">
-            Parsed: {lastTokens.join(' · ')}
+            {t('Parsed:', '해석됨:')} {lastTokens.join(' · ')}
           </span>
         )}
       </div>

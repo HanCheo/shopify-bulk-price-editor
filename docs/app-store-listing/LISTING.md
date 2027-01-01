@@ -119,7 +119,7 @@ Option B — Live Development Store Verification:
    - Under "Scheduled Flash Sales", create a short flash sale window (or trigger Start/Revert) and verify price changes and automatic restoration.
    - Under "Auto Discounts", create a native automatic product discount and verify it appears under Shopify Admin > Discounts.
 6. Billing Flow:
-   - Open "Pricing & Self-Host", choose Monthly or Annual, and click any paid plan (Growth $6.99/mo, Pro $9.99/mo, or Scale $12.99/mo) to verify Shopify Billing approval redirection (7-day free trial; test charges automatically enabled on development stores).
+   - Open "Plans", choose Monthly or Annual, and click any paid plan (Growth $6.99/mo, Pro $9.99/mo, or Scale $12.99/mo) to verify Shopify Billing approval redirection (7-day free trial; test charges automatically enabled on development stores).
 7. Privacy & Compliance Webhooks:
    - Inkbevel Price does not collect, process, or store customer personal data (PII).
    - Mandatory compliance webhooks (customers/data_request, customers/redact, shop/redact) and app/uninstalled are registered and HMAC-SHA256 verified. Uninstalling deletes all stored shop tokens, schedules, and snapshots.

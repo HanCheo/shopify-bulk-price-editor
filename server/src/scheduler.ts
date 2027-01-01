@@ -181,16 +181,17 @@ export async function getCatalogForShop(
 ): Promise<{
   variants: ProductVariant[];
   connected: boolean;
+  currencyCode: string;
 }> {
   if (shop !== 'demo-sandbox.myshopify.com') {
     const session = await store.getShop(shop);
     if (session) {
       const accessToken = await getValidAccessToken(store, shop, sessionToken);
-      const variants = await fetchShopifyProducts(shop, accessToken);
-      return { variants, connected: true };
+      const { variants, currencyCode } = await fetchShopifyProducts(shop, accessToken);
+      return { variants, connected: true, currencyCode };
     }
   }
-  return { variants: await store.getDemoCatalog(), connected: false };
+  return { variants: await store.getDemoCatalog(), connected: false, currencyCode: 'USD' };
 }
 
 export async function applyBulkPriceJob(
@@ -915,28 +916,32 @@ export async function runSchedulerTick(store: Store): Promise<{
   const now = Date.now();
   const nowDate = new Date(now);
   const sales = await store.listSchedules();
-  const touchedShops = new Set<string>();
+  const syncShops = new Set<string>();
+  const pruneShops = new Set<string>();
+  const isHourlyPrune = nowDate.getUTCMinutes() === 0;
   let started = 0;
   let reverted = 0;
 
   for (const sale of sales) {
-    touchedShops.add(sale.shop);
+    if (isHourlyPrune) pruneShops.add(sale.shop);
+    let becameActive = false;
+    let becameReverted = false;
     try {
       if (sale.scheduleType === 'weekly') {
         const windowKey = getActiveWeeklyWindowKey(nowDate, sale);
         if (sale.status === 'scheduled' && windowKey && windowKey !== sale.lastTriggeredWindowKey) {
           await activateScheduledSale(store, sale, undefined, windowKey);
           started += 1;
+          becameActive = true;
         } else if (sale.status === 'active' && sale.autoRevert && windowKey !== sale.lastTriggeredWindowKey) {
           await revertScheduledSale(store, sale);
           reverted += 1;
+          becameReverted = true;
         }
-        continue;
-      }
-
-      if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
+      } else if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
         await activateScheduledSale(store, sale);
         started += 1;
+        becameActive = true;
       } else if (
         sale.status === 'active' &&
         sale.autoRevert &&
@@ -945,18 +950,29 @@ export async function runSchedulerTick(store: Store): Promise<{
       ) {
         await revertScheduledSale(store, sale);
         reverted += 1;
+        becameReverted = true;
       }
     } catch (err) {
       console.error(`[scheduler] schedule ${sale.id} (${sale.shop}) failed:`, err);
     }
+
+    if (becameActive || becameReverted) {
+      pruneShops.add(sale.shop);
+    }
+    const stillActive = (sale.status === 'active' && !becameReverted) || becameActive;
+    if (stillActive && sale.syncNewProducts && (sale.jobId || becameActive)) {
+      syncShops.add(sale.shop);
+    }
   }
 
-  for (const shop of touchedShops) {
+  for (const shop of syncShops) {
     try {
       await syncActiveSchedulesForShop(store, shop);
     } catch (err) {
       console.error(`[scheduler] sync failed for ${shop}:`, err);
     }
+  }
+  for (const shop of pruneShops) {
     try {
       await pruneShopSnapshots(store, shop);
     } catch (err) {

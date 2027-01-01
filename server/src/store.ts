@@ -408,17 +408,29 @@ function createFirestoreStore(): Store {
     }
   }
 
+  // Short-TTL in-memory cache avoids 3-5 redundant Firestore reads per API request
+  const SHOP_CACHE_TTL_MS = 30_000;
+  const shopCache = new Map<string, { value: ShopSession | null; expiresAt: number }>();
+
   return {
     mode: 'firestore',
     async init() {},
     async close() {
+      shopCache.clear();
       await db.terminate();
     },
     async getShop(shop) {
+      const cached = shopCache.get(shop);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.value ? { ...cached.value } : null;
+      }
       const doc = await db.collection('shops').doc(shop).get();
-      if (!doc.exists) return null;
+      if (!doc.exists) {
+        shopCache.set(shop, { value: null, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+        return null;
+      }
       const d = doc.data() as ShopSession;
-      return {
+      const session: ShopSession = {
         shop: d.shop ?? shop,
         accessToken: d.accessToken,
         scope: d.scope ?? '',
@@ -431,29 +443,28 @@ function createFirestoreStore(): Store {
         monthlyVariantCount: d.monthlyVariantCount ?? 0,
         usageMonth: d.usageMonth ?? null,
       };
+      shopCache.set(shop, { value: session, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      return { ...session };
     },
     async upsertShop(session) {
-      await db
-        .collection('shops')
-        .doc(session.shop)
-        .set(
-          {
-            shop: session.shop,
-            accessToken: session.accessToken,
-            scope: session.scope,
-            plan: normalizePlan(session.plan),
-            installedAt: session.installedAt,
-            updatedAt: session.updatedAt,
-            refreshToken: session.refreshToken ?? null,
-            tokenExpiresAt: session.tokenExpiresAt ?? null,
-            refreshTokenExpiresAt: session.refreshTokenExpiresAt ?? null,
-            monthlyVariantCount: session.monthlyVariantCount ?? 0,
-            usageMonth: session.usageMonth ?? null,
-          },
-          { merge: true },
-        );
+      const normalized: ShopSession = {
+        shop: session.shop,
+        accessToken: session.accessToken,
+        scope: session.scope,
+        plan: normalizePlan(session.plan),
+        installedAt: session.installedAt,
+        updatedAt: session.updatedAt,
+        refreshToken: session.refreshToken ?? null,
+        tokenExpiresAt: session.tokenExpiresAt ?? null,
+        refreshTokenExpiresAt: session.refreshTokenExpiresAt ?? null,
+        monthlyVariantCount: session.monthlyVariantCount ?? 0,
+        usageMonth: session.usageMonth ?? null,
+      };
+      await db.collection('shops').doc(session.shop).set(normalized, { merge: true });
+      shopCache.set(session.shop, { value: normalized, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
     },
     async deleteShop(shop) {
+      shopCache.delete(shop);
       const shopRef = db.collection('shops').doc(shop);
       const jobRefs = await shopRef.collection('jobs').listDocuments();
       if (jobRefs.length > 0) await commitDeletes(jobRefs);

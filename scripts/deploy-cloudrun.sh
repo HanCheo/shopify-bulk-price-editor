@@ -15,7 +15,7 @@ SCHEDULER_CRON="${SCHEDULER_CRON:-* * * * *}"
 
 MAX_INSTANCES="${MAX_INSTANCES:-3}"
 CONCURRENCY="${CONCURRENCY:-80}"
-TIMEOUT="${TIMEOUT:-30s}"
+TIMEOUT="${TIMEOUT:-300s}"
 SHOPIFY_BILLING_TEST="${SHOPIFY_BILLING_TEST:-true}"
 
 # Always pass explicit account/project flags so gcloud never uses global defaults.

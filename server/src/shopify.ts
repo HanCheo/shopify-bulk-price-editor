@@ -371,9 +371,10 @@ export async function getValidAccessToken(
 
 interface GraphqlResponse<T> {
   data?: T;
-  errors?: Array<{ message: string }>;
+  errors?: Array<{ message: string; extensions?: { code?: string } }>;
   extensions?: {
     cost?: {
+      requestedQueryCost?: number;
       throttleStatus?: { currentlyAvailable: number; restoreRate: number };
     };
   };
@@ -395,9 +396,10 @@ export async function shopifyGraphql<T>(
     body: JSON.stringify({ query, variables }),
   });
 
-  if (res.status === 429 && attempt < 4) {
+  if (res.status === 429 && attempt < 6) {
     const retryAfter = Number(res.headers.get('Retry-After') ?? '2');
-    await new Promise((r) => setTimeout(r, retryAfter * 1000));
+    const waitMs = Math.max(500, Math.min(10_000, (Number.isFinite(retryAfter) ? retryAfter : 2) * 1000));
+    await new Promise((r) => setTimeout(r, waitMs));
     return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
   }
 
@@ -406,27 +408,43 @@ export async function shopifyGraphql<T>(
   }
 
   const json = (await res.json()) as GraphqlResponse<T>;
-  const available = json.extensions?.cost?.throttleStatus?.currentlyAvailable;
-  if (available !== undefined && available < 120) {
-    await new Promise((r) => setTimeout(r, 600));
-  }
+  const cost = json.extensions?.cost;
+  const throttle = cost?.throttleStatus;
+  const restoreRate = throttle?.restoreRate && throttle.restoreRate > 0 ? throttle.restoreRate : 100;
+  const available = throttle?.currentlyAvailable;
 
   if (json.errors?.length) {
-    const throttled = json.errors.some((e) => e.message.toLowerCase().includes('throttled'));
-    if (throttled && attempt < 4) {
-      await new Promise((r) => setTimeout(r, 1200));
+    const throttled = json.errors.some(
+      (e) =>
+        e.extensions?.code === 'THROTTLED' ||
+        e.message.toLowerCase().includes('throttled'),
+    );
+    if (throttled && attempt < 6) {
+      const requested = cost?.requestedQueryCost ?? 200;
+      const deficit = Math.max(requested - (available ?? 0), 100);
+      const waitMs = Math.min(10_000, Math.ceil((deficit / restoreRate) * 1000) + 300 * (attempt + 1));
+      await new Promise((r) => setTimeout(r, waitMs));
       return shopifyGraphql<T>(shop, accessToken, query, variables, attempt + 1);
     }
     throw new Error(json.errors.map((e) => e.message).join('; '));
+  }
+
+  if (available !== undefined && available < restoreRate * 1.5) {
+    const waitMs = Math.min(2000, Math.ceil(((restoreRate * 1.5 - available) / restoreRate) * 1000));
+    await new Promise((r) => setTimeout(r, waitMs));
   }
 
   if (!json.data) throw new Error('Empty GraphQL response');
   return json.data;
 }
 
-export async function fetchShopifyProducts(shop: string, accessToken: string): Promise<ProductVariant[]> {
+export async function fetchShopifyProducts(
+  shop: string,
+  accessToken: string,
+): Promise<{ variants: ProductVariant[]; currencyCode: string }> {
   const query = `
     query FetchProducts($cursor: String) {
+      shop { currencyCode }
       products(first: 50, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -504,6 +522,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
   }
 
   interface ProductsQuery {
+    shop?: { currencyCode?: string };
     products: {
       pageInfo: { hasNextPage: boolean; endCursor: string | null };
       nodes: ProductNode[];
@@ -541,9 +560,13 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
   };
 
   let cursor: string | null = null;
+  let currencyCode = 'USD';
 
   do {
     const data: ProductsQuery = await shopifyGraphql<ProductsQuery>(shop, accessToken, query, { cursor });
+    if (data.shop?.currencyCode) {
+      currencyCode = data.shop.currencyCode;
+    }
     for (const p of data.products.nodes) {
       const cols = p.collections.nodes.map((c) => c.title);
       for (const v of p.variants.nodes) {
@@ -568,7 +591,7 @@ export async function fetchShopifyProducts(shop: string, accessToken: string): P
     cursor = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
   } while (cursor);
 
-  return out;
+  return { variants: out, currencyCode };
 }
 
 export async function pushShopifyVariantPrices(
@@ -592,23 +615,50 @@ export async function pushShopifyVariantPrices(
     }
   `;
 
+  const batches: Array<{
+    productId: string;
+    batch: Array<{ id: string; price: string; compareAtPrice: string | null }>;
+  }> = [];
   for (const [productId, items] of byProduct.entries()) {
     for (let i = 0; i < items.length; i += 100) {
-      const batch = items.slice(i, i + 100).map((item) => ({
-        id: item.variantId,
-        price: item.price.toFixed(2),
-        compareAtPrice: item.compareAtPrice === null ? null : item.compareAtPrice.toFixed(2),
-      }));
-      const res = await shopifyGraphql<{
-        productVariantsBulkUpdate: { userErrors: Array<{ field: string[]; message: string }> };
-      }>(shop, accessToken, mutation, { productId, variants: batch });
-      const errs = res.productVariantsBulkUpdate.userErrors;
-      if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
-      }
-      onBatchApplied?.(batch.map((b) => b.id));
+      batches.push({
+        productId,
+        batch: items.slice(i, i + 100).map((item) => ({
+          id: item.variantId,
+          price: item.price.toFixed(2),
+          compareAtPrice: item.compareAtPrice === null ? null : item.compareAtPrice.toFixed(2),
+        })),
+      });
     }
   }
+  if (batches.length === 0) return;
+
+  let nextIdx = 0;
+  let firstError: unknown = null;
+  async function worker(): Promise<void> {
+    while (!firstError) {
+      const idx = nextIdx++;
+      if (idx >= batches.length) return;
+      const { productId, batch } = batches[idx];
+      try {
+        const res = await shopifyGraphql<{
+          productVariantsBulkUpdate: { userErrors: Array<{ field: string[]; message: string }> };
+        }>(shop, accessToken, mutation, { productId, variants: batch });
+        const errs = res.productVariantsBulkUpdate.userErrors;
+        if (errs.length > 0) {
+          throw new Error(errs.map((e) => e.message).join('; '));
+        }
+        onBatchApplied?.(batch.map((b) => b.id));
+      } catch (err) {
+        if (!firstError) firstError = err;
+        return;
+      }
+    }
+  }
+
+  const workerCount = Math.min(INVENTORY_COST_CONCURRENCY, batches.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (firstError) throw firstError;
 }
 
 const INVENTORY_COST_CONCURRENCY = 4;
@@ -680,28 +730,47 @@ export async function pushShopifyProductTags(
     }
   `;
 
-  for (const change of productChanges) {
-    if (change.add.length > 0) {
-      const res = await shopifyGraphql<{
-        tagsAdd: { userErrors: Array<{ message: string }> };
-      }>(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
-      const errs = res.tagsAdd.userErrors;
-      if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
+  const activeChanges = productChanges.filter((c) => c.add.length > 0 || c.remove.length > 0);
+  if (activeChanges.length === 0) return;
+
+  let nextIdx = 0;
+  let firstError: unknown = null;
+  async function worker(): Promise<void> {
+    while (!firstError) {
+      const idx = nextIdx++;
+      if (idx >= activeChanges.length) return;
+      const change = activeChanges[idx];
+      try {
+        if (change.add.length > 0) {
+          const res = await shopifyGraphql<{
+            tagsAdd: { userErrors: Array<{ message: string }> };
+          }>(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
+          const errs = res.tagsAdd.userErrors;
+          if (errs.length > 0) {
+            throw new Error(errs.map((e) => e.message).join('; '));
+          }
+          onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
+        }
+        if (change.remove.length > 0) {
+          const res = await shopifyGraphql<{
+            tagsRemove: { userErrors: Array<{ message: string }> };
+          }>(shop, accessToken, removeMutation, { id: change.productId, tags: change.remove });
+          const errs = res.tagsRemove.userErrors;
+          if (errs.length > 0) {
+            throw new Error(errs.map((e) => e.message).join('; '));
+          }
+          onProductMutated?.({ productId: change.productId, added: [], removed: change.remove });
+        }
+      } catch (err) {
+        if (!firstError) firstError = err;
+        return;
       }
-      onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
-    }
-    if (change.remove.length > 0) {
-      const res = await shopifyGraphql<{
-        tagsRemove: { userErrors: Array<{ message: string }> };
-      }>(shop, accessToken, removeMutation, { id: change.productId, tags: change.remove });
-      const errs = res.tagsRemove.userErrors;
-      if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
-      }
-      onProductMutated?.({ productId: change.productId, added: [], removed: change.remove });
     }
   }
+
+  const workerCount = Math.min(INVENTORY_COST_CONCURRENCY, activeChanges.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  if (firstError) throw firstError;
 }
 
 export async function createShopifySubscription(

@@ -16,7 +16,9 @@ import { PlansDeployView } from './components/PlansDeployView';
 import { PriceEditorView } from './components/PriceEditorView';
 import { RollbackHistoryView } from './components/RollbackHistoryView';
 import { TagEditorView } from './components/TagEditorView';
+import { useLocale } from './lib/i18n';
 import {
+  ApiError,
   createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
@@ -41,10 +43,15 @@ import type {
 } from './types';
 
 export default function App() {
+  const { t } = useLocale();
   const [tab, setTab] = useState<ConsoleTab>('price');
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+    showPlansCta?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     void loadWorkspace()
@@ -60,7 +67,11 @@ export default function App() {
       setWorkspace(next);
       setNotice({ kind: 'ok', text: okMsg });
     } catch (err) {
-      setNotice({ kind: 'error', text: (err as Error).message });
+      setNotice({
+        kind: 'error',
+        text: (err as Error).message,
+        showPlansCta: err instanceof ApiError && err.status === 402,
+      });
     } finally {
       setBusy(false);
     }
@@ -82,13 +93,19 @@ export default function App() {
         });
       }
       return next;
-    }, `Updated prices for ${targets.length} variants and recorded rollback snapshot.`);
+    }, t(
+      `Updated prices for ${targets.length} variants and recorded rollback snapshot.`,
+      `${targets.length}개 옵션의 가격을 변경하고 복원 스냅샷을 저장했습니다.`,
+    ));
   }
 
   async function handleTagApply(title: string, targets: ProductVariant[], rule: TagRule) {
     await withAction(
       () => runBulkTagEdit({ title, targets, rule }),
-      `Updated tags across ${targets.length} variants with rollback snapshot.`,
+      t(
+        `Updated tags across ${targets.length} variants with rollback snapshot.`,
+        `${targets.length}개 옵션의 태그를 수정하고 복원 스냅샷을 저장했습니다.`,
+      ),
     );
   }
 
@@ -110,17 +127,20 @@ export default function App() {
   }) {
     await withAction(
       () => createScheduledCampaign(params),
-      `Scheduled flash sale "${params.name}" for ${params.targets.length} variants.`,
+      t(
+        `Scheduled flash sale "${params.name}" for ${params.targets.length} variants.`,
+        `"${params.name}" 타임세일을 ${params.targets.length}개 옵션에 예약했습니다.`,
+      ),
     );
   }
 
   async function handleScheduleAction(id: string, action: 'start' | 'revert' | 'delete') {
     const label =
       action === 'start'
-        ? 'Flash sale started and pre-sale snapshot saved.'
+        ? t('Flash sale started and pre-sale snapshot saved.', '타임세일을 시작하고 변경 전 스냅샷을 저장했습니다.')
         : action === 'revert'
-          ? 'Flash sale ended and all prices auto-reverted.'
-          : 'Scheduled flash sale removed.';
+          ? t('Flash sale ended and all prices auto-reverted.', '타임세일을 종료하고 모든 가격을 자동 복원했습니다.')
+          : t('Scheduled flash sale removed.', '예약된 타임세일을 삭제했습니다.');
     await withAction(() => triggerScheduleAction(id, action), label);
   }
 
@@ -132,14 +152,20 @@ export default function App() {
   }) {
     await withAction(
       () => runMarketPriceEdit(params),
-      `Updated market prices for ${params.targets.length} variants and recorded rollback snapshot.`,
+      t(
+        `Updated market prices for ${params.targets.length} variants and recorded rollback snapshot.`,
+        `${params.targets.length}개 옵션의 마켓 가격을 수정하고 복원 스냅샷을 저장했습니다.`,
+      ),
     );
   }
 
   async function handleCreateDiscount(input: CreateAutoDiscountInput) {
     await withAction(
       () => createAutoDiscount(input),
-      `Created automatic discount "${input.title}".`,
+      t(
+        `Created automatic discount "${input.title}".`,
+        `"${input.title}" 자동 할인을 생성했습니다.`,
+      ),
     );
   }
 
@@ -149,24 +175,33 @@ export default function App() {
   ) {
     const label =
       action === 'activate'
-        ? 'Automatic discount activated.'
+        ? t('Automatic discount activated.', '자동 할인을 활성화했습니다.')
         : action === 'deactivate'
-          ? 'Automatic discount deactivated.'
-          : 'Automatic discount deleted.';
+          ? t('Automatic discount deactivated.', '자동 할인을 비활성화했습니다.')
+          : t('Automatic discount deleted.', '자동 할인을 삭제했습니다.');
     await withAction(() => triggerAutoDiscountAction(id, action), label);
   }
 
   async function handleRevertJob(jobId: string) {
     await withAction(
       () => revertHistoryJob(jobId),
-      'Restored all affected variants to their exact pre-job snapshot.',
+      t(
+        'Restored all affected variants to their exact pre-job snapshot.',
+        '영향받은 모든 옵션을 작업 전 스냅샷으로 복원했습니다.',
+      ),
     );
   }
 
   function handleResetDemo() {
     const fresh = resetSandboxState();
     setWorkspace(fresh);
-    setNotice({ kind: 'ok', text: 'Demo catalog, flash sales, and job history reset.' });
+    setNotice({
+      kind: 'ok',
+      text: t(
+        'Demo catalog, flash sales, and job history reset.',
+        '데모 카탈로그, 타임세일, 작업 이력을 초기화했습니다.',
+      ),
+    });
   }
 
   const activeSalesCount =
@@ -198,39 +233,52 @@ export default function App() {
             <div>
               <h1 className="brand-title">Inkbevel Price</h1>
               <p className="brand-sub">
-                Bulk Price + Scheduled Flash Sales + Bulk Tags + Margin Guardrail
+                {t(
+                  'Bulk Price + Scheduled Flash Sales + Bulk Tags + Margin Guardrail',
+                  '대량 가격 편집 · 타임세일 예약 · 대량 태그 · 마진 가드레일',
+                )}
               </p>
             </div>
           </div>
 
           <div className="topbar-actions">
+            {workspace && (
+              <button
+                type="button"
+                className="plan-pill-btn tabular"
+                onClick={() => setTab('plans')}
+                title={t('View plans and limits', '플랜 및 한도 보기')}
+              >
+                <span>{workspace.plan.charAt(0).toUpperCase() + workspace.plan.slice(1)}</span>
+                {workspace.limits.monthlyVariantLimit !== null && (
+                  <span className="plan-pill-quota">
+                    {workspace.monthlyVariantCount}/{workspace.limits.monthlyVariantLimit}
+                  </span>
+                )}
+              </button>
+            )}
+
             <span className="status-pill tabular">
               <span className={`status-dot ${workspace?.mode === 'live' ? '' : 'sandbox'}`} />
               {workspace?.mode === 'live'
-                ? `Connected: ${workspace.shop}`
-                : `Interactive Sandbox · ${workspace?.variants.length ?? 66} SKUs`}
+                ? t(`Connected: ${workspace.shop}`, `연결됨: ${workspace.shop}`)
+                : t(
+                    `Interactive Sandbox · ${workspace?.variants.length ?? 66} SKUs`,
+                    `샌드박스 데모 · ${workspace?.variants.length ?? 66} SKU`,
+                  )}
             </span>
 
             {workspace?.mode !== 'live' && (
               <button type="button" className="btn btn-sm" onClick={handleResetDemo}>
                 <RotateCcw size={13} aria-hidden="true" />
-                Reset Demo Catalog
+                {t('Reset Demo Catalog', '데모 초기화')}
               </button>
             )}
-
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setTab('plans')}
-            >
-              <CreditCard size={13} aria-hidden="true" />
-              Plans &amp; Deploy
-            </button>
           </div>
         </div>
       </header>
 
-      <nav className="tab-nav" aria-label="Operations console sections">
+      <nav className="tab-nav" aria-label={t('Operations console sections', '운영 콘솔 탭')}>
         <div className="tab-nav-inner">
           <button
             type="button"
@@ -238,7 +286,7 @@ export default function App() {
             onClick={() => setTab('price')}
           >
             <Layers size={15} aria-hidden="true" />
-            Bulk Price Editor
+            {t('Bulk Price Editor', '대량 가격 편집')}
           </button>
 
           <button
@@ -247,7 +295,7 @@ export default function App() {
             onClick={() => setTab('flash')}
           >
             <CalendarClock size={15} aria-hidden="true" />
-            Scheduled Flash Sales
+            {t('Scheduled Flash Sales', '타임세일 예약')}
             <span className="tab-count tabular">{activeSalesCount}</span>
           </button>
 
@@ -257,7 +305,7 @@ export default function App() {
             onClick={() => setTab('markets')}
           >
             <Globe size={15} aria-hidden="true" />
-            Markets
+            {t('Markets', '마켓 가격')}
             <span className="tab-count tabular">{workspace?.markets.length ?? 0}</span>
           </button>
 
@@ -267,7 +315,7 @@ export default function App() {
             onClick={() => setTab('discounts')}
           >
             <Percent size={15} aria-hidden="true" />
-            Auto Discounts
+            {t('Auto Discounts', '자동 할인')}
             <span className="tab-count tabular">{activeDiscountsCount}</span>
           </button>
 
@@ -277,7 +325,7 @@ export default function App() {
             onClick={() => setTab('history')}
           >
             <History size={15} aria-hidden="true" />
-            1-Click Rollback
+            {t('1-Click Rollback', '1-클릭 복원')}
             <span className="tab-count tabular">{appliedJobsCount}</span>
           </button>
 
@@ -287,7 +335,7 @@ export default function App() {
             onClick={() => setTab('tags')}
           >
             <Tag size={15} aria-hidden="true" />
-            Bulk Tag Editor
+            {t('Bulk Tag Editor', '대량 태그 편집')}
           </button>
 
           <button
@@ -296,25 +344,42 @@ export default function App() {
             onClick={() => setTab('plans')}
           >
             <CreditCard size={15} aria-hidden="true" />
-            Pricing &amp; Self-Host
+            {t('Plans', '플랜')}
           </button>
         </div>
       </nav>
 
       <main className="main-container">
         {notice && (
-          <div className={`toast-bar ${notice.kind === 'error' ? 'error' : ''}`} role="status">
+          <div
+            className={`toast-bar ${notice.kind === 'error' ? 'error' : ''}`}
+            role={notice.kind === 'error' ? 'alert' : 'status'}
+          >
             <span>{notice.text}</span>
-            <button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>
-              Dismiss
-            </button>
+            <div className="toast-actions">
+              {notice.showPlansCta && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setNotice(null);
+                    setTab('plans');
+                  }}
+                >
+                  {t('View Plans', '플랜 보기')}
+                </button>
+              )}
+              <button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>
+                {t('Dismiss', '닫기')}
+              </button>
+            </div>
           </div>
         )}
 
         {!workspace ? (
           <div className="panel">
             <div className="empty-state">
-              <h3>Loading Inkbevel Price catalog…</h3>
+              <h3>{t('Loading Inkbevel Price catalog…', 'Inkbevel Price 카탈로그를 불러오는 중…')}</h3>
             </div>
           </div>
         ) : (
@@ -322,32 +387,42 @@ export default function App() {
             {tab === 'price' && (
               <PriceEditorView
                 variants={workspace.variants}
+                currencyCode={workspace.currencyCode}
+                limits={workspace.limits}
                 busy={busy}
                 onApply={handlePriceApply}
+                onOpenPlans={() => setTab('plans')}
               />
             )}
             {tab === 'flash' && (
               <FlashSalesView
                 variants={workspace.variants}
                 schedules={workspace.schedules}
+                currencyCode={workspace.currencyCode}
+                limits={workspace.limits}
                 mode={workspace.mode}
                 busy={busy}
                 onCreate={handleScheduleCreate}
                 onAction={handleScheduleAction}
+                onOpenPlans={() => setTab('plans')}
               />
             )}
             {tab === 'markets' && (
               <MarketPriceEditorView
                 variants={workspace.variants}
                 markets={workspace.markets}
+                currencyCode={workspace.currencyCode}
+                limits={workspace.limits}
                 busy={busy}
                 onApply={handleMarketPriceApply}
+                onOpenPlans={() => setTab('plans')}
               />
             )}
             {tab === 'discounts' && (
               <AutoDiscountsView
                 variants={workspace.variants}
                 discounts={workspace.discounts}
+                currencyCode={workspace.currencyCode}
                 busy={busy}
                 onCreate={handleCreateDiscount}
                 onAction={handleDiscountAction}
@@ -356,6 +431,7 @@ export default function App() {
             {tab === 'history' && (
               <RollbackHistoryView
                 jobs={workspace.jobs}
+                currencyCode={workspace.currencyCode}
                 busy={busy}
                 onRevert={handleRevertJob}
                 onLoadJobDetail={fetchJobDetail}

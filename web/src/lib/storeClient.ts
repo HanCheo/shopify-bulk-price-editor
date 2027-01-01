@@ -60,9 +60,20 @@ interface SandboxState {
   discounts?: AutoDiscount[];
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 export interface WorkspaceSnapshot {
   mode: 'live' | 'sandbox';
   shop: string;
+  currencyCode: string;
   variants: ProductVariant[];
   jobs: PriceJob[];
   schedules: ScheduledSale[];
@@ -120,9 +131,9 @@ async function apiFetch(path: string, init: RequestInit = {}, retried = false): 
   return res;
 }
 
-async function readApiError(res: Response): Promise<string> {
+async function readApiError(res: Response): Promise<ApiError> {
   const body = (await res.json().catch(() => ({}))) as { error?: string };
-  return body.error || `API error (${res.status})`;
+  return new ApiError(body.error || `API error (${res.status})`, res.status);
 }
 
 function normalizeJob(job: PriceJob): PriceJob {
@@ -192,6 +203,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
         backendAvailable = true;
         const prodData = (await prodRes.json()) as {
           shop?: string;
+          currencyCode?: string;
           variants: ProductVariant[];
           connected: boolean;
         };
@@ -214,6 +226,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
         return {
           mode: prodData.connected ? 'live' : 'sandbox',
           shop: prodData.shop || shop,
+          currencyCode: prodData.currencyCode || 'USD',
           variants: prodData.variants,
           jobs: jobsData.jobs.map(normalizeJob),
           schedules: schedData.schedules,
@@ -225,7 +238,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
         };
       }
       if (isEmbeddedShopify()) {
-        throw new Error(await readApiError(prodRes));
+        throw await readApiError(prodRes);
       }
       backendAvailable = false;
     } catch (err) {
@@ -238,6 +251,7 @@ export async function loadWorkspace(): Promise<WorkspaceSnapshot> {
   return {
     mode: 'sandbox',
     shop,
+    currencyCode: 'USD',
     variants: sb.variants,
     jobs: sb.jobs,
     schedules: sb.schedules,
@@ -257,7 +271,7 @@ export async function fetchJobDetail(jobId: string, limit = 25): Promise<PriceJo
       `/api/jobs/${encodeURIComponent(jobId)}?shop=${encodeURIComponent(shop)}&limit=${limit}`,
     );
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     const data = (await res.json()) as { job: PriceJob };
     return normalizeJob(data.job);
   }
@@ -281,6 +295,7 @@ export function resetSandboxState(): WorkspaceSnapshot {
   return {
     mode: 'sandbox',
     shop: getShopParam(),
+    currencyCode: 'USD',
     variants: fresh.variants,
     jobs: fresh.jobs,
     schedules: fresh.schedules,
@@ -310,7 +325,7 @@ export async function runBulkPriceEdit(params: {
         rule: params.rule,
       }),
     });
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -366,7 +381,7 @@ export async function runBulkTagEdit(params: {
         },
       }),
     });
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -402,7 +417,7 @@ export async function revertHistoryJob(jobId: string): Promise<WorkspaceSnapshot
       `/api/jobs/${encodeURIComponent(jobId)}/revert?shop=${encodeURIComponent(shop)}`,
       { method: 'POST' },
     );
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -465,7 +480,7 @@ export async function runMarketPriceEdit(params: {
         rule: params.rule,
       }),
     });
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -527,7 +542,7 @@ export async function createAutoDiscount(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ shop, ...input }),
     });
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -571,7 +586,7 @@ export async function triggerAutoDiscountAction(
         body: JSON.stringify({ action }),
       },
     );
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -630,7 +645,7 @@ export async function createScheduledCampaign(params: {
         autoRevert: params.autoRevert,
       }),
     });
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 
@@ -675,7 +690,7 @@ export async function triggerScheduleAction(
         body: JSON.stringify({ action }),
       },
     );
-    if (!res.ok) throw new Error(await readApiError(res));
+    if (!res.ok) throw await readApiError(res);
     return loadWorkspace();
   }
 

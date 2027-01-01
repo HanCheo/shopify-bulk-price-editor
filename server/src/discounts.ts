@@ -61,7 +61,7 @@ const DISCOUNT_BASIC_FIELDS = `
           allItems
         }
         ... on DiscountProducts {
-          products(first: 50) {
+          products(first: 250) {
             nodes {
               id
             }
@@ -108,9 +108,16 @@ function mapDiscountNode(id: string, d: RawDiscountBasic): AutoDiscount | null {
   };
 }
 
-export function summarizeAutoDiscount(input: CreateAutoDiscountInput): string {
+export function summarizeAutoDiscount(
+  input: CreateAutoDiscountInput,
+  currencyCode = 'USD',
+): string {
+  const amountLabel =
+    currencyCode === 'USD'
+      ? `$${input.value.toFixed(2)}`
+      : `${input.value.toFixed(2)} ${currencyCode}`;
   const valueText =
-    input.valueType === 'percentage' ? `${input.value}% off` : `$${input.value.toFixed(2)} off each item`;
+    input.valueType === 'percentage' ? `${input.value}% off` : `${amountLabel} off each item`;
   const scopeText =
     input.scope === 'all'
       ? 'all products'
@@ -123,8 +130,12 @@ export async function fetchShopifyAutoDiscounts(
   accessToken: string,
 ): Promise<AutoDiscount[]> {
   const query = `
-    query FetchAutoDiscounts {
-      discountNodes(first: 50, query: "method:automatic") {
+    query FetchAutoDiscounts($cursor: String) {
+      discountNodes(first: 50, after: $cursor, query: "method:automatic") {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         nodes {
           id
           discount {
@@ -135,22 +146,32 @@ export async function fetchShopifyAutoDiscounts(
     }
   `;
 
-  try {
-    const data = await shopifyGraphql<{
-      discountNodes: {
-        nodes: Array<{ id: string; discount: RawDiscountBasic | null }>;
-      };
-    }>(shop, accessToken, query);
-    const out: AutoDiscount[] = [];
+  interface AutoDiscountsQuery {
+    discountNodes: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: Array<{ id: string; discount: RawDiscountBasic | null }>;
+    };
+  }
+
+  const out: AutoDiscount[] = [];
+  let cursor: string | null = null;
+
+  do {
+    const data: AutoDiscountsQuery = await shopifyGraphql<AutoDiscountsQuery>(
+      shop,
+      accessToken,
+      query,
+      { cursor },
+    );
     for (const node of data.discountNodes.nodes) {
       if (!node.discount) continue;
       const mapped = mapDiscountNode(node.id, node.discount);
       if (mapped) out.push(mapped);
     }
-    return out;
-  } catch {
-    return [];
-  }
+    cursor = data.discountNodes.pageInfo.hasNextPage ? data.discountNodes.pageInfo.endCursor : null;
+  } while (cursor);
+
+  return out;
 }
 
 export async function createShopifyAutoDiscount(
