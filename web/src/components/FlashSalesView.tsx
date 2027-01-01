@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarClock, Play, RotateCcw, Trash2 } from 'lucide-react';
 import { formatDateTime, toLocalDatetimeValue, useLocale } from '../lib/i18n';
 import { filterVariants, summarizeFilter, summarizePriceRule } from '../lib/priceEngine';
@@ -98,8 +98,11 @@ export function FlashSalesView({
     unitCostValue: 0,
   });
 
-  const filtered = filterVariants(variants, filter);
-  const targets = selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered;
+  const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
+  const targets = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+    [filtered, selectedIds],
+  );
 
   const isWindowValid =
     scheduleType === 'weekly'

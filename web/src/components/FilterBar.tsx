@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useLocale } from '../lib/i18n';
 import type { FilterSpec, ProductVariant } from '../types';
@@ -45,12 +45,24 @@ export function FilterBar({
   const { t } = useLocale();
   const [showMore, setShowMore] = useState(false);
 
-  const collections = Array.from(new Set(variants.flatMap((v) => v.collections))).sort();
-  const vendors = Array.from(new Set(variants.map((v) => v.vendor))).sort();
-  const productTypes = Array.from(
-    new Set(variants.map((v) => v.productType).filter(Boolean)),
-  ).sort();
-  const tags = Array.from(new Set(variants.flatMap((v) => v.tags))).sort();
+  const { collections, vendors, productTypes, tags } = useMemo(() => {
+    const collectionSet = new Set<string>();
+    const vendorSet = new Set<string>();
+    const productTypeSet = new Set<string>();
+    const tagSet = new Set<string>();
+    for (const v of variants) {
+      if (v.vendor) vendorSet.add(v.vendor);
+      if (v.productType) productTypeSet.add(v.productType);
+      for (const c of v.collections) collectionSet.add(c);
+      for (const tag of v.tags) tagSet.add(tag);
+    }
+    return {
+      collections: Array.from(collectionSet).sort(),
+      vendors: Array.from(vendorSet).sort(),
+      productTypes: Array.from(productTypeSet).sort(),
+      tags: Array.from(tagSet).sort(),
+    };
+  }, [variants]);
 
   const advancedCount = [
     filter.productType,

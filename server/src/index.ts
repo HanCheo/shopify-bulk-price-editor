@@ -64,7 +64,9 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const IP_RATE_LIMIT_MAX = 120;
 const SHOP_RATE_LIMIT_MAX = 60;
 const MAX_RATE_LIMIT_KEYS = 10_000;
+const BILLING_SYNC_TTL_MS = 60_000;
 const tokenExchangeLocks = new Map<string, Promise<void>>();
+const billingPlanCache = new Map<string, { plan: PlanKey; expiresAt: number }>();
 
 // Cloudflare published edge ranges (https://www.cloudflare.com/ips-v4, /ips-v6)
 const CLOUDFLARE_RANGES = new net.BlockList();
@@ -519,8 +521,10 @@ app.post('/api/webhooks/:topic', async (req, res) => {
   const shop = req.header('X-Shopify-Shop-Domain') ?? '';
   const topic = req.params.topic;
   if ((topic === 'uninstalled' || topic === 'shop-redact') && shop) {
+    billingPlanCache.delete(shop);
     await store.deleteShop(shop);
   } else if (topic === 'app-subscriptions-update' && shop) {
+    billingPlanCache.delete(shop);
     try {
       const existing = await store.getShop(shop);
       if (existing) {
@@ -646,12 +650,7 @@ app.post('/api/jobs/:id/revert', requireEmbeddedSession, async (req, res) => {
   const sessionToken = res.locals.sessionToken as string | undefined;
   try {
     const jobId = String(req.params.id ?? '');
-    const existing = await store.getJob(shop, jobId);
-    if (!existing || existing.shop !== shop) {
-      res.status(404).json({ error: 'Job not found' });
-      return;
-    }
-    const job = await revertJob(store, shop, existing.id, sessionToken);
+    const job = await revertJob(store, shop, jobId, sessionToken);
     if (!job) {
       res.status(404).json({ error: 'Job not found' });
       return;
@@ -986,23 +985,31 @@ app.get('/api/billing/plans', (_req, res) => {
   res.json({ plans: BILLING_PLANS, limits: PLAN_LIMITS });
 });
 
-app.get('/api/billing/status', requireEmbeddedSession, async (_req, res) => {
+app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
+  const forceRefresh = req.query.refresh === '1';
   const session = await store.getShop(shop);
   let plan: PlanKey = normalizePlan(session?.plan);
 
   if (session) {
-    try {
-      const accessToken = await getValidAccessToken(store, shop, sessionToken);
-      const livePlan = await fetchActiveSubscriptionPlan(shop, accessToken);
-      if (livePlan !== plan) {
-        plan = livePlan;
-        const latest = (await store.getShop(shop)) ?? session;
-        await store.upsertShop({ ...latest, plan, updatedAt: new Date().toISOString() });
+    const cached = !forceRefresh ? billingPlanCache.get(shop) : undefined;
+    if (cached && cached.expiresAt > Date.now()) {
+      plan = cached.plan;
+    } else {
+      try {
+        const accessToken = await getValidAccessToken(store, shop, sessionToken);
+        const livePlan = await fetchActiveSubscriptionPlan(shop, accessToken);
+        if (billingPlanCache.size >= MAX_RATE_LIMIT_KEYS) billingPlanCache.clear();
+        billingPlanCache.set(shop, { plan: livePlan, expiresAt: Date.now() + BILLING_SYNC_TTL_MS });
+        if (livePlan !== plan) {
+          plan = livePlan;
+          const latest = (await store.getShop(shop)) ?? session;
+          await store.upsertShop({ ...latest, plan, updatedAt: new Date().toISOString() });
+        }
+      } catch {
+        // Fall back gracefully to stored plan when Shopify Billing API is unreachable
       }
-    } catch {
-      // Fall back gracefully to stored plan when Shopify Billing API is unreachable
     }
   }
 
@@ -1060,7 +1067,15 @@ const webDist = path.resolve(process.cwd(), '../web/dist');
 if (fs.existsSync(webDist)) {
   const indexHtmlPath = path.join(webDist, 'index.html');
   const rawIndexHtml = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, 'utf8') : '';
+  const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
+  const appBridgeHead = apiKey
+    ? `<meta name="shopify-api-key" content="${escapeHtmlAttr(apiKey)}" />\n    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>\n    `
+    : '';
+  const renderedIndexHtml = appBridgeHead
+    ? rawIndexHtml.replace(/<head>/i, `<head>\n    ${appBridgeHead}`)
+    : rawIndexHtml;
 
+  app.use('/assets', express.static(path.join(webDist, 'assets'), { maxAge: '1y', immutable: true }));
   app.use(express.static(webDist, { index: false }));
 
   const serveSpaHtml: express.RequestHandler = (req, res) => {
@@ -1074,15 +1089,8 @@ if (fs.existsSync(webDist)) {
         ? `frame-ancestors https://${shop} https://admin.shopify.com;`
         : "frame-ancestors 'none';";
     res.setHeader('Content-Security-Policy', csp);
-
-    const apiKey = process.env.SHOPIFY_API_KEY?.trim() ?? '';
-    const appBridgeHead = apiKey
-      ? `<meta name="shopify-api-key" content="${escapeHtmlAttr(apiKey)}" />\n    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>\n    `
-      : '';
-    const html = appBridgeHead
-      ? rawIndexHtml.replace(/<head>/i, `<head>\n    ${appBridgeHead}`)
-      : rawIndexHtml;
-    res.status(200).type('html').send(html);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.status(200).type('html').send(renderedIndexHtml);
   };
 
   app.get('/', serveSpaHtml);

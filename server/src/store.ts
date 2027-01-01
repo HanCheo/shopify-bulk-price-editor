@@ -302,7 +302,10 @@ function createJsonStore(filePath: string): Store {
 
 function createFirestoreStore(): Store {
   const projectId = process.env.FIRESTORE_PROJECT_ID?.trim();
-  const db = new Firestore(projectId ? { projectId } : undefined);
+  const db = new Firestore({
+    ...(projectId ? { projectId } : {}),
+    ignoreUndefinedProperties: true,
+  });
   // shortcut: local demo catalog stays in memory when Firestore runs without a Shopify store
   let demoCatalog = createDemoCatalog();
   let demoMarkets = createDemoMarkets();
@@ -628,9 +631,7 @@ function createFirestoreStore(): Store {
       const toPrune = selectJobIdsToPrune(candidates, limits, protectedJobIds);
       if (toPrune.length === 0) return 0;
 
-      for (const jobId of toPrune) {
-        await deleteSnapshotDocs(jobId);
-      }
+      await Promise.all(toPrune.map((jobId) => deleteSnapshotDocs(jobId)));
       for (let i = 0; i < toPrune.length; i += FIRESTORE_BATCH_LIMIT) {
         const batch = db.batch();
         for (const jobId of toPrune.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
@@ -655,7 +656,7 @@ function createFirestoreStore(): Store {
       return doc.exists ? (doc.data() as ScheduledSale) : null;
     },
     async upsertSchedule(sale) {
-      await db.collection('schedules').doc(sale.id).set(JSON.parse(JSON.stringify(sale)));
+      await db.collection('schedules').doc(sale.id).set(sale);
     },
     async deleteSchedule(id) {
       await db.collection('schedules').doc(id).delete();

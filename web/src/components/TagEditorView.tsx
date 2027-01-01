@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useLocale } from '../lib/i18n';
 import { computeTagChange, filterVariants, summarizeTagRule } from '../lib/priceEngine';
@@ -12,10 +12,13 @@ interface Props {
   onApply: (title: string, targets: ProductVariant[], rule: TagRule) => Promise<void>;
 }
 
+const PREVIEW_PAGE_SIZE = 100;
+
 export function TagEditorView({ variants, busy, onApply }: Props) {
   const { t } = useLocale();
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
   const [rule, setRule] = useState<TagRule>({
     op: 'add',
     tagsInput: 'flash-ready, seasonal-promo',
@@ -23,27 +26,44 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
     replaceTo: 'archive-sale',
   });
 
-  const filtered = filterVariants(variants, filter);
-  const targets = selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered;
+  const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
+  const targets = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+    [filtered, selectedIds],
+  );
 
   // Deduplicate by productId since Shopify tags live on the Product resource
-  const filteredProducts: ProductVariant[] = [];
-  const seenFiltered = new Set<string>();
-  const variantIdsByProduct = new Map<string, string[]>();
-  for (const v of filtered) {
-    const list = variantIdsByProduct.get(v.productId);
-    if (list) {
-      list.push(v.id);
-    } else {
-      variantIdsByProduct.set(v.productId, [v.id]);
+  const { filteredProducts, variantIdsByProduct } = useMemo(() => {
+    const products: ProductVariant[] = [];
+    const seen = new Set<string>();
+    const byProduct = new Map<string, string[]>();
+    for (const v of filtered) {
+      const list = byProduct.get(v.productId);
+      if (list) {
+        list.push(v.id);
+      } else {
+        byProduct.set(v.productId, [v.id]);
+      }
+      if (!seen.has(v.productId)) {
+        seen.add(v.productId);
+        products.push(v);
+      }
     }
-    if (!seenFiltered.has(v.productId)) {
-      seenFiltered.add(v.productId);
-      filteredProducts.push(v);
-    }
-  }
+    return { filteredProducts: products, variantIdsByProduct: byProduct };
+  }, [filtered]);
 
-  const targetProductCount = new Set(targets.map((v) => v.productId)).size;
+  const targetProductCount = useMemo(
+    () => new Set(targets.map((v) => v.productId)).size,
+    [targets],
+  );
+
+  const visibleProducts = filteredProducts.slice(0, visibleCount);
+  const remainingCount = Math.max(0, filteredProducts.length - visibleProducts.length);
+
+  function handleFilterChange(next: FilterSpec) {
+    setFilter(next);
+    setVisibleCount(PREVIEW_PAGE_SIZE);
+  }
 
   function toggleProduct(productId: string) {
     const ids = variantIdsByProduct.get(productId) ?? [];
@@ -65,7 +85,7 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
         filtered={filtered}
         selectedIds={selectedIds}
         filter={filter}
-        onChange={setFilter}
+        onChange={handleFilterChange}
         onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
         onClearSelection={() => setSelectedIds(new Set())}
       />
@@ -200,7 +220,7 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredProducts.map((p) => {
+                  {visibleProducts.map((p) => {
                     const diff = computeTagChange(p, rule);
                     const prevSet = new Set(diff.prevTags);
                     const nextSet = new Set(diff.newTags);
@@ -255,6 +275,26 @@ export function TagEditorView({ variants, busy, onApply }: Props) {
                   })}
                 </tbody>
               </table>
+              {remainingCount > 0 && (
+                <div className="table-more-bar">
+                  <span className="product-meta tabular">
+                    {t(
+                      `Showing ${visibleProducts.length} of ${filteredProducts.length} products`,
+                      `${filteredProducts.length}개 중 ${visibleProducts.length}개 표시`,
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                  >
+                    {t(
+                      `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                      `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
