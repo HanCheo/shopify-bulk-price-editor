@@ -828,6 +828,25 @@ export async function createShopifySubscription(
   };
 }
 
+export async function fetchShopPartnerDevelopment(
+  shop: string,
+  accessToken: string,
+): Promise<boolean> {
+  const query = `
+    query ShopPartnerDevelopment {
+      shop {
+        plan {
+          partnerDevelopment
+        }
+      }
+    }
+  `;
+  const data = await shopifyGraphql<{
+    shop: { plan?: { partnerDevelopment?: boolean } | null } | null;
+  }>(shop, accessToken, query);
+  return Boolean(data.shop?.plan?.partnerDevelopment);
+}
+
 export async function fetchActiveSubscriptionPlan(
   shop: string,
   accessToken: string,

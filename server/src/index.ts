@@ -32,6 +32,7 @@ import {
   exchangeAccessToken,
   exchangeSessionTokenForOfflineAccessToken,
   fetchActiveSubscriptionPlan,
+  fetchShopPartnerDevelopment,
   getValidAccessToken,
   isValidShopDomain,
   normalizePlan,
@@ -1029,7 +1030,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   // Server-controlled only: never allow client payloads to force test billing in production
-  const test = process.env.SHOPIFY_BILLING_TEST === 'true';
+  const forceTest = process.env.SHOPIFY_BILLING_TEST === 'true';
   const {
     tier,
     interval = 'EVERY_30_DAYS',
@@ -1054,6 +1055,8 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   }
   try {
     const accessToken = await getValidAccessToken(store, shop, sessionToken);
+    // Auto-enable test charges for Shopify Partner development stores (including App Review) when production billing is live
+    const test = forceTest || (await fetchShopPartnerDevelopment(shop, accessToken));
     const returnUrl = `${resolveHost(req)}/?shop=${encodeURIComponent(shop)}&plan=${tier}`;
     const result = await createShopifySubscription(shop, accessToken, tier, interval, returnUrl, test);
     res.json(result);
