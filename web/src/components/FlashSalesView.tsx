@@ -227,7 +227,9 @@ export function FlashSalesView({
 
       <div className="ink-split">
         <div className="ink-split-panel">
-          <s-section>
+          <s-section
+            accessibilityLabel={t('Schedule flash sale configuration', '타임세일 예약 설정')}
+          >
             <div className="form-stack">
               <s-heading>{t('Schedule Flash Sale', '타임세일 예약')}</s-heading>
 
@@ -606,7 +608,10 @@ export function FlashSalesView({
 
         <div className="ink-split-main">
           <s-stack direction="block" gap="base">
-            <s-section padding="none">
+            <s-section
+              padding="none"
+              accessibilityLabel={t('Flash sale target variants', '타임세일 대상 옵션 목록')}
+            >
               <s-table variant="auto">
                 <div slot="filters">
                   <FilterBar
@@ -723,7 +728,12 @@ export function FlashSalesView({
               )}
             </s-section>
 
-            <s-section>
+            <s-section
+              accessibilityLabel={t(
+                'Scheduled and active flash sales',
+                '예약 및 진행 중 타임세일 목록',
+              )}
+            >
               <s-stack direction="block" gap="base">
                 <div className="table-toolbar-row">
                   <s-stack direction="block" gap="small-300">

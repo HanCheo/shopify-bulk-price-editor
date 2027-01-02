@@ -169,7 +169,7 @@ export function TagEditorView({
   return (
     <div className="ink-split">
       <div className="ink-split-panel">
-        <s-section>
+        <s-section accessibilityLabel={t('Tag rule configuration', '태그 규칙 설정')}>
           <div className="form-stack">
             <div className="table-toolbar-row">
               <s-heading>{t('Tag rule', '태그 규칙')}</s-heading>
@@ -264,7 +264,10 @@ export function TagEditorView({
       </div>
 
       <div className="ink-split-main">
-        <s-section padding="none">
+        <s-section
+          padding="none"
+          accessibilityLabel={t('Bulk tag preview table', '대량 태그 미리보기 테이블')}
+        >
           <s-table variant="auto">
             <div slot="filters">
               <FilterBar

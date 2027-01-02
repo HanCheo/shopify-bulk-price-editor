@@ -120,7 +120,7 @@ export function MarketPriceEditorView({
 
   if (!selectedMarket) {
     return (
-      <s-section>
+      <s-section accessibilityLabel={t('Shopify Markets status', 'Shopify 마켓 상태')}>
         <s-box padding="large">
           <s-stack direction="block" gap="small-200" alignItems="center">
             <s-icon type="markets" color="subdued" />
@@ -200,7 +200,7 @@ export function MarketPriceEditorView({
 
       <div className="ink-split">
         <div className="ink-split-panel">
-          <s-section>
+          <s-section accessibilityLabel={t('Market price rules', '마켓 가격 규칙')}>
             <div className="form-stack">
               <s-heading>{t('Market Price Rules', '마켓 가격 규칙')}</s-heading>
 
@@ -371,7 +371,10 @@ export function MarketPriceEditorView({
         </div>
 
         <div className="ink-split-main">
-          <s-section padding="none">
+          <s-section
+            padding="none"
+            accessibilityLabel={t('Market price preview table', '마켓 가격 미리보기 테이블')}
+          >
             <s-table variant="auto">
               <div slot="filters">
                 <FilterBar

@@ -289,7 +289,7 @@ export function RollbackHistoryView({
   }
 
   return (
-    <s-section>
+    <s-section accessibilityLabel={t('Rollback and job history', '복원 및 작업 이력')}>
       <s-stack direction="block" gap="base">
         <div className="table-toolbar-row">
           <s-stack direction="inline" gap="small" alignItems="center">

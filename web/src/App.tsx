@@ -71,10 +71,11 @@ function getInitialTab(): ConsoleTab {
 }
 
 function WorkspaceSkeleton() {
+  const { t } = useLocale();
   return (
     <div className="ink-split" aria-busy="true">
       <div className="ink-split-panel">
-        <s-section>
+        <s-section accessibilityLabel={t('Loading rule configuration', '규칙 설정 불러오는 중')}>
           <div className="form-stack">
             <div className="skeleton-bar" style={{ width: '55%' }} />
             <div className="skeleton-bar" style={{ width: '100%', height: 32 }} />
@@ -86,7 +87,10 @@ function WorkspaceSkeleton() {
         </s-section>
       </div>
       <div className="ink-split-main">
-        <s-section padding="none">
+        <s-section
+          padding="none"
+          accessibilityLabel={t('Loading product table', '상품 테이블 불러오는 중')}
+        >
           <div className="table-meta-bar">
             <div className="skeleton-bar" style={{ width: 220 }} />
             <div className="skeleton-bar" style={{ width: 120 }} />

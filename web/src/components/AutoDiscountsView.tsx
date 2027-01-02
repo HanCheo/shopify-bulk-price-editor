@@ -191,7 +191,7 @@ export function AutoDiscountsView({
 
       <div className="ink-split">
         <div className="ink-split-panel">
-          <s-section>
+          <s-section accessibilityLabel={t('Create automatic discount', '자동 할인 생성')}>
             <div className="form-stack">
               <s-stack direction="block" gap="small-300">
                 <s-heading>{t('Create Automatic Discount', '자동 할인 생성')}</s-heading>
@@ -374,7 +374,7 @@ export function AutoDiscountsView({
         </div>
 
         <div className="ink-split-main">
-          <s-section>
+          <s-section accessibilityLabel={t('Automatic product discounts', '자동 상품 할인 목록')}>
             <s-stack direction="block" gap="base">
               <div className="table-toolbar-row">
                 <s-stack direction="block" gap="small-300">
