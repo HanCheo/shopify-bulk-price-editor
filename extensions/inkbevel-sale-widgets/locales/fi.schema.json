@@ -50,7 +50,7 @@
       }
     },
     "countdown_timer": {
-      "name": "Alennuksen lähtölaskenta-ajastin",
+      "name": "Alennuksen lähtölaskenta",
       "settings": {
         "product": {
           "label": "Tuote",

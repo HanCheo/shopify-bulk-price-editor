@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "Huy hiệu giảm giá & Tiết kiệm",
+      "name": "Huy hiệu giảm giá",
       "settings": {
         "product": {
           "label": "Sản phẩm",
@@ -50,7 +50,7 @@
       }
     },
     "countdown_timer": {
-      "name": "Đồng hồ đếm ngược khuyến mãi",
+      "name": "Đếm ngược khuyến mãi",
       "settings": {
         "product": {
           "label": "Sản phẩm",

@@ -79,7 +79,7 @@
 
   <div
     class="ibw-badge-wrap ibw-align--{{ block.settings.alignment }}"
-    style="--ibw-bg: {{ block.settings.bg_color }}; --ibw-fg: {{ block.settings.text_color }}; --ibw-radius: {{ block.settings.corner_radius }}px;"
+    style="{%- if block.settings.bg_color != blank -%}--ibw-bg: {{ block.settings.bg_color }}; {% endif -%}{%- if block.settings.text_color != blank -%}--ibw-fg: {{ block.settings.text_color }}; {% endif -%}--ibw-radius: {{ block.settings.corner_radius }}px;"
     {{ block.shopify_attributes }}
   >
     <span class="ibw-badge ibw-badge--{{ block.settings.style }}">

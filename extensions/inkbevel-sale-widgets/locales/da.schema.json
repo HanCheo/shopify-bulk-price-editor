@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "Tilbudsmærke og besparelse",
+      "name": "Tilbudsmærke & besparelse",
       "settings": {
         "product": {
           "label": "Produkt",
@@ -50,7 +50,7 @@
       }
     },
     "countdown_timer": {
-      "name": "Nedtællingstimer til tilbud",
+      "name": "Nedtælling til tilbud",
       "settings": {
         "product": {
           "label": "Produkt",

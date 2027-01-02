@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "Kortingsbadge en besparing",
+      "name": "Kortingsbadge & besparing",
       "settings": {
         "product": {
           "label": "Product",
@@ -50,7 +50,7 @@
       }
     },
     "countdown_timer": {
-      "name": "Afteltimer voor aanbieding",
+      "name": "Afteltimer aanbieding",
       "settings": {
         "product": {
           "label": "Product",

@@ -120,7 +120,7 @@
       return;
     }
 
-    var totalSeconds = Math.floor(remainingMs / 1000);
+    var totalSeconds = Math.ceil(remainingMs / 1000);
     var days = Math.floor(totalSeconds / 86400);
     var hours = Math.floor((totalSeconds % 86400) / 3600);
     var minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -200,6 +200,10 @@
 
   function scan(root) {
     var scope = root && root.querySelectorAll ? root : document;
+    var selfOrAncestor = scope.closest ? scope.closest(SELECTOR) : null;
+    if (selfOrAncestor) {
+      initCountdown(selfOrAncestor);
+    }
     var nodes = scope.querySelectorAll(SELECTOR);
     for (var i = 0; i < nodes.length; i += 1) {
       initCountdown(nodes[i]);
@@ -208,6 +212,9 @@
 
   function cleanup(root) {
     if (!root || !root.querySelectorAll) return;
+    if (root.matches && root.matches(SELECTOR)) {
+      activeEntries.delete(root);
+    }
     var nodes = root.querySelectorAll(SELECTOR);
     for (var i = 0; i < nodes.length; i += 1) {
       activeEntries.delete(nodes[i]);

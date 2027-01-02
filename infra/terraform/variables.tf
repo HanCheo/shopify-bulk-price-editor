@@ -58,7 +58,7 @@ variable "max_instances" {
 
 variable "shopify_scopes" {
   type        = string
-  default     = "read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts"
+  default     = "read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts,read_locales"
   description = "Comma-separated Shopify OAuth scopes"
 }
 
