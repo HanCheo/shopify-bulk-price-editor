@@ -747,3 +747,34 @@ export interface MarginAuditScanResult {
   discounts: StoreDiscount[];
   items: MarginAuditItem[];
 }
+
+export interface ShopLocaleInfo {
+  locale: string;
+  name?: string;
+  primary?: boolean;
+  published?: boolean;
+}
+
+export interface WidgetLocaleStrings {
+  savePercent?: string;
+  saveAmount?: string;
+  saveBoth?: string;
+  headline?: string;
+  expiredMessage?: string;
+  days?: string;
+  hours?: string;
+  minutes?: string;
+  seconds?: string;
+  daysShort?: string;
+  hoursShort?: string;
+  minutesShort?: string;
+  secondsShort?: string;
+}
+
+export type WidgetTranslationsMap = Record<string, WidgetLocaleStrings>;
+
+export interface WidgetTranslationsResponse {
+  shopLocales: ShopLocaleInfo[];
+  translations: WidgetTranslationsMap;
+  hasLocaleScope: boolean;
+}

@@ -4,9 +4,9 @@ import {
   parseLocalDatetime,
   toDatetimeLocalInputValue,
   useLocale,
+  WEEKDAY_LABELS,
 } from '../lib/i18n';
 import { checkOmnibusItems } from '../lib/omnibus';
-import { WEEKDAY_LABELS } from '../lib/translations';
 import {
   calcMarginPct,
   computePriceChange,
@@ -159,7 +159,7 @@ export function FlashSalesView({
   const amountPlaceholder = isZeroDecimal ? '0' : '0.00';
   const roundingOptions = useMemo(
     () => getCharmRoundingOptions(currencyCode, lang),
-    [currencyCode, lang],
+    [currencyCode, lang, t],
   );
 
   const { previewItems, protectedCount, negativeMarginCount, missingCostCount } = useMemo(() => {

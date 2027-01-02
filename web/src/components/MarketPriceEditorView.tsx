@@ -204,7 +204,7 @@ export function MarketPriceEditorView({
 
   const roundingOptions = useMemo(
     () => getCharmRoundingOptions(selectedMarket?.currencyCode ?? currencyCode, lang),
-    [selectedMarket?.currencyCode, currencyCode, lang],
+    [selectedMarket?.currencyCode, currencyCode, lang, t],
   );
 
   if (!selectedMarket) {
