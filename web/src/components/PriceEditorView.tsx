@@ -303,7 +303,7 @@ export function PriceEditorView({
   const amountPlaceholder = isZeroDecimal ? '0' : '0.00';
   const roundingOptions = useMemo(
     () => getCharmRoundingOptions(currencyCode, lang),
-    [currencyCode, lang],
+    [currencyCode, lang, t],
   );
   const invalidNetFloor =
     rule.marginFloorPct !== null &&

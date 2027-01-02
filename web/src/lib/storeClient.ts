@@ -92,9 +92,13 @@ import type {
   ProductVariant,
   ScheduledSale,
   ShopifyLocation,
+  ShopLocaleInfo,
   SnapshotItem,
   StoreDiscount,
   TagRule,
+  WidgetLocaleStrings,
+  WidgetTranslationsMap,
+  WidgetTranslationsResponse,
 } from '../types';
 
 const SANDBOX_LOCATIONS: ShopifyLocation[] = [
@@ -103,6 +107,30 @@ const SANDBOX_LOCATIONS: ShopifyLocation[] = [
 ];
 
 const STORAGE_KEY = 'inkbevel_price_sandbox_v1';
+const WIDGET_TRANSLATIONS_STORAGE_KEY = 'inkbevel_widget_translations_v1';
+
+const SANDBOX_SHOP_LOCALES: ShopLocaleInfo[] = [
+  { locale: 'en', name: 'English', primary: true, published: true },
+  { locale: 'ko', name: '한국어', primary: false, published: true },
+  { locale: 'ja', name: '日本語', primary: false, published: true },
+  { locale: 'fr', name: 'Français', primary: false, published: true },
+];
+
+const WIDGET_STRING_KEYS: readonly (keyof WidgetLocaleStrings)[] = [
+  'savePercent',
+  'saveAmount',
+  'saveBoth',
+  'headline',
+  'expiredMessage',
+  'days',
+  'hours',
+  'minutes',
+  'seconds',
+  'daysShort',
+  'hoursShort',
+  'minutesShort',
+  'secondsShort',
+] as const;
 
 const DEFAULT_FREE_LIMITS: PlanLimits = {
   name: 'Inkbevel Bulk Editor Free',
@@ -2110,6 +2138,132 @@ export async function saveShopSettings(
     normalizeLocalePreference(typeof data.localePreference === 'string' ? data.localePreference : null) ??
     localePreference;
   return { localePreference: saved, persistedRemotely: true };
+}
+
+function sanitizeWidgetTranslations(raw: unknown): WidgetTranslationsMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const cleaned: WidgetTranslationsMap = {};
+  for (const [localeKey, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const code = localeKey.trim();
+    if (!code || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const strings: WidgetLocaleStrings = {};
+    let hasValue = false;
+    for (const field of WIDGET_STRING_KEYS) {
+      const val = obj[field];
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (trimmed) {
+          strings[field] = trimmed;
+          hasValue = true;
+        }
+      }
+    }
+    if (hasValue) cleaned[code] = strings;
+  }
+  return cleaned;
+}
+
+function normalizeShopLocales(raw: unknown): ShopLocaleInfo[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const list: ShopLocaleInfo[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const locale = item.trim();
+      if (locale && !seen.has(locale.toLowerCase())) {
+        seen.add(locale.toLowerCase());
+        list.push({ locale, published: true });
+      }
+    } else if (item && typeof item === 'object') {
+      const obj = item as Record<string, unknown>;
+      const locale = typeof obj.locale === 'string' ? obj.locale.trim() : '';
+      if (locale && !seen.has(locale.toLowerCase())) {
+        seen.add(locale.toLowerCase());
+        list.push({
+          locale,
+          name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : undefined,
+          primary: Boolean(obj.primary),
+          published: obj.published === undefined ? true : Boolean(obj.published),
+        });
+      }
+    }
+  }
+  return list;
+}
+
+function loadSandboxWidgetTranslations(): WidgetTranslationsMap {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(WIDGET_TRANSLATIONS_STORAGE_KEY);
+    if (!raw) return {};
+    return sanitizeWidgetTranslations(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+function saveSandboxWidgetTranslations(translations: WidgetTranslationsMap): WidgetTranslationsMap {
+  const cleaned = sanitizeWidgetTranslations(translations);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(WIDGET_TRANSLATIONS_STORAGE_KEY, JSON.stringify(cleaned));
+    } catch {
+      // Ignore storage quota errors in private browsing.
+    }
+  }
+  return cleaned;
+}
+
+export async function fetchWidgetTranslations(): Promise<WidgetTranslationsResponse> {
+  if (shouldUseBackend()) {
+    const shop = getShopParam();
+    const res = await apiFetch(`/api/widget-translations?shop=${encodeURIComponent(shop)}`);
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as {
+      shopLocales?: unknown;
+      translations?: unknown;
+      hasLocaleScope?: unknown;
+    };
+    return {
+      shopLocales: normalizeShopLocales(data.shopLocales),
+      translations: sanitizeWidgetTranslations(data.translations),
+      hasLocaleScope: data.hasLocaleScope === undefined ? true : Boolean(data.hasLocaleScope),
+    };
+  }
+
+  return {
+    shopLocales: SANDBOX_SHOP_LOCALES,
+    translations: loadSandboxWidgetTranslations(),
+    hasLocaleScope: true,
+  };
+}
+
+export async function saveWidgetTranslations(
+  translations: WidgetTranslationsMap,
+): Promise<{ ok: boolean; translations: WidgetTranslationsMap; persistedRemotely: boolean }> {
+  const cleaned = sanitizeWidgetTranslations(translations);
+  if (shouldUseBackend()) {
+    const shop = getShopParam();
+    const res = await apiFetch(`/api/widget-translations?shop=${encodeURIComponent(shop)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, translations: cleaned }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as { ok?: unknown; translations?: unknown };
+    return {
+      ok: data.ok === undefined ? true : Boolean(data.ok),
+      translations:
+        data.translations !== undefined
+          ? sanitizeWidgetTranslations(data.translations)
+          : cleaned,
+      persistedRemotely: true,
+    };
+  }
+
+  const saved = saveSandboxWidgetTranslations(cleaned);
+  return { ok: true, translations: saved, persistedRemotely: false };
 }
 
 export async function cancelSubscription(
