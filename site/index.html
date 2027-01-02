@@ -27,8 +27,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
-  <script defer src="./app.js?v=5"></script>
+  <link rel="stylesheet" href="./styles.css?v=6" />
+  <script defer src="./app.js?v=6"></script>
 </head>
 <body>
   <div class="inkbevel-page">
@@ -180,7 +180,7 @@
           <div class="ry-section-head">
             <div>
               <h2 class="ry-h2" data-i18n="cap_h2">Built for recurring store operations, not one-off CSV uploads.</h2>
-              <p class="ry-sub" data-i18n="cap_sub">Inspect how Inkbevel Bulk Editor handles weekly schedules, snapshot ledgers, Shopify Markets, and automatic discounts.</p>
+              <p class="ry-sub" data-i18n="cap_sub">Inspect how Inkbevel Bulk Editor handles weekly schedules, snapshot rollbacks, Shopify Markets FX margin locks, discount campaigns, and 22-language storefront badges.</p>
             </div>
           </div>
 
@@ -196,11 +196,11 @@
               </button>
               <button type="button" class="ry-cap-btn" role="tab" id="tab-markets" aria-selected="false" aria-controls="panel-markets" data-tab="markets">
                 <span class="ry-cap-title" data-i18n="tab_markets_title">Markets &amp; Live Cost Editor</span>
-                <span class="ry-cap-desc" data-i18n="tab_markets_desc">Edit unit costs and regional catalog prices while checking live gross margin.</span>
+                <span class="ry-cap-desc" data-i18n="tab_markets_desc">Edit unit costs and multi-currency Market prices with FX margin lock and live gross margin.</span>
               </button>
               <button type="button" class="ry-cap-btn" role="tab" id="tab-discounts" aria-selected="false" aria-controls="panel-discounts" data-tab="discounts">
-                <span class="ry-cap-title" data-i18n="tab_discounts_title">Auto Discounts &amp; Bulk Tags</span>
-                <span class="ry-cap-desc" data-i18n="tab_discounts_desc">Create native Shopify automatic discounts and bulk-tag collections from one filter set.</span>
+                <span class="ry-cap-title" data-i18n="tab_discounts_title">Discounts, Badges &amp; Bulk Tags</span>
+                <span class="ry-cap-desc" data-i18n="tab_discounts_desc">Run automatic, Buy X Get Y, and code discounts with 22-language storefront badges and bulk tags.</span>
               </button>
             </div>
 
@@ -278,7 +278,7 @@
               <div class="ry-panel-head">
                 <div>
                   <h3 class="ry-h3" data-i18n="p_mkt_h3">Shopify Markets Pricing &amp; Live Unit Cost</h3>
-                  <p class="ry-panel-copy" data-i18n="p_mkt_copy">Adjust regional market catalog prices and update inventory item unit costs without leaving the editor, with real-time gross margin calculation.</p>
+                  <p class="ry-panel-copy" data-i18n="p_mkt_copy">Adjust multi-currency regional catalog prices with FX margin lock and update inventory unit costs without leaving the editor, with real-time gross margin checks.</p>
                 </div>
               </div>
 
@@ -327,19 +327,19 @@
               </div>
             </div>
 
-            <!-- Panel 4: Auto Discounts & Bulk Tags -->
+            <!-- Panel 4: Discounts, Badges & Bulk Tags -->
             <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-discounts" aria-labelledby="tab-discounts">
               <div class="ry-panel-head">
                 <div>
-                  <h3 class="ry-h3" data-i18n="p_disc_h3">Automatic Discounts &amp; Collection Tagging</h3>
-                  <p class="ry-panel-copy" data-i18n="p_disc_copy">Pair catalog markdowns with native checkout automatic discounts and product tags from the same saved filter query.</p>
+                  <h3 class="ry-h3" data-i18n="p_disc_h3">Discount Campaigns, Storefront Badges &amp; Bulk Tags</h3>
+                  <p class="ry-panel-copy" data-i18n="p_disc_copy">Pair catalog markdowns with automatic, Buy X Get Y, and code discounts, 22-language storefront sale badges and countdown timers, and bulk product tags.</p>
                 </div>
               </div>
 
               <ul class="ry-spec-list">
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s1">Creates native Shopify automatic product discounts with start/end timestamps.</span>
+                  <span data-i18n="p_disc_s1">Launch automatic, Buy X Get Y, and discount code campaigns with scheduled start/end times.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
@@ -351,7 +351,7 @@
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s4">Cleanly deactivates or deletes promo discounts when the campaign finishes.</span>
+                  <span data-i18n="p_disc_s4">Display storefront sale badges &amp; countdown timers in 22 languages with EU 30-day badge sync.</span>
                 </li>
               </ul>
             </div>
@@ -411,9 +411,9 @@
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_per_job">Variants per batch</td>
                   <td data-col="free">50</td>
-                  <td data-col="growth">1,000</td>
-                  <td class="col-pro" data-col="pro">2,500</td>
-                  <td data-col="scale">5,000</td>
+                  <td data-col="growth">2,000</td>
+                  <td class="col-pro" data-col="pro">5,000</td>
+                  <td data-col="scale">15,000</td>
                 </tr>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_edits">Monthly edits</td>
@@ -423,18 +423,32 @@
                   <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_sales">Active scheduled sales</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_sales">Active scheduled flash sales</td>
                   <td class="ry-no" data-col="free">—</td>
                   <td data-col="growth">10</td>
                   <td class="col-pro" data-col="pro">20</td>
                   <td data-col="scale">50</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_discounts">Auto product discounts</td>
-                  <td class="ry-no" data-col="free">—</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_discounts">Discount campaigns (Auto, Buy X Get Y &amp; codes)</td>
+                  <td data-col="free" data-i18n="val_disc_free">1 basic code</td>
                   <td data-col="growth">10</td>
                   <td class="col-pro" data-col="pro">20</td>
                   <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_widgets">Storefront sale badges &amp; countdown timers (22 languages)</td>
+                  <td class="ry-yes" data-col="free" data-i18n="val_included">Included</td>
+                  <td class="ry-yes" data-col="growth" data-i18n="val_included">Included</td>
+                  <td class="col-pro ry-yes" data-col="pro" data-i18n="val_included">Included</td>
+                  <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_margin_audit">1-click margin audit fixes, drift alerts &amp; EU 30-day badge sync</td>
+                  <td data-col="free" data-i18n="val_scan_only">Scan only</td>
+                  <td class="ry-yes" data-col="growth" data-i18n="val_included">Included</td>
+                  <td class="col-pro ry-yes" data-col="pro" data-i18n="val_included">Included</td>
+                  <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
                 </tr>
                 <tr>
                   <td class="ry-feature-label" data-i18n="pm_f_snapshots">Rollback snapshots &amp; retention</td>
@@ -444,14 +458,14 @@
                   <td data-col="scale" data-i18n="val_snap_scale">Unlimited · 25 batches · 90 days</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_sync">Weekly recurrence &amp; new-product sync</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_sync">Weekly recurrence &amp; new-product auto-sync</td>
                   <td class="ry-no" data-col="free">—</td>
                   <td class="ry-no" data-col="growth">—</td>
                   <td class="col-pro ry-yes" data-col="pro" data-i18n="val_included">Included</td>
                   <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_markets">Shopify Markets &amp; live unit cost</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_markets">Shopify Markets multi-currency, FX margin lock &amp; bulk unit cost</td>
                   <td class="ry-no" data-col="free">—</td>
                   <td class="ry-no" data-col="growth">—</td>
                   <td class="col-pro ry-no" data-col="pro">—</td>
@@ -496,7 +510,7 @@
                 <p class="ry-sub ry-studio-sub" data-i18n="studio_tag">Focused Shopify operational apps under one system.</p>
               </div>
             </div>
-            <p class="ry-lead" data-i18n="studio_lead">Each Inkbevel app solves one repeatable catalog or order workflow with fast previews, strict rate-limit handling, and reversible logs.</p>
+            <p class="ry-lead" data-i18n="studio_lead">Each Inkbevel app solves one repeatable store workflow with live previews, built-in safeguards, and instant rollback.</p>
             <div class="ry-studio-cta">
               <a class="ry-btn ry-btn-primary ry-btn-sm" href="./demo/" data-i18n="cta_launch_sandbox">Launch Price Sandbox</a>
               <a class="ry-btn ry-btn-secondary ry-btn-sm" href="mailto:support@inkbevel.com" data-i18n="cta_contact">Contact Studio</a>
@@ -512,7 +526,7 @@
               </svg>
               <div>
                 <div class="ry-roster-name">Inkbevel Bulk Editor</div>
-                <div class="ry-roster-desc" data-i18n="app1_desc">Bulk price &amp; tag editor, weekly flash sales, Markets pricing, unit cost editor, and 1-click rollback.</div>
+                <div class="ry-roster-desc" data-i18n="app1_desc">Bulk price &amp; tag editor, weekly flash sales, 22-language storefront badges, margin audit fixes, Markets FX lock, and 1-click rollback.</div>
               </div>
               <span class="ry-status-tag ry-status-live" data-i18n="status_live">Live</span>
             </div>
