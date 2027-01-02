@@ -132,6 +132,7 @@ export interface PriceRule extends NetCostAssumptions {
   rounding: CharmRounding;
   marginFloorPct?: number | null;
   marginFloorMode?: MarginFloorMode;
+  includeDiscountStacking?: boolean;
   unitCostOp?: 'keep' | 'set' | 'adjust_pct';
   unitCostValue?: number;
 }
@@ -318,4 +319,94 @@ export interface ShopSession {
   usageMonth?: string | null;
   monthlyRevertCount?: number;
   revertUsageMonth?: string | null;
+}
+
+export type MarginAuditDiscountKind = 'product' | 'order' | 'shipping' | 'bxgy';
+export type MarginAuditDiscountType = 'automatic' | 'code';
+export type MarginAuditRounding = 'none' | '99';
+export type MarginAuditRiskStatus = 'loss' | 'below_floor' | 'missing_cost' | 'healthy';
+
+export interface StoreDiscount {
+  id: string;
+  title: string;
+  code?: string | null;
+  kind: MarginAuditDiscountKind;
+  type: MarginAuditDiscountType;
+  status: 'ACTIVE' | 'SCHEDULED' | 'EXPIRED';
+  startsAt: string | null;
+  endsAt: string | null;
+  valueType: 'percentage' | 'amount' | 'free_shipping' | 'bxgy';
+  value: number;
+  valueCurrency?: string | null;
+  valueLabel: string;
+  allItems: boolean;
+  productIds: string[];
+  variantIds: string[];
+  collectionIds: string[];
+  combinesWith: {
+    productDiscounts: boolean;
+    orderDiscounts: boolean;
+    shippingDiscounts: boolean;
+  };
+}
+
+export interface StackedDiscountContribution {
+  id: string;
+  title: string;
+  code?: string;
+  kind: MarginAuditDiscountKind;
+  type: MarginAuditDiscountType;
+  valueLabel: string;
+  discountAmount: number;
+}
+
+export interface MarginAuditAssumptions {
+  feePct: number;
+  fixedFee: number;
+  shippingCost: number;
+  minMarginPct: number;
+  includeScheduled: boolean;
+  rounding: MarginAuditRounding;
+}
+
+export interface MarginAuditItem {
+  variantId: string;
+  productId: string;
+  title: string;
+  variantTitle: string;
+  sku: string;
+  price: number;
+  compareAtPrice: number | null;
+  unitCost: number | null;
+  currency: string;
+  effectiveCheckoutPrice: number;
+  stackedDiscountTotal: number;
+  shippingAbsorbed: number;
+  paymentFee: number;
+  netProfit: number | null;
+  netMarginPct: number | null;
+  worstCaseStack: StackedDiscountContribution[];
+  bxgyWarnings: string[];
+  riskStatus: MarginAuditRiskStatus;
+  recommendedSafePrice: number | null;
+}
+
+export interface MarginAuditSummary {
+  totalVariants: number;
+  lossCount: number;
+  belowFloorCount: number;
+  missingCostCount: number;
+  healthyCount: number;
+  worstUnitLoss: number;
+  activeDiscountCount: number;
+  combinableDiscountCount: number;
+}
+
+export interface MarginAuditScanResult {
+  scannedAt: string;
+  currencyCode: string;
+  assumptions: MarginAuditAssumptions;
+  summary: MarginAuditSummary;
+  discounts: StoreDiscount[];
+  items: MarginAuditItem[];
 }

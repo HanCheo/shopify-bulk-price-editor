@@ -422,3 +422,117 @@ html {
   padding: 8px 14px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
 }
+
+/* Margin Audit KPI strip & discount stack cards */
+.audit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .audit-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .audit-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.audit-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+}
+
+.audit-kpi-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #5c5f62;
+  line-height: 1.3;
+}
+
+.audit-kpi-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: #1a1a1a;
+}
+
+.audit-kpi-meta {
+  font-size: 0.75rem;
+  color: #616161;
+  line-height: 1.35;
+}
+
+.audit-tone-critical {
+  color: #b51225;
+}
+
+.audit-tone-warning {
+  color: #8a4b00;
+}
+
+.audit-tone-success {
+  color: #166534;
+}
+
+.audit-discount-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.audit-discount-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fafafa;
+}
+
+.audit-code-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #ebebeb;
+  color: #1a1a1a;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.audit-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.audit-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.audit-search-box {
+  min-width: 220px;
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+
+.audit-stack-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}

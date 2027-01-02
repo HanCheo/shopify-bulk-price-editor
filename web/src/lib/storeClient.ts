@@ -4,14 +4,24 @@ import {
   createSeedJobs,
   createSeedMarkets,
   createSeedSchedules,
+  createSeedStoreDiscounts,
 } from '../data/sandboxCatalog';
 import { detectUiLocale } from './i18n';
 import {
+  autoDiscountToStoreDiscount,
+  evaluateVariantWithDiscounts,
+  normalizeMarginAuditAssumptions,
+  runClientMarginAudit,
+  type MarginAuditScanOptions,
+} from './marginAuditEngine';
+import {
+  clampToCharmFloor,
   computeMarketPriceSnapshot,
   computePriceChange,
   computeTagChange,
   filterVariants,
   getFilterCollections,
+  normalizeCompareAt,
   summarizeAutoDiscount,
   summarizeFilter,
   summarizeMarketPriceRule,
@@ -23,9 +33,11 @@ import type {
   AutoDiscount,
   BillingInterval,
   BillingTier,
+  CollectionMembershipMap,
   CreateAutoDiscountInput,
   FilterSpec,
   JobRuleConfig,
+  MarginAuditScanResult,
   MarketCatalogInfo,
   MarketPriceRule,
   PlanKey,
@@ -35,6 +47,8 @@ import type {
   ProductHistoryEntry,
   ProductVariant,
   ScheduledSale,
+  SnapshotItem,
+  StoreDiscount,
   TagRule,
 } from '../types';
 
@@ -691,7 +705,88 @@ export async function runBulkPriceEdit(
 
   const sb = loadSandbox();
   const currencyCode = current?.currencyCode || 'USD';
-  const snapshots = params.targets.map((v) => computePriceChange(v, params.rule, currencyCode));
+  const sandboxDiscounts = params.rule.includeDiscountStacking
+    ? getSandboxStoreDiscounts(sb, currencyCode)
+    : [];
+  const snapshots = params.targets.map((v) => {
+    const baseDiff = computePriceChange(v, params.rule, currencyCode);
+    if (
+      !params.rule.includeDiscountStacking ||
+      !params.rule.marginFloorPct ||
+      params.rule.marginFloorPct <= 0 ||
+      baseDiff.newCost === null
+    ) {
+      return baseDiff;
+    }
+    const audit = evaluateVariantWithDiscounts(
+      v,
+      sandboxDiscounts,
+      {
+        feePct: params.rule.paymentFeePct ?? 0,
+        fixedFee: (params.rule.paymentFeeFixed ?? 0) + (params.rule.shippingCost ?? 0),
+        shippingCost: 0,
+        minMarginPct: params.rule.marginFloorPct,
+        includeScheduled: false,
+        rounding: 'none',
+      },
+      currencyCode,
+      undefined,
+      baseDiff.unclampedPrice ?? baseDiff.newPrice,
+      baseDiff.newCost,
+    );
+    const unclamped = baseDiff.unclampedPrice ?? baseDiff.newPrice;
+    if (audit.recommendedSafePrice === null) {
+      return {
+        ...baseDiff,
+        newPrice: v.price,
+        newCompareAt: v.compareAtPrice,
+        newCost: v.unitCost,
+        guardrail: 'skipped' as const,
+      };
+    }
+    if (unclamped >= audit.recommendedSafePrice - 1e-6) {
+      return baseDiff;
+    }
+    if (params.rule.marginFloorMode === 'skip') {
+      return {
+        ...baseDiff,
+        newPrice: v.price,
+        newCompareAt: v.compareAtPrice,
+        newCost: v.unitCost,
+        guardrail: 'skipped' as const,
+      };
+    }
+    const clampedPrice = clampToCharmFloor(
+      audit.recommendedSafePrice,
+      params.rule.rounding,
+      currencyCode,
+    );
+    const newCompareAt = normalizeCompareAt(
+      params.rule.compareAtMode === 'move_current'
+        ? v.price > clampedPrice
+          ? v.price
+          : v.compareAtPrice
+        : params.rule.compareAtMode === 'clear'
+          ? null
+          : params.rule.compareAtMode === 'add_pct'
+            ? clampToCharmFloor(
+                clampedPrice * (1 + (params.rule.compareAtPct ?? 25) / 100),
+                params.rule.rounding,
+                currencyCode,
+              )
+            : v.compareAtPrice,
+      clampedPrice,
+      params.rule.compareAtMode,
+      params.rule.rounding,
+      currencyCode,
+    );
+    return {
+      ...baseDiff,
+      newPrice: clampedPrice,
+      newCompareAt,
+      guardrail: 'clamped' as const,
+    };
+  });
   const byId = new Map(snapshots.map((s) => [s.variantId, s]));
   sb.variants = sb.variants.map((v) => {
     const s = byId.get(v.id);
@@ -1289,4 +1384,183 @@ export async function cancelSubscription(
     alreadyFree: Boolean(data.alreadyFree),
     workspace,
   };
+}
+
+function getSandboxStoreDiscounts(sb: SandboxState, currencyCode = 'USD'): StoreDiscount[] {
+  const base = createSeedStoreDiscounts();
+  const extra = sb.discounts ?? createSeedDiscounts();
+  const merged = [...base];
+  const seen = new Set(merged.map((d) => d.id));
+  for (const d of extra) {
+    if (d.id === 'gid://shopify/DiscountAutomaticNode/9001') continue;
+    if (d.status !== 'ACTIVE' && d.status !== 'SCHEDULED') continue;
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    merged.push(autoDiscountToStoreDiscount(d, currencyCode));
+  }
+  return merged;
+}
+
+export async function fetchMarginAuditDiscounts(
+  includeScheduled = false,
+): Promise<{
+  discounts: StoreDiscount[];
+  collectionMembership: CollectionMembershipMap;
+  currencyCode: string;
+}> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const qs = new URLSearchParams({
+      shop,
+      ...(includeScheduled ? { includeScheduled: '1' } : {}),
+    });
+    const res = await apiFetch(`/api/margin-audit/discounts?${qs.toString()}`);
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as {
+      discounts: StoreDiscount[];
+      collectionMembership: CollectionMembershipMap;
+      currencyCode: string;
+    };
+  }
+  const sb = loadSandbox();
+  const all = getSandboxStoreDiscounts(sb, 'USD');
+  const discounts = includeScheduled
+    ? all
+    : all.filter((d) => d.status === 'ACTIVE');
+  return {
+    discounts,
+    collectionMembership: { byCollectionId: {}, titleByCollectionId: {} },
+    currencyCode: 'USD',
+  };
+}
+
+export async function scanMarginAudit(
+  options: MarginAuditScanOptions = {},
+  current?: WorkspaceSnapshot | null,
+): Promise<MarginAuditScanResult> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/margin-audit/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, ...options }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as MarginAuditScanResult;
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const discounts = getSandboxStoreDiscounts(sb, currencyCode);
+  return runClientMarginAudit(sb.variants, discounts, options, currencyCode);
+}
+
+export async function applySafeFloorPrices(
+  params: {
+    variantIds: string[];
+    options: MarginAuditScanOptions;
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<{ workspace: WorkspaceSnapshot; appliedCount: number; skippedCount: number }> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/margin-audit/apply-safe-prices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shop,
+        variantIds: params.variantIds,
+        ...params.options,
+      }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as { appliedCount: number; skippedCount: number };
+    const workspace = await refreshWorkspace(current, ['products', 'jobs', 'billing']);
+    return {
+      workspace,
+      appliedCount: data.appliedCount,
+      skippedCount: data.skippedCount,
+    };
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const assumptions = normalizeMarginAuditAssumptions(params.options);
+  const discounts = getSandboxStoreDiscounts(sb, currencyCode);
+  const scan = runClientMarginAudit(sb.variants, discounts, assumptions, currencyCode);
+
+  const variantById = new Map(sb.variants.map((v) => [v.id, v]));
+  const auditById = new Map(scan.items.map((item) => [item.variantId, item]));
+  const uniqueIds = Array.from(new Set(params.variantIds));
+
+  const snapshots: SnapshotItem[] = [];
+  let skippedCount = 0;
+  for (const variantId of uniqueIds) {
+    const variant = variantById.get(variantId);
+    const audit = auditById.get(variantId);
+    if (
+      !variant ||
+      !audit ||
+      audit.recommendedSafePrice === null ||
+      audit.recommendedSafePrice <= variant.price + 1e-6
+    ) {
+      skippedCount += 1;
+      continue;
+    }
+    const newPrice = audit.recommendedSafePrice;
+    const newCompareAt = normalizeCompareAt(
+      variant.compareAtPrice,
+      newPrice,
+      'keep',
+      assumptions.rounding,
+      currencyCode,
+    );
+    snapshots.push({
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice: variant.price,
+      newPrice,
+      unclampedPrice: variant.price,
+      guardrail: 'clamped',
+      prevCompareAt: variant.compareAtPrice,
+      newCompareAt,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+    });
+  }
+
+  if (snapshots.length === 0) {
+    throw new ApiError(
+      'None of the selected variants require a price increase to meet the target margin floor.',
+      400,
+    );
+  }
+
+  const byId = new Map(snapshots.map((s) => [s.variantId, s]));
+  sb.variants = sb.variants.map((v) => {
+    const s = byId.get(v.id);
+    return s ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt } : v;
+  });
+
+  const job: PriceJob = {
+    id: `job_${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'price',
+    title: `Safe Floor Prices (Min ${assumptions.minMarginPct}% net margin)`,
+    ruleSummary: `Discount-stacking safe floor · min ${assumptions.minMarginPct}% net margin (fee ${assumptions.feePct}%+${assumptions.fixedFee}${assumptions.shippingCost > 0 ? `, ship ${assumptions.shippingCost}` : ''}${assumptions.rounding === '99' ? ', .99' : ''})`,
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: true,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    snapshots,
+  };
+  sb.jobs.unshift(job);
+  saveSandbox(sb);
+  const workspace = await loadWorkspace();
+  return { workspace, appliedCount: snapshots.length, skippedCount };
 }

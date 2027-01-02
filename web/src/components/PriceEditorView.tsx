@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../lib/i18n';
+import { evaluateVariantWithDiscounts } from '../lib/marginAuditEngine';
 import {
   calcMarginPct,
+  clampToCharmFloor,
   computePriceChange,
   downloadCsv,
   filterVariants,
@@ -10,6 +12,7 @@ import {
   getFilterCollections,
   hasNetCosts,
   isZeroDecimalCurrency,
+  normalizeCompareAt,
   summarizeFilter,
   summarizePriceRule,
   summarizeTagRule,
@@ -20,7 +23,9 @@ import {
   saveUserPresets,
   type UserPricePreset,
 } from '../lib/rulePresets';
+import { fetchMarginAuditDiscounts } from '../lib/storeClient';
 import type {
+  CollectionMembershipMap,
   FilterSpec,
   JobRuleConfig,
   LoadedEditorDraft,
@@ -28,6 +33,7 @@ import type {
   PriceJob,
   PriceRule,
   ProductVariant,
+  StoreDiscount,
   TagRule,
 } from '../types';
 import { ConfirmModal } from './ConfirmModal';
@@ -77,6 +83,7 @@ const DEFAULT_RULE: PriceRule = {
   rounding: '99',
   marginFloorPct: 25,
   marginFloorMode: 'clamp',
+  includeDiscountStacking: false,
   paymentFeePct: 0,
   paymentFeeFixed: 0,
   shippingCost: 0,
@@ -150,6 +157,13 @@ export function PriceEditorView({
   >('default');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [historyProduct, setHistoryProduct] = useState<ProductHistoryTarget | null>(null);
+  const [storeDiscounts, setStoreDiscounts] = useState<StoreDiscount[]>([]);
+  const [collectionMembership, setCollectionMembership] = useState<CollectionMembershipMap>({
+    byCollectionId: {},
+    titleByCollectionId: {},
+  });
+  const [loadingDiscounts, setLoadingDiscounts] = useState(false);
+  const [discountsLoaded, setDiscountsLoaded] = useState(false);
 
   // Lightweight saved rule presets
   const [presets, setPresets] = useState<UserPricePreset[]>(() => loadUserPresets(shop));
@@ -159,6 +173,28 @@ export function PriceEditorView({
   useEffect(() => {
     setPresets(loadUserPresets(shop));
   }, [shop]);
+
+  useEffect(() => {
+    if (!rule.includeDiscountStacking || discountsLoaded) return;
+    let cancelled = false;
+    setLoadingDiscounts(true);
+    void fetchMarginAuditDiscounts(false)
+      .then((res) => {
+        if (cancelled) return;
+        setStoreDiscounts(res.discounts);
+        setCollectionMembership(res.collectionMembership);
+        setDiscountsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setDiscountsLoaded(true);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDiscounts(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rule.includeDiscountStacking, discountsLoaded]);
 
   function applyConfigToEditor(cfg: JobRuleConfig, title?: string) {
     if (cfg.filter) {
@@ -279,10 +315,98 @@ export function PriceEditorView({
     profitProtected,
     missingCostCount,
   } = useMemo(() => {
+    const stackingActive = Boolean(rule.includeDiscountStacking) && storeDiscounts.length > 0;
     const items = filtered.map((v) => {
-      const diff = computePriceChange(v, rule, currencyCode);
-      const mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
-      return { variant: v, diff, mAfter };
+      let diff = computePriceChange(v, rule, currencyCode);
+      let mAfter = calcMarginPct(diff.newPrice, diff.newCost, netCosts);
+      let stackedDiscountTotal = 0;
+
+      if (stackingActive) {
+        const unclamped = diff.unclampedPrice ?? diff.newPrice;
+        const evalAssumptions = {
+          feePct: netCosts.paymentFeePct,
+          fixedFee: netCosts.paymentFeeFixed + netCosts.shippingCost,
+          shippingCost: 0,
+          minMarginPct: rule.marginFloorPct ?? 0,
+          includeScheduled: false,
+          rounding: 'none' as const,
+        };
+        if (marginFloorEnabled && diff.newCost !== null && !invalidNetFloor) {
+          const floorEval = evaluateVariantWithDiscounts(
+            v,
+            storeDiscounts,
+            evalAssumptions,
+            currencyCode,
+            collectionMembership,
+            unclamped,
+            diff.newCost,
+          );
+          if (floorEval.recommendedSafePrice === null) {
+            diff = {
+              ...diff,
+              newPrice: v.price,
+              newCompareAt: v.compareAtPrice,
+              newCost: v.unitCost,
+              guardrail: 'skipped',
+            };
+          } else if (unclamped < floorEval.recommendedSafePrice - 1e-6) {
+            if (rule.marginFloorMode === 'skip') {
+              diff = {
+                ...diff,
+                newPrice: v.price,
+                newCompareAt: v.compareAtPrice,
+                newCost: v.unitCost,
+                guardrail: 'skipped',
+              };
+            } else {
+              const clampedPrice = clampToCharmFloor(
+                floorEval.recommendedSafePrice,
+                rule.rounding,
+                currencyCode,
+              );
+              const rawCompareAt =
+                rule.compareAtMode === 'move_current'
+                  ? v.price > clampedPrice
+                    ? v.price
+                    : v.compareAtPrice
+                  : rule.compareAtMode === 'clear'
+                    ? null
+                    : rule.compareAtMode === 'add_pct'
+                      ? clampToCharmFloor(
+                          clampedPrice * (1 + (rule.compareAtPct || 25) / 100),
+                          rule.rounding,
+                          currencyCode,
+                        )
+                      : v.compareAtPrice;
+              diff = {
+                ...diff,
+                newPrice: clampedPrice,
+                newCompareAt: normalizeCompareAt(
+                  rawCompareAt,
+                  clampedPrice,
+                  rule.compareAtMode,
+                  rule.rounding,
+                  currencyCode,
+                ),
+                guardrail: 'clamped',
+              };
+            }
+          }
+        }
+        const postEval = evaluateVariantWithDiscounts(
+          v,
+          storeDiscounts,
+          evalAssumptions,
+          currencyCode,
+          collectionMembership,
+          diff.newPrice,
+          diff.newCost,
+        );
+        mAfter = postEval.netMarginPct;
+        stackedDiscountTotal = postEval.stackedDiscountTotal;
+      }
+
+      return { variant: v, diff, mAfter, stackedDiscountTotal };
     });
     let neg = 0;
     let prot = 0;
@@ -306,7 +430,17 @@ export function PriceEditorView({
       profitProtected: saved,
       missingCostCount: missingCost,
     };
-  }, [filtered, selectedIds, rule, netCosts, currencyCode]);
+  }, [
+    filtered,
+    selectedIds,
+    rule,
+    netCosts,
+    currencyCode,
+    storeDiscounts,
+    collectionMembership,
+    marginFloorEnabled,
+    invalidNetFloor,
+  ]);
 
   const sortedPreviews = useMemo(() => {
     if (sortBy === 'default') return previews;
@@ -639,6 +773,34 @@ export function PriceEditorView({
                       }
                     />
                   </div>
+                )}
+
+                <PolarisCheckbox
+                  id="rule-discount-stacking"
+                  label={t(
+                    'Include active store discounts (worst-case stacking)',
+                    '활성 스토어 할인 중첩 반영 (최악 조건)',
+                  )}
+                  checked={Boolean(rule.includeDiscountStacking)}
+                  onChange={(checked) =>
+                    setRule({ ...rule, includeDiscountStacking: checked })
+                  }
+                />
+
+                {rule.includeDiscountStacking && (
+                  <s-text color="subdued">
+                    {loadingDiscounts
+                      ? t('Loading active store discounts…', '활성 스토어 할인 불러오는 중…')
+                      : storeDiscounts.length > 0
+                        ? t(
+                            `${storeDiscounts.length} active store discount(s) factored into preview margin & floor clamping.`,
+                            `활성 스토어 할인 ${storeDiscounts.length}개를 미리보기 마진과 하한 보호에 반영 중입니다.`,
+                          )
+                        : t(
+                            'No active store discounts found; preview uses base prices.',
+                            '활성 스토어 할인이 없어 기본 판매가 기준으로 계산합니다.',
+                          )}
+                  </s-text>
                 )}
 
                 <s-box padding="small" background="subdued" borderRadius="base" border="base">
@@ -1023,14 +1185,18 @@ export function PriceEditorView({
                     <s-table-header format="numeric">{t('Delta', '변동')}</s-table-header>
                     <s-table-header format="currency">{t('Compare-At', '비교 가격')}</s-table-header>
                     <s-table-header format="numeric">
-                      {netActive ? t('Net Margin %', '순마진율 %') : t('Margin %', '마진율 %')}
+                      {rule.includeDiscountStacking
+                        ? t('Stacked Margin %', '중첩 후 마진 %')
+                        : netActive
+                          ? t('Net Margin %', '순마진율 %')
+                          : t('Margin %', '마진율 %')}
                     </s-table-header>
                     <s-table-header>{t('Guardrail', '가드레일')}</s-table-header>
                     <s-table-header>{t('History', '이력')}</s-table-header>
                   </s-table-header-row>
 
                   <s-table-body>
-                    {visiblePreviews.map(({ variant, diff, mAfter }) => {
+                    {visiblePreviews.map(({ variant, diff, mAfter, stackedDiscountTotal }) => {
                       const delta = diff.newPrice - diff.prevPrice;
                       const deltaPct = diff.prevPrice > 0 ? (delta / diff.prevPrice) * 100 : 0;
                       const isNeg = mAfter !== null && mAfter < 0;
@@ -1123,12 +1289,19 @@ export function PriceEditorView({
                           </s-table-cell>
 
                           <s-table-cell>
-                            <s-text
-                              tone={isNeg ? 'critical' : isBelowFloor ? 'warning' : 'neutral'}
-                              fontVariantNumeric="tabular-nums"
-                            >
-                              {mAfter !== null ? `${mAfter.toFixed(1)}%` : '—'}
-                            </s-text>
+                            <div className="audit-stack-cell">
+                              <s-text
+                                tone={isNeg ? 'critical' : isBelowFloor ? 'warning' : 'neutral'}
+                                fontVariantNumeric="tabular-nums"
+                              >
+                                {mAfter !== null ? `${mAfter.toFixed(1)}%` : '—'}
+                              </s-text>
+                              {rule.includeDiscountStacking && stackedDiscountTotal > 0 && (
+                                <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                                  -{formatMoney(stackedDiscountTotal, currencyCode)}
+                                </s-text>
+                              )}
+                            </div>
                           </s-table-cell>
 
                           <s-table-cell>
