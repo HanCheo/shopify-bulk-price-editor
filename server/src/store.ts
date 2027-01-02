@@ -789,9 +789,13 @@ function createFirestoreStore(): Store {
         await commitDeletes(snapSnap.docs.map((d) => d.ref));
       }
 
-      const orphanChunks = await db.collectionGroup('chunks').where('shop', '==', shop).get();
-      if (orphanChunks.docs.length > 0) {
-        await commitDeletes(orphanChunks.docs.map((d) => d.ref));
+      try {
+        const orphanChunks = await db.collectionGroup('chunks').where('shop', '==', shop).get();
+        if (orphanChunks.docs.length > 0) {
+          await commitDeletes(orphanChunks.docs.map((d) => d.ref));
+        }
+      } catch (err) {
+        console.warn('[store] deleteShop orphan chunk cleanup skipped:', err);
       }
 
       const schedSnap = await db.collection('schedules').where('shop', '==', shop).get();
@@ -974,14 +978,22 @@ function createFirestoreStore(): Store {
       const snapDoc = await snapRef.get();
       if (snapDoc.exists) {
         const revertedExpiresAt = Timestamp.fromMillis(Date.now() + REVERTED_GRACE_MS);
-        await snapRef.update({ expiresAt: revertedExpiresAt });
+        try {
+          await snapRef.update({ expiresAt: revertedExpiresAt });
+        } catch (err) {
+          if (!isFirestoreNotFound(err)) throw err;
+        }
         const chunkRefs = await snapRef.collection('chunks').listDocuments();
         for (let i = 0; i < chunkRefs.length; i += FIRESTORE_BATCH_LIMIT) {
           const batch = db.batch();
           for (const ref of chunkRefs.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
             batch.update(ref, { expiresAt: revertedExpiresAt });
           }
-          await batch.commit();
+          try {
+            await batch.commit();
+          } catch (err) {
+            if (!isFirestoreNotFound(err)) throw err;
+          }
         }
       }
     },
