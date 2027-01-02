@@ -79,12 +79,14 @@ export function createDemoCatalog(): ProductVariant[] {
   const out: ProductVariant[] = [];
   seeds.forEach(([title, vendor, productType, collections, tags, price, compareAtPrice, unitCost, variants], pIdx) => {
     const productId = `gid://shopify/Product/${1000 + pIdx}`;
+    const handle = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const imageUrl = demoThumbDataUri(productType, pIdx);
     variants.forEach((variantTitle, vIdx) => {
       const id = `gid://shopify/ProductVariant/${5000 + pIdx * 10 + vIdx}`;
       out.push({
         id,
         productId,
+        handle,
         productTitle: title,
         variantTitle,
         sku: `PP-${100 + pIdx}-${vIdx + 1}`,
@@ -95,6 +97,7 @@ export function createDemoCatalog(): ProductVariant[] {
         price,
         compareAtPrice,
         unitCost,
+        inventoryItemId: `gid://shopify/InventoryItem/${8000 + pIdx * 10 + vIdx}`,
         status: pIdx % 7 === 6 ? 'DRAFT' : 'ACTIVE',
         inventoryQuantity: pIdx === 4 && vIdx === 1 ? 0 : ((pIdx * 7 + vIdx * 13) % 45) + 3,
         imageUrl,

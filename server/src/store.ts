@@ -1556,7 +1556,10 @@ function createPgStore(connectionString: string): Store {
       `SELECT job_id, product_id, variant_id, product_title, variant_title,
               prev_price, new_price, prev_compare_at, new_compare_at,
               prev_cost, new_cost, prev_tags, new_tags, inventory_item_id,
-              prev_market_fixed, new_market_fixed
+              prev_market_fixed, new_market_fixed,
+              prev_title, new_title, prev_status, new_status,
+              prev_vendor, new_vendor, prev_product_type, new_product_type,
+              location_id, location_name, prev_inventory, new_inventory
        FROM price_snapshots WHERE job_id = ANY($1::text[])`,
       [jobIds],
     );
@@ -1582,6 +1585,42 @@ function createPgStore(connectionString: string): Store {
         ...(row.new_market_fixed !== null && row.new_market_fixed !== undefined
           ? { newMarketFixed: Boolean(row.new_market_fixed) }
           : {}),
+        ...(row.prev_title !== null && row.prev_title !== undefined
+          ? { prevTitle: String(row.prev_title) }
+          : {}),
+        ...(row.new_title !== null && row.new_title !== undefined
+          ? { newTitle: String(row.new_title) }
+          : {}),
+        ...(row.prev_status !== null && row.prev_status !== undefined
+          ? { prevStatus: row.prev_status as SnapshotItem['prevStatus'] }
+          : {}),
+        ...(row.new_status !== null && row.new_status !== undefined
+          ? { newStatus: row.new_status as SnapshotItem['newStatus'] }
+          : {}),
+        ...(row.prev_vendor !== null && row.prev_vendor !== undefined
+          ? { prevVendor: String(row.prev_vendor) }
+          : {}),
+        ...(row.new_vendor !== null && row.new_vendor !== undefined
+          ? { newVendor: String(row.new_vendor) }
+          : {}),
+        ...(row.prev_product_type !== null && row.prev_product_type !== undefined
+          ? { prevProductType: String(row.prev_product_type) }
+          : {}),
+        ...(row.new_product_type !== null && row.new_product_type !== undefined
+          ? { newProductType: String(row.new_product_type) }
+          : {}),
+        ...(row.location_id !== null && row.location_id !== undefined
+          ? { locationId: String(row.location_id) }
+          : {}),
+        ...(row.location_name !== null && row.location_name !== undefined
+          ? { locationName: String(row.location_name) }
+          : {}),
+        ...(row.prev_inventory !== null && row.prev_inventory !== undefined
+          ? { prevInventory: Number(row.prev_inventory) }
+          : {}),
+        ...(row.new_inventory !== null && row.new_inventory !== undefined
+          ? { newInventory: Number(row.new_inventory) }
+          : {}),
       });
       map.set(row.job_id, list);
     }
@@ -1598,9 +1637,9 @@ function createPgStore(connectionString: string): Store {
       const values: unknown[] = [];
       const placeholders: string[] = [];
       chunk.forEach((s, idx) => {
-        const base = idx * 16;
+        const base = idx * 28;
         placeholders.push(
-          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16})`,
+          `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14},$${base + 15},$${base + 16},$${base + 17},$${base + 18},$${base + 19},$${base + 20},$${base + 21},$${base + 22},$${base + 23},$${base + 24},$${base + 25},$${base + 26},$${base + 27},$${base + 28})`,
         );
         values.push(
           jobId,
@@ -1619,6 +1658,18 @@ function createPgStore(connectionString: string): Store {
           s.inventoryItemId ?? null,
           s.prevMarketFixed ?? null,
           s.newMarketFixed ?? null,
+          s.prevTitle ?? null,
+          s.newTitle ?? null,
+          s.prevStatus ?? null,
+          s.newStatus ?? null,
+          s.prevVendor ?? null,
+          s.newVendor ?? null,
+          s.prevProductType ?? null,
+          s.newProductType ?? null,
+          s.locationId ?? null,
+          s.locationName ?? null,
+          s.prevInventory ?? null,
+          s.newInventory ?? null,
         );
       });
       await client.query(
@@ -1626,7 +1677,10 @@ function createPgStore(connectionString: string): Store {
            job_id, product_id, variant_id, product_title, variant_title,
            prev_price, new_price, prev_compare_at, new_compare_at,
            prev_cost, new_cost, prev_tags, new_tags, inventory_item_id,
-           prev_market_fixed, new_market_fixed
+           prev_market_fixed, new_market_fixed,
+           prev_title, new_title, prev_status, new_status,
+           prev_vendor, new_vendor, prev_product_type, new_product_type,
+           location_id, location_name, prev_inventory, new_inventory
          ) VALUES ${placeholders.join(',')}`,
         values,
       );

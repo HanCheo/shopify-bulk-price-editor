@@ -9,7 +9,9 @@ import type {
   PlanKey,
   PlanLimits,
   ProductVariant,
+  ShopifyLocation,
 } from './types.js';
+import { MissingScopeError } from './types.js';
 
 const API_VERSION = '2026-01';
 const TOKEN_REFRESH_BUFFER_MS = 60_000;
@@ -38,7 +40,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     monthlyPrice: 9.99,
     annualPrice: 84,
     trialDays: 0,
-    maxVariantsPerJob: 1000,
+    maxVariantsPerJob: 2000,
     monthlyVariantLimit: null,
     maxMonthlyReverts: null,
     maxActiveSchedules: 10,
@@ -49,14 +51,14 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     allowMarketPrices: false,
     maxSnapshotJobs: 10,
     snapshotRetentionDays: 30,
-    maxSnapshotRows: 10000,
+    maxSnapshotRows: 20000,
   },
   pro: {
     name: 'Inkbevel Bulk Editor Pro',
     monthlyPrice: 19.99,
     annualPrice: 168,
     trialDays: 0,
-    maxVariantsPerJob: 2500,
+    maxVariantsPerJob: 5000,
     monthlyVariantLimit: null,
     maxMonthlyReverts: null,
     maxActiveSchedules: 20,
@@ -67,14 +69,14 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     allowMarketPrices: false,
     maxSnapshotJobs: 15,
     snapshotRetentionDays: 60,
-    maxSnapshotRows: 37500,
+    maxSnapshotRows: 75000,
   },
   scale: {
     name: 'Inkbevel Bulk Editor Scale',
     monthlyPrice: 39.99,
     annualPrice: 336,
     trialDays: 0,
-    maxVariantsPerJob: 5000,
+    maxVariantsPerJob: 15000,
     monthlyVariantLimit: null,
     maxMonthlyReverts: null,
     maxActiveSchedules: 50,
@@ -85,7 +87,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     allowMarketPrices: true,
     maxSnapshotJobs: 25,
     snapshotRetentionDays: 90,
-    maxSnapshotRows: 125000,
+    maxSnapshotRows: 375000,
   },
 };
 
@@ -504,6 +506,7 @@ export async function fetchShopifyProducts(
         pageInfo { hasNextPage endCursor }
         nodes {
           id
+          handle
           title
           vendor
           productType
@@ -602,6 +605,7 @@ export async function fetchShopifyProducts(
 
   interface ProductNode {
     id: string;
+    handle: string;
     title: string;
     vendor: string;
     productType: string;
@@ -649,6 +653,7 @@ export async function fetchShopifyProducts(
     out.push({
       id: v.id,
       productId: p.id,
+      handle: p.handle,
       productTitle: p.title,
       variantTitle: v.title,
       sku: v.sku ?? '',
@@ -881,6 +886,249 @@ export async function pushShopifyProductTags(
       onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
     }
   });
+}
+
+export function detectMissingScope(err: unknown, fallbackScope: string): MissingScopeError | null {
+  if (err instanceof MissingScopeError) return err;
+  const isAccessDeniedCode =
+    err instanceof ShopifyGraphqlError && err.codes.includes('ACCESS_DENIED');
+  const message = err instanceof Error ? err.message : String(err);
+  const mentionsAccessDenied =
+    isAccessDeniedCode || /access denied|missing.*scope|read_locations|write_inventory|read_inventory/i.test(message);
+  if (!mentionsAccessDenied) return null;
+  let scope = fallbackScope;
+  if (/read_locations|locations/i.test(message)) scope = 'read_locations';
+  else if (/write_inventory/i.test(message)) scope = 'write_inventory';
+  else if (/read_inventory/i.test(message)) scope = 'read_inventory';
+  return new MissingScopeError(
+    `Missing Shopify scope (${scope}). Re-authorize Inkbevel Bulk Editor after deploying updated app scopes.`,
+    scope,
+  );
+}
+
+export async function pushShopifyProductCatalogUpdates(
+  shop: string,
+  accessToken: string,
+  updates: Array<{
+    productId: string;
+    title?: string;
+    status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+    vendor?: string;
+    productType?: string;
+  }>,
+  onProductApplied?: (productId: string) => void,
+): Promise<void> {
+  const mutation = `
+    mutation ProductUpdate($product: ProductUpdateInput!) {
+      productUpdate(product: $product) {
+        product { id }
+        userErrors { field message }
+      }
+    }
+  `;
+  const active = updates.filter(
+    (u) =>
+      u.title !== undefined ||
+      u.status !== undefined ||
+      u.vendor !== undefined ||
+      u.productType !== undefined,
+  );
+  await runConcurrent(active, MUTATION_CONCURRENCY, async (u) => {
+    const product: Record<string, unknown> = { id: u.productId };
+    if (u.title !== undefined) product.title = u.title;
+    if (u.status !== undefined) product.status = u.status;
+    if (u.vendor !== undefined) product.vendor = u.vendor;
+    if (u.productType !== undefined) product.productType = u.productType;
+    const res = await shopifyGraphql<{
+      productUpdate: { userErrors: Array<{ field?: string[]; message: string }> };
+    }>(shop, accessToken, mutation, { product });
+    const errs = res.productUpdate.userErrors;
+    if (errs.length > 0) {
+      throw new Error(errs.map((e) => e.message).join('; '));
+    }
+    onProductApplied?.(u.productId);
+  });
+}
+
+export async function fetchShopifyLocations(
+  shop: string,
+  accessToken: string,
+): Promise<ShopifyLocation[]> {
+  const query = `
+    query FetchLocations {
+      locations(first: 20) {
+        nodes {
+          id
+          name
+          isActive
+        }
+      }
+    }
+  `;
+  try {
+    const data = await shopifyGraphql<{
+      locations: { nodes: Array<{ id: string; name: string; isActive: boolean }> };
+    }>(shop, accessToken, query);
+    return (data.locations?.nodes ?? []).map((loc) => ({
+      id: loc.id,
+      name: loc.name,
+      isActive: Boolean(loc.isActive),
+    }));
+  } catch (err) {
+    const missing = detectMissingScope(err, 'read_locations');
+    if (missing) throw missing;
+    throw err;
+  }
+}
+
+export async function fetchShopifyInventoryAtLocation(
+  shop: string,
+  accessToken: string,
+  locationId: string,
+  inventoryItemIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const uniqueIds = Array.from(new Set(inventoryItemIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return out;
+  const query = `
+    query FetchInventoryLevels($ids: [ID!]!, $locationId: ID!) {
+      nodes(ids: $ids) {
+        ... on InventoryItem {
+          id
+          inventoryLevel(locationId: $locationId) {
+            quantities(names: ["available"]) {
+              name
+              quantity
+            }
+          }
+        }
+      }
+    }
+  `;
+  try {
+    for (let i = 0; i < uniqueIds.length; i += 100) {
+      const batch = uniqueIds.slice(i, i + 100);
+      const data = await shopifyGraphql<{
+        nodes: Array<{
+          id?: string;
+          inventoryLevel?: {
+            quantities?: Array<{ name: string; quantity: number }>;
+          } | null;
+        } | null>;
+      }>(shop, accessToken, query, { ids: batch, locationId });
+      for (const node of data.nodes ?? []) {
+        if (!node?.id) continue;
+        const avail = node.inventoryLevel?.quantities?.find((q) => q.name === 'available');
+        if (avail && Number.isFinite(avail.quantity)) {
+          out.set(node.id, avail.quantity);
+        }
+      }
+    }
+    return out;
+  } catch (err) {
+    const missing = detectMissingScope(err, 'read_locations');
+    if (missing) throw missing;
+    throw err;
+  }
+}
+
+export async function pushShopifyInventorySetQuantities(
+  shop: string,
+  accessToken: string,
+  locationId: string,
+  items: Array<{ inventoryItemId: string; quantity: number }>,
+  onBatchApplied?: (inventoryItemIds: string[]) => void,
+): Promise<void> {
+  const mutation = `
+    mutation InventorySetQuantities($input: InventorySetQuantitiesInput!) {
+      inventorySetQuantities(input: $input) {
+        userErrors { field message code }
+      }
+    }
+  `;
+  const valid = items.filter((item) => Boolean(item.inventoryItemId));
+  const batches: Array<Array<{ inventoryItemId: string; quantity: number }>> = [];
+  for (let i = 0; i < valid.length; i += 100) {
+    batches.push(valid.slice(i, i + 100));
+  }
+  try {
+    await runConcurrent(batches, MUTATION_CONCURRENCY, async (batch) => {
+      const res = await shopifyGraphql<{
+        inventorySetQuantities: {
+          userErrors: Array<{ field?: string[]; message: string; code?: string }>;
+        };
+      }>(shop, accessToken, mutation, {
+        input: {
+          name: 'available',
+          reason: 'correction',
+          ignoreCompareQuantity: true,
+          quantities: batch.map((b) => ({
+            inventoryItemId: b.inventoryItemId,
+            locationId,
+            quantity: Math.max(0, Math.floor(b.quantity)),
+          })),
+        },
+      });
+      const errs = res.inventorySetQuantities.userErrors;
+      if (errs.length > 0) {
+        throw new Error(errs.map((e) => e.message).join('; '));
+      }
+      onBatchApplied?.(batch.map((b) => b.inventoryItemId));
+    });
+  } catch (err) {
+    const missing = detectMissingScope(err, 'write_inventory');
+    if (missing) throw missing;
+    throw err;
+  }
+}
+
+export async function pushShopifyInventoryAdjustQuantities(
+  shop: string,
+  accessToken: string,
+  locationId: string,
+  changes: Array<{ inventoryItemId: string; delta: number }>,
+  onBatchApplied?: (inventoryItemIds: string[]) => void,
+): Promise<void> {
+  const mutation = `
+    mutation InventoryAdjustQuantities($input: InventoryAdjustQuantitiesInput!) {
+      inventoryAdjustQuantities(input: $input) {
+        userErrors { field message code }
+      }
+    }
+  `;
+  const valid = changes.filter((item) => Boolean(item.inventoryItemId) && item.delta !== 0);
+  const batches: Array<Array<{ inventoryItemId: string; delta: number }>> = [];
+  for (let i = 0; i < valid.length; i += 100) {
+    batches.push(valid.slice(i, i + 100));
+  }
+  try {
+    await runConcurrent(batches, MUTATION_CONCURRENCY, async (batch) => {
+      const res = await shopifyGraphql<{
+        inventoryAdjustQuantities: {
+          userErrors: Array<{ field?: string[]; message: string; code?: string }>;
+        };
+      }>(shop, accessToken, mutation, {
+        input: {
+          name: 'available',
+          reason: 'correction',
+          changes: batch.map((b) => ({
+            inventoryItemId: b.inventoryItemId,
+            locationId,
+            delta: Math.trunc(b.delta),
+          })),
+        },
+      });
+      const errs = res.inventoryAdjustQuantities.userErrors;
+      if (errs.length > 0) {
+        throw new Error(errs.map((e) => e.message).join('; '));
+      }
+      onBatchApplied?.(batch.map((b) => b.inventoryItemId));
+    });
+  } catch (err) {
+    const missing = detectMissingScope(err, 'write_inventory');
+    if (missing) throw missing;
+    throw err;
+  }
 }
 
 export async function createShopifySubscription(

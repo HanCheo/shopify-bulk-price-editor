@@ -67,9 +67,9 @@ Unlimited live price & net-margin previews plus up to 50 variants/job, 3 monthly
 | Plan | Monthly (USD) | Annual (USD) | Trial | Key Limits & Included Features |
 | --- | ---: | ---: | --- | --- |
 | **Inkbevel Bulk Editor Free** | `$0/mo` | `$0/yr` | None (Free forever) | Unlimited live price & net-margin previews, up to 50 variants/job, 3 monthly edits, 1 rollback/mo (1 snapshot, 7-day retention), net-margin floor guardrail (payment fees + shipping) & bulk tag editor (0 scheduled sales / 0 auto discounts) |
-| **Inkbevel Bulk Editor Growth** | `$9.99/mo` | `$84/yr` (`$7.00/mo`, save 30%) | None | Up to 1,000 variants/job, unlimited monthly edits, up to 10 active flash sales with auto-revert, up to 10 automatic product discounts, 10 rollback snapshots (30-day retention, unlimited rollbacks), saved rule presets & net-margin guardrail |
-| **Inkbevel Bulk Editor Pro** *(Recommended)* | `$19.99/mo` | `$168/yr` (`$14.00/mo`, save 30%) | None | Up to 2,500 variants/job, unlimited monthly edits, up to 20 active flash sales with auto-revert, up to 20 automatic product discounts, weekly recurring schedules & new-product auto-sync, 15 rollback snapshots (60-day retention, unlimited rollbacks) |
-| **Inkbevel Bulk Editor Scale** | `$39.99/mo` | `$336/yr` (`$28.00/mo`, save 30%) | None | Up to 5,000 variants/job, unlimited monthly edits, up to 50 active flash sales with auto-revert, unlimited automatic product discounts, Shopify Markets multi-currency price editor, bulk unit cost & net-margin editor, 25 rollback snapshots (90-day retention, unlimited rollbacks) |
+| **Inkbevel Bulk Editor Growth** | `$9.99/mo` | `$84/yr` (`$7.00/mo`, save 30%) | None | Up to 2,000 variants/job, unlimited monthly edits, up to 10 active flash sales with auto-revert, up to 10 automatic product discounts, 10 rollback snapshots (30-day retention, unlimited rollbacks), saved rule presets & net-margin guardrail |
+| **Inkbevel Bulk Editor Pro** *(Recommended)* | `$19.99/mo` | `$168/yr` (`$14.00/mo`, save 30%) | None | Up to 5,000 variants/job, unlimited monthly edits, up to 20 active flash sales with auto-revert, up to 20 automatic product discounts, weekly recurring schedules & new-product auto-sync, 15 rollback snapshots (60-day retention, unlimited rollbacks) |
+| **Inkbevel Bulk Editor Scale** | `$39.99/mo` | `$336/yr` (`$28.00/mo`, save 30%) | None | Up to 15,000 variants/job, unlimited monthly edits, up to 50 active flash sales with auto-revert, unlimited automatic product discounts, Shopify Markets multi-currency price editor, bulk unit cost & net-margin editor, 25 rollback snapshots (90-day retention, unlimited rollbacks) |
 
 ### Pricing Card Feature Bullets (4 per Plan)
 
@@ -80,19 +80,19 @@ Unlimited live price & net-margin previews plus up to 50 variants/job, 3 monthly
 - Net-margin floor guardrail & bulk tag editor
 
 **Inkbevel Bulk Editor Growth (`$9.99/mo` or `$84/yr`, `0` trial):**
-- Up to 1,000 variants/job & unlimited monthly edits
+- Up to 2,000 variants/job & unlimited monthly edits
 - Up to 10 active flash sales with auto-revert
 - Up to 10 automatic product discounts
 - 10 rollback snapshots (30-day retention) & saved presets
 
 **Inkbevel Bulk Editor Pro (`$19.99/mo` or `$168/yr`, `0` trial):**
-- Up to 2,500 variants/job & unlimited monthly edits
+- Up to 5,000 variants/job & unlimited monthly edits
 - Up to 20 flash sales & 20 automatic product discounts
 - Weekly recurring schedules & new-product auto-sync
 - 15 rollback snapshots (60-day retention, unlimited rollbacks)
 
 **Inkbevel Bulk Editor Scale (`$39.99/mo` or `$336/yr`, `0` trial):**
-- Up to 5,000 variants/job & unlimited monthly edits
+- Up to 15,000 variants/job & unlimited monthly edits
 - Up to 50 flash sales & unlimited automatic discounts
 - Shopify Markets multi-currency & unit cost editor
 - 25 rollback snapshots (90-day retention, unlimited rollbacks)

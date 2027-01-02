@@ -170,6 +170,48 @@ export function RollbackHistoryView({
       }
     }
     const safeSlug = job.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (job.kind === 'catalog') {
+      downloadCsv(
+        `inkbevel-snapshot-${safeSlug}.csv`,
+        [
+          'Product',
+          'Prev Title',
+          'Applied Title',
+          'Prev Status',
+          'Applied Status',
+          'Prev Vendor',
+          'Applied Vendor',
+          'Prev Product Type',
+          'Applied Product Type',
+        ],
+        snapshots.map((s) => [
+          s.productTitle,
+          s.prevTitle ?? s.productTitle,
+          s.newTitle ?? s.productTitle,
+          s.prevStatus ?? '',
+          s.newStatus ?? '',
+          s.prevVendor ?? '',
+          s.newVendor ?? '',
+          s.prevProductType ?? '',
+          s.newProductType ?? '',
+        ]),
+      );
+      return;
+    }
+    if (job.kind === 'inventory') {
+      downloadCsv(
+        `inkbevel-snapshot-${safeSlug}.csv`,
+        ['Product', 'Variant', 'Location', 'Prev Quantity', 'Applied Quantity'],
+        snapshots.map((s) => [
+          s.productTitle,
+          s.variantTitle,
+          s.locationName ?? s.locationId ?? '',
+          s.prevInventory ?? '',
+          s.newInventory ?? '',
+        ]),
+      );
+      return;
+    }
     if (job.kind === 'tags') {
       downloadCsv(
         `inkbevel-snapshot-${safeSlug}.csv`,
@@ -465,6 +507,32 @@ export function RollbackHistoryView({
                                     {entry.prevTags.join(', ') || '—'} →{' '}
                                     <strong>{entry.newTags.join(', ') || '—'}</strong>
                                   </s-text>
+                                ) : entry.jobKind === 'inventory' ? (
+                                  <s-text fontVariantNumeric="tabular-nums">
+                                    {entry.locationName ? `${entry.locationName}: ` : ''}
+                                    {entry.prevInventory ?? 0} →{' '}
+                                    <strong>{entry.newInventory ?? 0}</strong>
+                                  </s-text>
+                                ) : entry.jobKind === 'catalog' ? (
+                                  <s-text>
+                                    {[
+                                      entry.newTitle && entry.newTitle !== entry.prevTitle
+                                        ? `${t('Title', '제목')}: ${entry.newTitle}`
+                                        : '',
+                                      entry.newStatus && entry.newStatus !== entry.prevStatus
+                                        ? `${entry.prevStatus} → ${entry.newStatus}`
+                                        : '',
+                                      entry.newVendor !== undefined && entry.newVendor !== entry.prevVendor
+                                        ? `${t('Vendor', '공급업체')}: ${entry.newVendor}`
+                                        : '',
+                                      entry.newProductType !== undefined &&
+                                      entry.newProductType !== entry.prevProductType
+                                        ? `${t('Type', '유형')}: ${entry.newProductType}`
+                                        : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ') || '—'}
+                                  </s-text>
                                 ) : (
                                   <s-text fontVariantNumeric="tabular-nums">
                                     {formatMoney(entry.prevPrice, curr)} →{' '}
@@ -568,7 +636,13 @@ export function RollbackHistoryView({
                               ? t('Bulk tags', '대량 태그')
                               : job.kind === 'market_price'
                                 ? t('Market prices', '마켓 가격')
-                                : t('Bulk price', '대량 가격')}
+                                : job.kind === 'csv_import'
+                                  ? t('CSV import', 'CSV 가져오기')
+                                  : job.kind === 'catalog'
+                                    ? t('Catalog edit', '카탈로그 편집')
+                                    : job.kind === 'inventory'
+                                      ? t('Inventory', '재고 수량')
+                                      : t('Bulk price', '대량 가격')}
                         </s-badge>
                         <s-badge tone={job.status === 'applied' ? 'success' : 'neutral'}>
                           {job.status === 'applied' ? t('Applied', '적용됨') : t('Reverted', '복원됨')}
@@ -690,6 +764,23 @@ export function RollbackHistoryView({
                                   <s-table-header>{t('Previous Tags', '이전 태그')}</s-table-header>
                                   <s-table-header>{t('Applied Tags', '적용된 태그')}</s-table-header>
                                 </>
+                              ) : job.kind === 'catalog' ? (
+                                <>
+                                  <s-table-header>{t('Title', '제목')}</s-table-header>
+                                  <s-table-header>{t('Status', '상태')}</s-table-header>
+                                  <s-table-header>{t('Vendor', '공급업체')}</s-table-header>
+                                  <s-table-header>{t('Product Type', '상품 유형')}</s-table-header>
+                                </>
+                              ) : job.kind === 'inventory' ? (
+                                <>
+                                  <s-table-header>{t('Location', '위치')}</s-table-header>
+                                  <s-table-header format="numeric">
+                                    {t('Prev Qty', '이전 재고')}
+                                  </s-table-header>
+                                  <s-table-header format="numeric">
+                                    {t('Applied Qty', '적용 재고')}
+                                  </s-table-header>
+                                </>
                               ) : (
                                 <>
                                   <s-table-header format="currency">
@@ -756,6 +847,55 @@ export function RollbackHistoryView({
                                               <s-text color="subdued">—</s-text>
                                             )}
                                           </s-stack>
+                                        </s-table-cell>
+                                      </>
+                                    ) : job.kind === 'catalog' ? (
+                                      <>
+                                        <s-table-cell>
+                                          <s-text>
+                                            {s.prevTitle !== s.newTitle
+                                              ? `${s.prevTitle ?? s.productTitle} → ${s.newTitle ?? s.productTitle}`
+                                              : s.productTitle}
+                                          </s-text>
+                                        </s-table-cell>
+                                        <s-table-cell>
+                                          <s-text>
+                                            {s.prevStatus !== s.newStatus
+                                              ? `${s.prevStatus ?? '—'} → ${s.newStatus ?? '—'}`
+                                              : (s.prevStatus ?? '—')}
+                                          </s-text>
+                                        </s-table-cell>
+                                        <s-table-cell>
+                                          <s-text>
+                                            {s.prevVendor !== s.newVendor
+                                              ? `${s.prevVendor ?? '—'} → ${s.newVendor ?? '—'}`
+                                              : (s.prevVendor ?? '—')}
+                                          </s-text>
+                                        </s-table-cell>
+                                        <s-table-cell>
+                                          <s-text>
+                                            {s.prevProductType !== s.newProductType
+                                              ? `${s.prevProductType ?? '—'} → ${s.newProductType ?? '—'}`
+                                              : (s.prevProductType ?? '—')}
+                                          </s-text>
+                                        </s-table-cell>
+                                      </>
+                                    ) : job.kind === 'inventory' ? (
+                                      <>
+                                        <s-table-cell>
+                                          <s-text color="subdued">
+                                            {s.locationName ?? s.locationId ?? '—'}
+                                          </s-text>
+                                        </s-table-cell>
+                                        <s-table-cell>
+                                          <s-text fontVariantNumeric="tabular-nums">
+                                            {s.prevInventory ?? 0}
+                                          </s-text>
+                                        </s-table-cell>
+                                        <s-table-cell>
+                                          <s-text type="strong" fontVariantNumeric="tabular-nums">
+                                            {s.newInventory ?? 0}
+                                          </s-text>
                                         </s-table-cell>
                                       </>
                                     ) : (

@@ -152,7 +152,13 @@ export function ProductHistoryModal({
                               ? t('Bulk tags', '대량 태그')
                               : entry.jobKind === 'market_price'
                                 ? t('Market prices', '마켓 가격')
-                                : t('Bulk price', '대량 가격')}
+                                : entry.jobKind === 'csv_import'
+                                  ? t('CSV import', 'CSV 가져오기')
+                                  : entry.jobKind === 'catalog'
+                                    ? t('Catalog edit', '카탈로그 편집')
+                                    : entry.jobKind === 'inventory'
+                                      ? t('Inventory', '재고 수량')
+                                      : t('Bulk price', '대량 가격')}
                         </s-badge>
                         <s-badge tone={entry.jobStatus === 'applied' ? 'success' : 'neutral'}>
                           {entry.jobStatus === 'applied'
@@ -204,6 +210,32 @@ export function ProductHistoryModal({
                         {entry.newTags.length > 0 ? entry.newTags.join(', ') : '—'}
                       </s-text>
                     </s-stack>
+                  ) : entry.jobKind === 'inventory' ? (
+                    <s-text fontVariantNumeric="tabular-nums">
+                      {entry.locationName ? `${entry.locationName} · ` : ''}
+                      {t('Qty', '재고')}: {entry.prevInventory ?? 0} →{' '}
+                      <strong>{entry.newInventory ?? 0}</strong>
+                    </s-text>
+                  ) : entry.jobKind === 'catalog' ? (
+                    <s-text>
+                      {[
+                        entry.newTitle && entry.newTitle !== entry.prevTitle
+                          ? `${t('Title', '제목')}: ${entry.prevTitle} → ${entry.newTitle}`
+                          : '',
+                        entry.newStatus && entry.newStatus !== entry.prevStatus
+                          ? `${t('Status', '상태')}: ${entry.prevStatus} → ${entry.newStatus}`
+                          : '',
+                        entry.newVendor !== undefined && entry.newVendor !== entry.prevVendor
+                          ? `${t('Vendor', '공급업체')}: ${entry.prevVendor} → ${entry.newVendor}`
+                          : '',
+                        entry.newProductType !== undefined &&
+                        entry.newProductType !== entry.prevProductType
+                          ? `${t('Type', '유형')}: ${entry.prevProductType} → ${entry.newProductType}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
+                    </s-text>
                   ) : (
                     <s-stack direction="inline" gap="base" alignItems="center">
                       <s-text fontVariantNumeric="tabular-nums">

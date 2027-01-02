@@ -119,9 +119,21 @@ export class ConflictError extends Error {
   }
 }
 
+export class MissingScopeError extends Error {
+  readonly statusCode = 403;
+  readonly missingScope: string;
+
+  constructor(message: string, missingScope: string) {
+    super(message);
+    this.name = 'MissingScopeError';
+    this.missingScope = missingScope;
+  }
+}
+
 export interface ProductVariant {
   id: string;
   productId: string;
+  handle?: string;
   productTitle: string;
   variantTitle: string;
   sku: string;
@@ -136,6 +148,34 @@ export interface ProductVariant {
   status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
   inventoryQuantity?: number;
   imageUrl?: string | null;
+}
+
+export interface ShopifyLocation {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface CatalogRule {
+  titleOp?: 'keep' | 'prefix' | 'suffix' | 'replace';
+  titleValue?: string;
+  titleFind?: string;
+  titleReplace?: string;
+  status?: '' | 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  vendorOp?: 'keep' | 'set';
+  vendorValue?: string;
+  productTypeOp?: 'keep' | 'set';
+  productTypeValue?: string;
+}
+
+export interface InventoryRule {
+  op: 'set' | 'increase' | 'decrease';
+  value: number;
+}
+
+export interface CsvGuardrailOptions extends NetCostAssumptions {
+  marginFloorPct?: number | null;
+  marginFloorMode?: MarginFloorMode;
 }
 
 export interface FilterSpec {
@@ -264,6 +304,18 @@ export interface SnapshotItem {
   prevMarketFixed?: boolean;
   newMarketFixed?: boolean;
   fxUnavailable?: boolean;
+  prevTitle?: string;
+  newTitle?: string;
+  prevStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  newStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  prevVendor?: string;
+  newVendor?: string;
+  prevProductType?: string;
+  newProductType?: string;
+  locationId?: string;
+  locationName?: string;
+  prevInventory?: number;
+  newInventory?: number;
 }
 
 export interface JobRuleConfig {
@@ -302,12 +354,23 @@ export interface ProductHistoryEntry {
   prevTags: string[];
   newTags: string[];
   guardrail?: SnapshotItem['guardrail'];
+  prevTitle?: string;
+  newTitle?: string;
+  prevStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  newStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  prevVendor?: string;
+  newVendor?: string;
+  prevProductType?: string;
+  newProductType?: string;
+  locationName?: string;
+  prevInventory?: number;
+  newInventory?: number;
 }
 
 export interface PriceJob {
   id: string;
   shop: string;
-  kind: 'price' | 'tags' | 'flash_sale' | 'market_price';
+  kind: 'price' | 'tags' | 'flash_sale' | 'market_price' | 'csv_import' | 'catalog' | 'inventory';
   title: string;
   ruleSummary: string;
   status: 'applied' | 'reverted';

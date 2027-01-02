@@ -27,7 +27,7 @@ ALTER TABLE shops ADD COLUMN IF NOT EXISTS locale_preference TEXT NOT NULL DEFAU
 CREATE TABLE IF NOT EXISTS price_jobs (
   id TEXT PRIMARY KEY,
   shop TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('price', 'tags', 'flash_sale', 'market_price')),
+  kind TEXT NOT NULL CHECK (kind IN ('price', 'tags', 'flash_sale', 'market_price', 'csv_import', 'catalog', 'inventory')),
   title TEXT NOT NULL,
   rule_summary TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('applied', 'reverted')),
@@ -47,7 +47,7 @@ ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS config_json JSONB;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS revert_lease_token TEXT;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS revert_lease_until TIMESTAMPTZ;
 ALTER TABLE price_jobs DROP CONSTRAINT IF EXISTS price_jobs_kind_check;
-ALTER TABLE price_jobs ADD CONSTRAINT price_jobs_kind_check CHECK (kind IN ('price', 'tags', 'flash_sale', 'market_price'));
+ALTER TABLE price_jobs ADD CONSTRAINT price_jobs_kind_check CHECK (kind IN ('price', 'tags', 'flash_sale', 'market_price', 'csv_import', 'catalog', 'inventory'));
 
 CREATE INDEX IF NOT EXISTS idx_price_jobs_shop_created
   ON price_jobs (shop, created_at DESC);
@@ -69,12 +69,36 @@ CREATE TABLE IF NOT EXISTS price_snapshots (
   new_tags JSONB NOT NULL DEFAULT '[]'::jsonb,
   inventory_item_id TEXT,
   prev_market_fixed BOOLEAN,
-  new_market_fixed BOOLEAN
+  new_market_fixed BOOLEAN,
+  prev_title TEXT,
+  new_title TEXT,
+  prev_status TEXT,
+  new_status TEXT,
+  prev_vendor TEXT,
+  new_vendor TEXT,
+  prev_product_type TEXT,
+  new_product_type TEXT,
+  location_id TEXT,
+  location_name TEXT,
+  prev_inventory INTEGER,
+  new_inventory INTEGER
 );
 
 ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS inventory_item_id TEXT;
 ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS prev_market_fixed BOOLEAN;
 ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS new_market_fixed BOOLEAN;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS prev_title TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS new_title TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS prev_status TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS new_status TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS prev_vendor TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS new_vendor TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS prev_product_type TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS new_product_type TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS location_id TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS location_name TEXT;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS prev_inventory INTEGER;
+ALTER TABLE price_snapshots ADD COLUMN IF NOT EXISTS new_inventory INTEGER;
 
 CREATE INDEX IF NOT EXISTS idx_price_snapshots_job
   ON price_snapshots (job_id);

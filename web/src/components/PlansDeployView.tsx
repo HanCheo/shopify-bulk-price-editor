@@ -58,12 +58,12 @@ const TIERS: TierSpec[] = [
     annualMonthlyEq: '$7.00',
     annualBillingNote: ['Billed $84/yr · Save 30%', '연 $84 일시 결제 · 30% 절약'],
     limitSummary: [
-      'Up to 1,000 variants/job · Unlimited monthly edits',
-      '작업당 최대 1,000개 옵션 · 월 수정 무제한',
+      'Up to 2,000 variants/job · Unlimited monthly edits',
+      '작업당 최대 2,000개 옵션 · 월 수정 무제한',
     ],
     recommended: false,
     features: [
-      ['Up to 1,000 variants/job · Unlimited monthly edits', '작업당 최대 1,000개 옵션 · 월 수정 무제한'],
+      ['Up to 2,000 variants/job · Unlimited monthly edits', '작업당 최대 2,000개 옵션 · 월 수정 무제한'],
       ['Up to 10 active flash sales with auto-revert', '자동 복원 타임세일 최대 10개'],
       ['Up to 10 automatic product discounts', '자동 상품 할인 최대 10개'],
       ['10 snapshots · 30-day retention · Unlimited rollbacks', '스냅샷 10개 · 30일 보관 · 무제한 복원'],
@@ -77,12 +77,12 @@ const TIERS: TierSpec[] = [
     annualMonthlyEq: '$14.00',
     annualBillingNote: ['Billed $168/yr · Save 30%', '연 $168 일시 결제 · 30% 절약'],
     limitSummary: [
-      'Up to 2,500 variants/job · Unlimited monthly edits',
-      '작업당 최대 2,500개 옵션 · 월 수정 무제한',
+      'Up to 5,000 variants/job · Unlimited monthly edits',
+      '작업당 최대 5,000개 옵션 · 월 수정 무제한',
     ],
     recommended: true,
     features: [
-      ['Up to 2,500 variants/job · Unlimited monthly edits', '작업당 최대 2,500개 옵션 · 월 수정 무제한'],
+      ['Up to 5,000 variants/job · Unlimited monthly edits', '작업당 최대 5,000개 옵션 · 월 수정 무제한'],
       ['Up to 20 active flash sales with auto-revert', '자동 복원 타임세일 최대 20개'],
       ['Up to 20 automatic product discounts', '자동 상품 할인 최대 20개'],
       ['Weekly recurring schedules & new-product auto-sync', '매주 반복 예약 · 신규 상품 자동 반영'],
@@ -96,12 +96,12 @@ const TIERS: TierSpec[] = [
     annualMonthlyEq: '$28.00',
     annualBillingNote: ['Billed $336/yr · Save 30%', '연 $336 일시 결제 · 30% 절약'],
     limitSummary: [
-      'Up to 5,000 variants/job · Unlimited monthly edits',
-      '작업당 최대 5,000개 옵션 · 월 수정 무제한',
+      'Up to 15,000 variants/job · Unlimited monthly edits',
+      '작업당 최대 15,000개 옵션 · 월 수정 무제한',
     ],
     recommended: false,
     features: [
-      ['Up to 5,000 variants/job · Unlimited monthly edits', '작업당 최대 5,000개 옵션 · 월 수정 무제한'],
+      ['Up to 15,000 variants/job · Unlimited monthly edits', '작업당 최대 15,000개 옵션 · 월 수정 무제한'],
       ['Up to 50 flash sales · Unlimited auto discounts', '타임세일 최대 50개 · 자동 할인 무제한'],
       ['Shopify Markets multi-currency price editor', 'Shopify Markets 다중 통화 가격 편집기'],
       ['Bulk unit cost & net-margin editor', '원가·순마진 일괄 편집'],

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import express from 'express';
+import { previewCsvImport } from './csv.js';
 import {
   activateShopifyAutoDiscount,
   createShopifyAutoDiscount,
@@ -32,12 +33,17 @@ import {
 } from './omnibusLedger.js';
 import {
   activateScheduledSale,
+  applyBulkCatalogJob,
+  applyBulkInventoryJob,
   applyBulkPriceJob,
   applyBulkTagJob,
+  applyCsvImportJob,
   applyMarketPriceJob,
   applySafeFloorPricesJob,
   getActiveWeeklyWindowKey,
   getCatalogForShop,
+  getInventoryLevelsForShop,
+  getLocationsForShop,
   getMarginAuditDiscountsForShop,
   getMarketsForShop,
   getProductHistoryForShop,
@@ -70,6 +76,7 @@ import {
 import { createStore } from './store.js';
 import {
   ConflictError,
+  MissingScopeError,
   PlanLimitError,
   ValidationError,
   parseShopSettingsInput,
@@ -77,8 +84,11 @@ import {
   type AutoDiscount,
   type BillingInterval,
   type BillingTier,
+  type CatalogRule,
   type CreateAutoDiscountInput,
+  type CsvGuardrailOptions,
   type FilterSpec,
+  type InventoryRule,
   type MarginDriftConfig,
   type MarketPriceRule,
   type MarketsMarginLockInput,
@@ -92,7 +102,7 @@ import {
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
 const SCOPES =
   process.env.SCOPES ||
-  'read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts';
+  'read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts';
 const PORT = Number(process.env.PORT) || 8080;
 const WEBHOOK_SYNC_TIMEOUT_MS = 3500;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -280,11 +290,104 @@ function errorStatus(err: unknown): number {
   if (
     err instanceof PlanLimitError ||
     err instanceof ValidationError ||
-    err instanceof ConflictError
+    err instanceof ConflictError ||
+    err instanceof MissingScopeError
   ) {
     return err.statusCode;
   }
   return 500;
+}
+
+function sendApiError(res: express.Response, err: unknown): void {
+  if (err instanceof MissingScopeError) {
+    res.status(403).json({ error: err.message, missingScope: err.missingScope });
+    return;
+  }
+  res.status(errorStatus(err)).json({ error: (err as Error).message });
+}
+
+const VALID_CATALOG_TITLE_OPS = new Set(['keep', 'prefix', 'suffix', 'replace']);
+const VALID_CATALOG_STATUSES = new Set(['', 'ACTIVE', 'DRAFT', 'ARCHIVED']);
+const VALID_INVENTORY_OPS = new Set(['set', 'increase', 'decrease']);
+
+function validateCsvGuardrail(guardrail: unknown): string | null {
+  if (guardrail === undefined || guardrail === null) return null;
+  if (typeof guardrail !== 'object' || Array.isArray(guardrail)) {
+    return 'guardrail must be an object';
+  }
+  const g = guardrail as Record<string, unknown>;
+  const floor = g.marginFloorPct !== undefined && g.marginFloorPct !== null ? g.marginFloorPct : undefined;
+  if (floor !== undefined && (typeof floor !== 'number' || !Number.isFinite(floor) || floor < 0 || floor >= 99)) {
+    return 'marginFloorPct must be a finite number between 0 and 98.99';
+  }
+  const feePct = g.paymentFeePct !== undefined && g.paymentFeePct !== null ? g.paymentFeePct : undefined;
+  if (feePct !== undefined && (typeof feePct !== 'number' || !Number.isFinite(feePct) || feePct < 0 || feePct >= 99)) {
+    return 'paymentFeePct must be a finite number between 0 and 98.99';
+  }
+  if (floor !== undefined && feePct !== undefined && floor + feePct >= 99) {
+    return 'marginFloorPct + paymentFeePct must be less than 99';
+  }
+  if (g.paymentFeeFixed !== undefined && g.paymentFeeFixed !== null) {
+    if (typeof g.paymentFeeFixed !== 'number' || !Number.isFinite(g.paymentFeeFixed) || g.paymentFeeFixed < 0) {
+      return 'paymentFeeFixed must be a non-negative finite number';
+    }
+  }
+  if (g.shippingCost !== undefined && g.shippingCost !== null) {
+    if (typeof g.shippingCost !== 'number' || !Number.isFinite(g.shippingCost) || g.shippingCost < 0) {
+      return 'shippingCost must be a non-negative finite number';
+    }
+  }
+  if (g.marginFloorMode !== undefined && (typeof g.marginFloorMode !== 'string' || !VALID_MARGIN_MODES.has(g.marginFloorMode))) {
+    return 'Invalid marginFloorMode';
+  }
+  return null;
+}
+
+function validateCatalogRule(rule: unknown): string | null {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    return 'Catalog rule object is required';
+  }
+  const r = rule as Record<string, unknown>;
+  const titleOp = (r.titleOp as string | undefined) ?? 'keep';
+  if (!VALID_CATALOG_TITLE_OPS.has(titleOp)) return 'Invalid titleOp';
+  if ((titleOp === 'prefix' || titleOp === 'suffix') && (typeof r.titleValue !== 'string' || !r.titleValue)) {
+    return 'titleValue is required for title prefix or suffix';
+  }
+  if (titleOp === 'replace' && (typeof r.titleFind !== 'string' || !r.titleFind)) {
+    return 'titleFind is required for title find & replace';
+  }
+  if (r.status !== undefined && (typeof r.status !== 'string' || !VALID_CATALOG_STATUSES.has(r.status))) {
+    return 'Invalid product status';
+  }
+  if (r.vendorOp !== undefined && r.vendorOp !== 'keep' && r.vendorOp !== 'set') {
+    return 'Invalid vendorOp';
+  }
+  if (r.productTypeOp !== undefined && r.productTypeOp !== 'keep' && r.productTypeOp !== 'set') {
+    return 'Invalid productTypeOp';
+  }
+  const hasAny =
+    titleOp !== 'keep' ||
+    Boolean(r.status) ||
+    r.vendorOp === 'set' ||
+    r.productTypeOp === 'set';
+  if (!hasAny) {
+    return 'Select at least one catalog field to update';
+  }
+  return null;
+}
+
+function validateInventoryRule(rule: unknown): string | null {
+  if (!rule || typeof rule !== 'object' || Array.isArray(rule)) {
+    return 'Inventory rule object is required';
+  }
+  const r = rule as Record<string, unknown>;
+  if (typeof r.op !== 'string' || !VALID_INVENTORY_OPS.has(r.op)) {
+    return 'Invalid inventory operation';
+  }
+  if (typeof r.value !== 'number' || !Number.isFinite(r.value) || r.value < 0 || !Number.isInteger(r.value)) {
+    return 'Inventory quantity value must be a non-negative integer';
+  }
+  return null;
 }
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -629,6 +732,7 @@ app.use('/api', (req, res, next) => {
 
 // Preserve raw body for Shopify webhook HMAC verification while capping payload size
 app.use('/api/webhooks', express.raw({ type: 'application/json', limit: '1mb' }));
+app.use('/api/csv', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 function isAuthorizedCron(headerValue: string | undefined): boolean {
@@ -1127,7 +1231,152 @@ app.post('/api/jobs/:id/revert', requireEmbeddedSession, asyncHandler(async (req
       res.status(402).json({ error: err.message, code: 'upgrade_required' });
       return;
     }
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
+  }
+}));
+
+app.post('/api/csv/preview', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const { csv, guardrail } = (req.body ?? {}) as {
+    csv?: string;
+    guardrail?: CsvGuardrailOptions;
+  };
+  if (typeof csv !== 'string' || !csv.trim()) {
+    res.status(400).json({ error: 'csv content is required' });
+    return;
+  }
+  const guardrailErr = validateCsvGuardrail(guardrail);
+  if (guardrailErr) {
+    res.status(400).json({ error: guardrailErr });
+    return;
+  }
+  try {
+    const { variants, currencyCode } = await getCatalogForShop(store, shop, sessionToken);
+    const preview = previewCsvImport(variants, csv, guardrail ?? {}, currencyCode);
+    res.json(preview);
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.post('/api/csv/apply', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const { title, csv, guardrail } = (req.body ?? {}) as {
+    title?: string;
+    csv?: string;
+    guardrail?: CsvGuardrailOptions;
+  };
+  if (typeof csv !== 'string' || !csv.trim()) {
+    res.status(400).json({ error: 'csv content is required' });
+    return;
+  }
+  const guardrailErr = validateCsvGuardrail(guardrail);
+  if (guardrailErr) {
+    res.status(400).json({ error: guardrailErr });
+    return;
+  }
+  try {
+    const job = await applyCsvImportJob(store, {
+      shop,
+      title: title?.trim() || 'CSV Bulk Import',
+      csv,
+      guardrail,
+      sessionToken,
+    });
+    res.json({ job });
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.post('/api/catalog/apply', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const { title, filter, rule } = (req.body ?? {}) as {
+    title?: string;
+    filter: FilterSpec;
+    rule: CatalogRule;
+  };
+  const ruleErr = validateCatalogRule(rule);
+  if (ruleErr) {
+    res.status(400).json({ error: ruleErr });
+    return;
+  }
+  try {
+    const job = await applyBulkCatalogJob(store, {
+      shop,
+      title: title?.trim() || 'Bulk Catalog Update',
+      filter: filter ?? {},
+      rule,
+      sessionToken,
+    });
+    res.json({ job });
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.get('/api/locations', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const data = await getLocationsForShop(store, shop, sessionToken);
+    res.json({ shop, ...data });
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.get('/api/inventory/levels', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const locationId = typeof req.query.locationId === 'string' ? req.query.locationId.trim() : '';
+  if (!locationId) {
+    res.status(400).json({ error: 'locationId is required' });
+    return;
+  }
+  try {
+    const data = await getInventoryLevelsForShop(store, shop, locationId, sessionToken);
+    res.json({ shop, locationId, ...data });
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.post('/api/inventory/apply', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const { title, locationId, locationName, filter, rule } = (req.body ?? {}) as {
+    title?: string;
+    locationId?: string;
+    locationName?: string;
+    filter: FilterSpec;
+    rule: InventoryRule;
+  };
+  if (!locationId?.trim()) {
+    res.status(400).json({ error: 'locationId is required' });
+    return;
+  }
+  const ruleErr = validateInventoryRule(rule);
+  if (ruleErr) {
+    res.status(400).json({ error: ruleErr });
+    return;
+  }
+  try {
+    const job = await applyBulkInventoryJob(store, {
+      shop,
+      title: title?.trim() || 'Bulk Inventory Update',
+      locationId: locationId.trim(),
+      locationName,
+      filter: filter ?? {},
+      rule,
+      sessionToken,
+    });
+    res.json({ job });
+  } catch (err) {
+    sendApiError(res, err);
   }
 }));
 
