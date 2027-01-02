@@ -98,7 +98,8 @@
 
   <div
     class="ibw-timer-wrap ibw-align--{{ block.settings.alignment }}"
-    style="--ibw-bg: {{ block.settings.bg_color }}; --ibw-border: {{ block.settings.border_color }}; --ibw-fg: {{ block.settings.text_color }}; --ibw-accent: {{ block.settings.accent_color }}; --ibw-radius: {{ block.settings.corner_radius }}px;"
+    style="{%- if block.settings.bg_color != blank -%}--ibw-bg: {{ block.settings.bg_color }}; {% endif -%}{%- if block.settings.border_color != blank -%}--ibw-border: {{ block.settings.border_color }}; {% endif -%}{%- if block.settings.text_color != blank -%}--ibw-fg: {{ block.settings.text_color }}; {% endif -%}{%- if block.settings.accent_color != blank -%}--ibw-accent: {{ block.settings.accent_color }}; {% endif -%}--ibw-radius: {{ block.settings.corner_radius }}px;"
+    {%- unless request.design_mode %} hidden{%- endunless %}
     data-ibw-countdown
     data-end-datetime="{{ end_datetime | escape }}"
     data-store-tz="{{ 'now' | date: '%z' }}"

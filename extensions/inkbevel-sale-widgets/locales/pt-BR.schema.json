@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "Selo de Promoção e Economia",
+      "name": "Selo Promoção & Economia",
       "settings": {
         "product": {
           "label": "Produto",
@@ -50,7 +50,7 @@
       }
     },
     "countdown_timer": {
-      "name": "Contador Regressivo de Promoção",
+      "name": "Contador de Promoção",
       "settings": {
         "product": {
           "label": "Produto",

@@ -22,3 +22,6 @@ override.tf.json
 
 # GitHub Pages bundle (built in CI)
 pages-dist/
+
+# Local Shopify dev app config
+shopify.app.dev.toml

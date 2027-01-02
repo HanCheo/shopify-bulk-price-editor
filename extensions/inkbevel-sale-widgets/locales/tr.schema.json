@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "İndirim Rozeti ve Tasarruf",
+      "name": "İndirim Rozeti & Tasarruf",
       "settings": {
         "product": {
           "label": "Ürün",

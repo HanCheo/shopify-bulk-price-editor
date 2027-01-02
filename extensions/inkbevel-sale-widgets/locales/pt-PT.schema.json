@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "Etiqueta de Promoção e Poupança",
+      "name": "Etiqueta de Promoção",
       "settings": {
         "product": {
           "label": "Produto",

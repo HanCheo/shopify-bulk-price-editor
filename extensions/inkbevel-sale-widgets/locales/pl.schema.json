@@ -1,7 +1,7 @@
 {
   "blocks": {
     "sale_badge": {
-      "name": "Odznaka promocji i oszczędności",
+      "name": "Odznaka promocji i rabatu",
       "settings": {
         "product": {
           "label": "Produkt",
@@ -50,7 +50,7 @@
       }
     },
     "countdown_timer": {
-      "name": "Licznik odliczający do końca promocji",
+      "name": "Licznik czasu promocji",
       "settings": {
         "product": {
           "label": "Produkt",
