@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 type IconName = NonNullable<JSX.IntrinsicElements['s-icon']['type']>;
 type BannerTone = JSX.IntrinsicElements['s-banner']['tone'];
@@ -513,4 +513,101 @@ export function ProductThumb({
       <s-thumbnail ref={ref as never} src={src} alt={alt} size="small" loading="lazy" />
     </span>
   );
+}
+
+export type PolarisModalElement = HTMLElement & {
+  showOverlay?: () => void;
+  hideOverlay?: () => void;
+};
+
+const MODAL_CLOSE_FALLBACK_MS = 200;
+
+function isPolarisModalOpen(el: HTMLElement): boolean {
+  return (
+    el.hasAttribute('open') ||
+    Boolean(el.shadowRoot?.querySelector('dialog')?.open)
+  );
+}
+
+export function usePolarisModal({
+  id,
+  open,
+  preventClose = false,
+  onClose,
+}: {
+  id?: string;
+  open: boolean;
+  preventClose?: boolean;
+  onClose: () => void;
+}) {
+  const rawId = useId();
+  const modalId = id?.trim() || `inkbevel-modal-${rawId.replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const modalRef = useRef<PolarisModalElement>(null);
+  const openRef = useRef(open);
+  const preventCloseRef = useRef(preventClose);
+  const onCloseRef = useRef(onClose);
+  const wasOpenRef = useRef(false);
+  const notifiedCloseRef = useRef(false);
+
+  openRef.current = open;
+  preventCloseRef.current = preventClose;
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const el = modalRef.current;
+    if (!el) return;
+    if (open) {
+      wasOpenRef.current = true;
+      notifiedCloseRef.current = false;
+      el.showOverlay?.();
+      return;
+    }
+    if (!wasOpenRef.current && !isPolarisModalOpen(el)) return;
+    wasOpenRef.current = false;
+    el.hideOverlay?.();
+
+    const timer = window.setTimeout(() => {
+      if (openRef.current || !isPolarisModalOpen(el)) return;
+      el.shadowRoot?.querySelector('dialog')?.close();
+      el.removeAttribute('open');
+      if (
+        !document.querySelector('s-modal[open]') &&
+        document.body.firstElementChild instanceof HTMLElement &&
+        document.body.firstElementChild.style.overflow === 'hidden'
+      ) {
+        document.body.firstElementChild.style.overflow = '';
+        document.body.firstElementChild.style.height = '';
+      }
+    }, MODAL_CLOSE_FALLBACK_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => {
+    const el = modalRef.current;
+    if (!el) return;
+    const handleHide = () => {
+      if (!openRef.current) return;
+      if (preventCloseRef.current) {
+        queueMicrotask(() => {
+          if (openRef.current && preventCloseRef.current && !isPolarisModalOpen(el)) {
+            el.showOverlay?.();
+          }
+        });
+        return;
+      }
+      if (notifiedCloseRef.current) return;
+      notifiedCloseRef.current = true;
+      onCloseRef.current();
+    };
+    el.addEventListener('hide', handleHide);
+    el.addEventListener('afterhide', handleHide);
+    return () => {
+      el.removeEventListener('hide', handleHide);
+      el.removeEventListener('afterhide', handleHide);
+      if (openRef.current) el.hideOverlay?.();
+    };
+  }, []);
+
+  return { modalId, modalRef };
 }

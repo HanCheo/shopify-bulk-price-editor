@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatDateTime, useLocale } from '../lib/i18n';
 import { formatMoney } from '../lib/priceEngine';
 import { fetchProductHistory } from '../lib/storeClient';
 import type { JobRuleConfig, PriceJob, ProductHistoryEntry } from '../types';
-import { PolarisBanner, ProductThumb } from './PolarisPrimitives';
+import { PolarisBanner, ProductThumb, usePolarisModal } from './PolarisPrimitives';
 
 export interface ProductHistoryTarget {
   productId: string;
@@ -13,6 +13,7 @@ export interface ProductHistoryTarget {
 }
 
 interface Props {
+  id?: string;
   product: ProductHistoryTarget | null;
   currencyCode: string;
   onClose: () => void;
@@ -23,48 +24,24 @@ interface Props {
   }) => void;
 }
 
-type ModalEl = HTMLElement & {
-  showOverlay?: () => void;
-  hideOverlay?: () => void;
-};
-
 export function ProductHistoryModal({
+  id,
   product,
   currencyCode,
   onClose,
   onLoadConfig,
 }: Props) {
   const { lang, t } = useLocale();
-  const modalRef = useRef<ModalEl>(null);
-  const openRef = useRef(false);
-  const onCloseRef = useRef(onClose);
-  openRef.current = product !== null;
-  onCloseRef.current = onClose;
+  const { modalId, modalRef } = usePolarisModal({
+    id,
+    open: product !== null,
+    onClose,
+  });
 
   const [entries, setEntries] = useState<ProductHistoryEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-
-  useEffect(() => {
-    const el = modalRef.current;
-    if (!el) return;
-    if (product) {
-      el.showOverlay?.();
-    } else {
-      el.hideOverlay?.();
-    }
-  }, [product]);
-
-  useEffect(() => {
-    const el = modalRef.current;
-    if (!el) return;
-    const handleHide = () => {
-      if (openRef.current) onCloseRef.current();
-    };
-    el.addEventListener('hide', handleHide);
-    return () => el.removeEventListener('hide', handleHide);
-  }, []);
 
   useEffect(() => {
     if (!product) {
@@ -96,7 +73,7 @@ export function ProductHistoryModal({
   return (
     <s-modal
       ref={modalRef as never}
-      id="product-history-modal"
+      id={modalId}
       size="large"
       heading={
         product
