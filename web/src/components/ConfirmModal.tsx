@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
 import { useLocale } from '../lib/i18n';
-import { PolarisBanner } from './PolarisPrimitives';
+import { PolarisBanner, usePolarisModal } from './PolarisPrimitives';
 
 interface Props {
+  id?: string;
   open: boolean;
   title: string;
   summaryLines: string[];
@@ -16,12 +16,8 @@ interface Props {
   onCancel: () => void;
 }
 
-type ModalEl = HTMLElement & {
-  showOverlay?: () => void;
-  hideOverlay?: () => void;
-};
-
 export function ConfirmModal({
+  id,
   open,
   title,
   summaryLines,
@@ -35,34 +31,15 @@ export function ConfirmModal({
   onCancel,
 }: Props) {
   const { t } = useLocale();
-  const modalRef = useRef<ModalEl>(null);
-  const openRef = useRef(open);
-  const onCancelRef = useRef(onCancel);
-  openRef.current = open;
-  onCancelRef.current = onCancel;
-
-  useEffect(() => {
-    const el = modalRef.current;
-    if (!el) return;
-    if (open) {
-      el.showOverlay?.();
-    } else {
-      el.hideOverlay?.();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    const el = modalRef.current;
-    if (!el) return;
-    const handleHide = () => {
-      if (openRef.current) onCancelRef.current();
-    };
-    el.addEventListener('hide', handleHide);
-    return () => el.removeEventListener('hide', handleHide);
-  }, []);
+  const { modalId, modalRef } = usePolarisModal({
+    id,
+    open,
+    preventClose: loading,
+    onClose: onCancel,
+  });
 
   return (
-    <s-modal ref={modalRef as never} heading={title}>
+    <s-modal ref={modalRef as never} id={modalId} heading={title}>
       <s-stack direction="block" gap="base">
         {errorText && (
           <PolarisBanner tone="critical">
@@ -92,7 +69,9 @@ export function ConfirmModal({
         slot="secondary-actions"
         variant="secondary"
         disabled={loading || undefined}
-        onClick={onCancel}
+        onClick={() => {
+          if (!loading) onCancel();
+        }}
       >
         {t('Cancel', '취소')}
       </s-button>
