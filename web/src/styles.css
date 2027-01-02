@@ -1133,49 +1133,6 @@ html {
   padding-top: 2px;
 }
 
-.home-external-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.25;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-
-.home-external-btn:focus-visible {
-  outline: 2px solid #005bd3;
-  outline-offset: 2px;
-}
-
-.home-external-btn--primary {
-  background: #303030;
-  color: #ffffff;
-  border: 1px solid #303030;
-}
-
-.home-external-btn--primary:hover {
-  background: #1a1a1a;
-  border-color: #1a1a1a;
-}
-
-.home-external-btn--secondary {
-  background: #ffffff;
-  color: #1a1a1a;
-  border: 1px solid rgba(0, 0, 0, 0.18);
-}
-
-.home-external-btn--secondary:hover {
-  background: #f7f7f7;
-  border-color: rgba(0, 0, 0, 0.28);
-}
-
 .home-sandbox-note {
   font-size: 0.8125rem;
   line-height: 1.45;

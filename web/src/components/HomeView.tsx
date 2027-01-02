@@ -553,35 +553,25 @@ export function HomeView({
 
                     {!isDemoShop && saleBadgeEditorUrl && countdownTimerEditorUrl ? (
                       <div className="home-setup-actions">
-                        <a
+                        <s-button
+                          variant={nextPendingStep === 'step3' ? 'primary' : 'secondary'}
                           href={saleBadgeEditorUrl}
                           target="_blank"
-                          rel="noopener noreferrer"
-                          className={`home-external-btn ${
-                            nextPendingStep === 'step3'
-                              ? 'home-external-btn--primary'
-                              : 'home-external-btn--secondary'
-                          }`}
+                          icon="external"
                         >
-                          <span>
-                            {t(
-                              'Add Sale Badge in Theme Editor',
-                              '테마 편집기에서 세일 배지 추가',
-                            )}
-                          </span>
-                          <s-icon type="external" size="small" />
-                        </a>
-                        <a
+                          {t(
+                            'Add Sale Badge in Theme Editor',
+                            '테마 편집기에서 세일 배지 추가',
+                          )}
+                        </s-button>
+                        <s-button
+                          variant="secondary"
                           href={countdownTimerEditorUrl}
                           target="_blank"
-                          rel="noopener noreferrer"
-                          className="home-external-btn home-external-btn--secondary"
+                          icon="external"
                         >
-                          <span>
-                            {t('Add Countdown Timer', '카운트다운 타이머 추가')}
-                          </span>
-                          <s-icon type="external" size="small" />
-                        </a>
+                          {t('Add Countdown Timer', '카운트다운 타이머 추가')}
+                        </s-button>
                       </div>
                     ) : (
                       <s-stack direction="block" gap="small-200">
