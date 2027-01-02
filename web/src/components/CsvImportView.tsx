@@ -61,6 +61,7 @@ export function CsvImportView({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [resultTab, setResultTab] = useState<'matched' | 'unmatched'>('matched');
   const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
+  const [unmatchedVisibleCount, setUnmatchedVisibleCount] = useState(PREVIEW_PAGE_SIZE);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const guardrail = useMemo<CsvGuardrailOptions>(() => {
@@ -109,6 +110,7 @@ export function CsvImportView({
           if (cancelled) return;
           setPreview(res);
           setVisibleCount(PREVIEW_PAGE_SIZE);
+          setUnmatchedVisibleCount(PREVIEW_PAGE_SIZE);
           if (res.matchedCount === 0 && res.unmatchedCount > 0) {
             setResultTab('unmatched');
           }
@@ -244,6 +246,10 @@ export function CsvImportView({
 
   const visibleMatched = preview ? preview.matched.slice(0, visibleCount) : [];
   const remainingMatched = preview ? Math.max(0, preview.matched.length - visibleMatched.length) : 0;
+  const visibleUnmatched = preview ? preview.unmatched.slice(0, unmatchedVisibleCount) : [];
+  const remainingUnmatched = preview
+    ? Math.max(0, preview.unmatched.length - visibleUnmatched.length)
+    : 0;
 
   return (
     <div className="ink-split">
@@ -531,28 +537,52 @@ export function CsvImportView({
                     </s-paragraph>
                   </s-box>
                 ) : (
-                  <s-table variant="auto">
-                    <s-table-header-row>
-                      <s-table-header>{t('Row', '행')}</s-table-header>
-                      <s-table-header listSlot="primary">{t('Identifier', '식별자')}</s-table-header>
-                      <s-table-header>{t('Reason', '사유')}</s-table-header>
-                    </s-table-header-row>
-                    <s-table-body>
-                      {preview.unmatched.slice(0, PREVIEW_PAGE_SIZE).map((row) => (
-                        <s-table-row key={`${row.rowNumber}:${row.identifier}`}>
-                          <s-table-cell>
-                            <s-text fontVariantNumeric="tabular-nums">#{row.rowNumber}</s-text>
-                          </s-table-cell>
-                          <s-table-cell>
-                            <s-text type="strong">{row.identifier}</s-text>
-                          </s-table-cell>
-                          <s-table-cell>
-                            <s-text tone="critical">{row.reason}</s-text>
-                          </s-table-cell>
-                        </s-table-row>
-                      ))}
-                    </s-table-body>
-                  </s-table>
+                  <>
+                    <s-table variant="auto">
+                      <s-table-header-row>
+                        <s-table-header>{t('Row', '행')}</s-table-header>
+                        <s-table-header listSlot="primary">{t('Identifier', '식별자')}</s-table-header>
+                        <s-table-header>{t('Reason', '사유')}</s-table-header>
+                      </s-table-header-row>
+                      <s-table-body>
+                        {visibleUnmatched.map((row) => (
+                          <s-table-row key={`${row.rowNumber}:${row.identifier}`}>
+                            <s-table-cell>
+                              <s-text fontVariantNumeric="tabular-nums">#{row.rowNumber}</s-text>
+                            </s-table-cell>
+                            <s-table-cell>
+                              <s-text type="strong">{row.identifier}</s-text>
+                            </s-table-cell>
+                            <s-table-cell>
+                              <s-text tone="critical">{row.reason}</s-text>
+                            </s-table-cell>
+                          </s-table-row>
+                        ))}
+                      </s-table-body>
+                    </s-table>
+
+                    {preview.unmatched.length > PREVIEW_PAGE_SIZE && (
+                      <div className="table-footer-bar">
+                        <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                          {t(
+                            `Showing ${visibleUnmatched.length} of ${preview.unmatched.length} loaded rows`,
+                            `로드된 ${preview.unmatched.length}개 중 ${visibleUnmatched.length}개 표시`,
+                          )}
+                        </s-text>
+                        {remainingUnmatched > 0 && (
+                          <s-button
+                            variant="secondary"
+                            onClick={() => setUnmatchedVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                          >
+                            {t(
+                              `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingUnmatched)})`,
+                              `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingUnmatched)})`,
+                            )}
+                          </s-button>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )
               ) : (
                 <>
