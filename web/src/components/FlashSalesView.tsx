@@ -66,6 +66,9 @@ interface Props {
   onOpenPlans: () => void;
 }
 
+const PREVIEW_INITIAL_SIZE = 15;
+const PREVIEW_PAGE_SIZE = 50;
+
 const COMMON_TIMEZONES = [
   'UTC',
   'America/New_York',
@@ -111,6 +114,7 @@ export function FlashSalesView({
   );
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [visibleCount, setVisibleCount] = useState(PREVIEW_INITIAL_SIZE);
   const [scheduleType, setScheduleType] = useState<'once' | 'weekly'>('once');
   const [timezone, setTimezone] = useState(localTz);
   const [weeklyDays, setWeeklyDays] = useState<number[]>([5, 6]);
@@ -181,6 +185,14 @@ export function FlashSalesView({
       missingCostCount: missingCost,
     };
   }, [targets, rule, currencyCode, netCosts]);
+
+  const visiblePreviews = previewItems.slice(0, visibleCount);
+  const remainingCount = Math.max(0, previewItems.length - visiblePreviews.length);
+
+  function handleFilterChange(next: FilterSpec) {
+    setFilter(next);
+    setVisibleCount(PREVIEW_INITIAL_SIZE);
+  }
 
   const omnibusViolationCount = useMemo(() => {
     if (!omnibusCheckEnabled || !omnibusLedger || omnibusLedger.records.length === 0) return 0;
@@ -654,9 +666,15 @@ export function FlashSalesView({
                     filtered={filtered}
                     selectedIds={selectedIds}
                     filter={filter}
-                    onChange={setFilter}
-                    onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
-                    onClearSelection={() => setSelectedIds(new Set())}
+                    onChange={handleFilterChange}
+                    onSelectAllFiltered={() => {
+                      setSelectedIds(new Set(filtered.map((v) => v.id)));
+                      setVisibleCount(PREVIEW_INITIAL_SIZE);
+                    }}
+                    onClearSelection={() => {
+                      setSelectedIds(new Set());
+                      setVisibleCount(PREVIEW_INITIAL_SIZE);
+                    }}
                   />
                   <div className="table-meta-bar">
                     <s-text color="subdued" fontVariantNumeric="tabular-nums">
@@ -733,7 +751,7 @@ export function FlashSalesView({
                     </s-table-header-row>
 
                     <s-table-body>
-                      {previewItems.slice(0, 15).map(({ variant, diff, mAfter }) => (
+                      {visiblePreviews.map(({ variant, diff, mAfter }) => (
                         <s-table-row key={variant.id}>
                           <s-table-cell>
                             <div className="product-cell">
@@ -780,14 +798,25 @@ export function FlashSalesView({
                 )}
               </s-table>
 
-              {previewItems.length > 15 && (
+              {previewItems.length > PREVIEW_INITIAL_SIZE && (
                 <div className="table-footer-bar">
                   <s-text color="subdued" fontVariantNumeric="tabular-nums">
                     {t(
-                      `Showing first 15 of ${previewItems.length} target variants.`,
-                      `전체 ${previewItems.length}개 대상 옵션 중 상위 15개를 표시합니다.`,
+                      `Showing ${visiblePreviews.length} of ${previewItems.length} variants`,
+                      `${previewItems.length}개 중 ${visiblePreviews.length}개 표시`,
                     )}
                   </s-text>
+                  {remainingCount > 0 && (
+                    <s-button
+                      variant="secondary"
+                      onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                    >
+                      {t(
+                        `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                        `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                      )}
+                    </s-button>
+                  )}
                 </div>
               )}
             </s-section>
