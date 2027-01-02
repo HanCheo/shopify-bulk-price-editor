@@ -444,7 +444,10 @@ export default function App() {
         </ui-nav-menu>
       )}
 
-      <s-page heading={activeNav.label} inlineSize="large">
+      <s-page
+        heading={!embedded ? `Inkbevel Bulk Editor — ${activeNav.label}` : activeNav.label}
+        inlineSize="large"
+      >
         {!embedded && !captureMode && (
           <s-link slot="breadcrumb-actions" href={`../?lang=${lang}`}>
             {t('Inkbevel Home', 'Inkbevel 홈')}

@@ -182,7 +182,7 @@ export function AutoDiscountsView({
         >
           <s-paragraph>
             {t(
-              'Automatic product discounts require Inkbevel Price Growth or higher. Upgrade your plan to create native Shopify checkout discounts.',
+              'Automatic product discounts require Inkbevel Bulk Editor Growth or higher. Upgrade your plan to create native Shopify checkout discounts.',
               '자동 상품 할인은 Growth 이상 플랜에서 사용할 수 있습니다. 네이티브 자동 할인을 생성하려면 플랜을 업그레이드하세요.',
             )}
           </s-paragraph>

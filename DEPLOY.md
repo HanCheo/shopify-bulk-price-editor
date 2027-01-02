@@ -1,6 +1,6 @@
-# Deploying Inkbevel Price (Inkbevel Bulk Price Editor) to Shopify App Store
+# Deploying Inkbevel Bulk Editor to Shopify App Store
 
-Inkbevel Price ships with `shopify.app.toml`, `Dockerfile`, `infra/terraform/`, `fly.toml`, `render.yaml`, and `server/schema.sql` so you can deploy in three steps.
+Inkbevel Bulk Editor ships with `shopify.app.toml`, `Dockerfile`, `infra/terraform/`, `fly.toml`, `render.yaml`, and `server/schema.sql` so you can deploy in three steps.
 
 ## 1. Create the App in Shopify Partners
 1. Open **Shopify Partners -> Apps -> Create app** (manually).
@@ -85,4 +85,4 @@ fly deploy
 - **Frame Ancestors CSP:** `GET /` and SPA HTML routes emit `Content-Security-Policy: frame-ancestors https://<shop> https://admin.shopify.com;` for valid `?shop=` domains and `frame-ancestors 'none';` otherwise (without `X-Frame-Options`).
 - **Compliance & Uninstall Webhooks:** `POST /api/webhooks/:topic` verifies `X-Shopify-Hmac-Sha256` (fail-closed when secret is empty) for `app/uninstalled`, `customers/data_request`, `customers/redact`, and `shop/redact`, purging shop records, jobs, snapshots, and schedules on uninstall/redact.
 - **Privacy Policy URL:** Point the Shopify App Store listing Privacy Policy field to `https://<your-domain>/privacy` (served directly by `GET /privacy`, documenting 3–30 day snapshot retention and 24h post-revert purge).
-- **Shopify Billing Verification:** Confirm `Inkbevel Price Growth` (`$9.99/mo` or `$84/yr`), `Inkbevel Price Pro` (`$19.99/mo` or `$168/yr`), and `Inkbevel Price Scale` (`$39.99/mo` or `$336/yr`) upgrades in the Pricing tab call `POST /api/billing/subscribe` (auto-setting `test: true` on `partnerDevelopment` stores when `SHOPIFY_BILLING_TEST=false`) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.
+- **Shopify Billing Verification:** Confirm `Inkbevel Bulk Editor Growth` (`$9.99/mo` or `$84/yr`), `Inkbevel Bulk Editor Pro` (`$19.99/mo` or `$168/yr`), and `Inkbevel Bulk Editor Scale` (`$39.99/mo` or `$336/yr`) upgrades in the Pricing tab call `POST /api/billing/subscribe` (auto-setting `test: true` on `partnerDevelopment` stores when `SHOPIFY_BILLING_TEST=false`) and redirect top-level (`_top`) to Shopify's `confirmationUrl`.

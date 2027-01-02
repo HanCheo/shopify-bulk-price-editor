@@ -1,6 +1,6 @@
-# Inkbevel Price — Bulk Price Editor
+# Inkbevel Bulk Editor
 
-Unified Shopify Embedded App (**Inkbevel Price — Bulk Price Editor**) by [Inkbevel Labs](https://inkbevel.com) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
+Unified Shopify Embedded App (**Inkbevel Bulk Editor**) by [Inkbevel Labs](https://inkbevel.com) for **Bulk Price & Compare-At Editing**, **Bulk Tag Editing**, **Unit Cost & Shopify Markets Pricing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **Automatic Discounts**, and **1-Click Rollback**.
 
 Support: `support@inkbevel.com`
 
@@ -9,7 +9,8 @@ Support: `support@inkbevel.com`
 ## Key Capabilities
 - **Bulk Price & Compare-At Editor:** Filter by collection, vendor, tag, price range, or search query; apply `%`/`$`/fixed rules, compare-at strike-through pricing, charm rounding (`.99`, `.95`, `.00`), and unit cost updates with a live before/after diff table.
 - **Net-Margin Floor Guardrail:** Lock a minimum gross or net margin % (factoring in optional payment processing fees `% + fixed` and per-unit shipping cost) with `Skip SKU` or `Clamp to Floor Price` to prevent unintended negative-margin discounts.
-- **Deterministic 1-Line Command Bar:** Parse rules such as `20% off Winter, round .99, min 25% margin, add tag winter-sale` directly into the live form and diff preview with zero LLM API calls.
+- **Saved Rule Presets & Recent Jobs:** Reuse saved pricing rules and reload recent jobs directly into the editor with live before/after diff previews.
+- **Shopify Markets & Automatic Discounts:** Override multi-currency Shopify Markets fixed prices and create native Shopify automatic product discounts from the same embedded console.
 - **Scheduled Flash Sales:** Queue timed price campaigns with pre-sale snapshots and automatic end-of-sale rollback (`setInterval` scheduler on server, plus interactive simulation controls in the sandbox).
 - **1-Click Rollback & Job History:** Every bulk price, flash sale, and tag job captures an immutable pre-change snapshot for single-click restoration.
 - **Bulk Tag Editor:** Add, remove, or replace product tags with live diff preview and rollback support.

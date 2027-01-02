@@ -119,7 +119,7 @@ async function reserveJobQuota(
   const res = await store.reserveMonthlyUsage(shop, month, 1, limit);
   if (!res.allowed) {
     throw new PlanLimitError(
-      `${limits.name} includes ${(limits.monthlyVariantLimit ?? 0).toLocaleString()} monthly edits (${res.used.toLocaleString()}/${(limits.monthlyVariantLimit ?? 0).toLocaleString()} used in ${month}). Upgrade to Inkbevel Price Growth ($9.99/mo) for unlimited monthly edits.`,
+      `${limits.name} includes ${(limits.monthlyVariantLimit ?? 0).toLocaleString()} monthly edits (${res.used.toLocaleString()}/${(limits.monthlyVariantLimit ?? 0).toLocaleString()} used in ${month}). Upgrade to Inkbevel Bulk Editor Growth ($9.99/mo) for unlimited monthly edits.`,
     );
   }
   return { month, reserved: 1 };
@@ -295,7 +295,7 @@ export async function applyBulkPriceJob(
     params.rule.unitCostOp !== 'keep' &&
     !limits.allowCostEditor
   ) {
-    throw new PlanLimitError('Unit cost editing requires Inkbevel Price Scale.');
+    throw new PlanLimitError('Unit cost editing requires Inkbevel Bulk Editor Scale.');
   }
 
   const { variants, connected, currencyCode } = await getCatalogForShop(
@@ -426,7 +426,7 @@ export async function applyMarketPriceJob(
   const limits = await getShopLimits(store, params.shop);
   if (isPlanEnforced() && !limits.allowMarketPrices) {
     throw new PlanLimitError(
-      `${limits.name} does not include Market Price Editor. Upgrade to Inkbevel Price Scale to edit per-market fixed prices.`,
+      `${limits.name} does not include Market Price Editor. Upgrade to Inkbevel Bulk Editor Scale to edit per-market fixed prices.`,
     );
   }
 
@@ -1132,12 +1132,12 @@ export async function activateScheduledSale(
     if (isPlanEnforced()) {
       if (activeSale.scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
         throw new PlanLimitError(
-          `${limits.name} does not include recurring weekly schedules. Upgrade to Inkbevel Price Pro or Scale.`,
+          `${limits.name} does not include recurring weekly schedules. Upgrade to Inkbevel Bulk Editor Pro or Scale.`,
         );
       }
       if (limits.maxActiveSchedules <= 0) {
         throw new PlanLimitError(
-          `${limits.name} does not include scheduled flash sales. Upgrade to Inkbevel Price Growth or higher.`,
+          `${limits.name} does not include scheduled flash sales. Upgrade to Inkbevel Bulk Editor Growth or higher.`,
         );
       }
       const existingSchedules = await store.listSchedules(activeSale.shop);

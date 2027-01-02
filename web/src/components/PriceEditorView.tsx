@@ -333,7 +333,7 @@ export function PriceEditorView({
         ? sortedPreviews.filter(({ variant }) => selectedIds.has(variant.id))
         : sortedPreviews;
     downloadCsv(
-      `inkbevel-price-preview-${new Date().toISOString().slice(0, 10)}.csv`,
+      `inkbevel-bulk-editor-preview-${new Date().toISOString().slice(0, 10)}.csv`,
       [
         'Product',
         'Variant',
@@ -780,8 +780,8 @@ export function PriceEditorView({
                 {costEditorBlocked && (
                   <s-text tone="critical">
                     {t(
-                      'Bulk unit cost editing requires Inkbevel Price Scale.',
-                      '원가 일괄 수정은 Inkbevel Price Scale 플랜에서 사용할 수 있습니다.',
+                      'Bulk unit cost editing requires Inkbevel Bulk Editor Scale.',
+                      '원가 일괄 수정은 Inkbevel Bulk Editor Scale 플랜에서 사용할 수 있습니다.',
                     )}
                   </s-text>
                 )}

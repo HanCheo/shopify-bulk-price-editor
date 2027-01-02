@@ -218,7 +218,7 @@ export function FlashSalesView({
         >
           <s-paragraph>
             {t(
-              'Scheduled flash sales require Inkbevel Price Growth or higher. Preview sale pricing below or upgrade to schedule live campaigns.',
+              'Scheduled flash sales require Inkbevel Bulk Editor Growth or higher. Preview sale pricing below or upgrade to schedule live campaigns.',
               '예약 타임세일은 Growth 이상 플랜에서 사용할 수 있습니다. 아래에서 가격 미리보기를 확인하거나 플랜을 업그레이드하세요.',
             )}
           </s-paragraph>
