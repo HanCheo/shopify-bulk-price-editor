@@ -39,17 +39,24 @@ interface Props {
     options: MarginAuditScanOptions;
   }) => Promise<void>;
   onOpenPlans: () => void;
-  onScanSummary?: (summary: { riskCount: number }) => void;
+  onScanSummary?: (summary: {
+    riskCount: number;
+    lossCount: number;
+    belowFloorCount: number;
+  }) => void;
 }
 
 type RiskFilter = 'at_risk' | 'loss' | 'below_floor' | 'missing_cost' | 'all';
 
 const PAGE_SIZE = 100;
 
-function discountKindLabel(kind: StoreDiscount['kind'], ko: boolean): string {
-  if (kind === 'product') return ko ? '상품' : 'Product';
-  if (kind === 'order') return ko ? '주문' : 'Order';
-  if (kind === 'shipping') return ko ? '배송' : 'Shipping';
+function discountKindLabel(
+  kind: StoreDiscount['kind'],
+  t: (en: string, ko: string) => string,
+): string {
+  if (kind === 'product') return t('Product', '상품');
+  if (kind === 'order') return t('Order', '주문');
+  if (kind === 'shipping') return t('Shipping', '배송');
   return 'BXGY';
 }
 
@@ -78,8 +85,7 @@ export function MarginAuditView({
   onOpenPlans,
   onScanSummary,
 }: Props) {
-  const { lang, t } = useLocale();
-  const ko = lang === 'ko';
+  const { t } = useLocale();
   const isZeroDecimal = isZeroDecimalCurrency(currencyCode);
   const amountStep = isZeroDecimal ? 1 : 0.01;
   const amountPlaceholder = isZeroDecimal ? '0' : '0.00';
@@ -152,7 +158,11 @@ export function MarginAuditView({
           if (reqId !== requestIdRef.current) return;
           setScanResult(res);
           const riskCount = res.summary.lossCount + res.summary.belowFloorCount;
-          onScanSummary?.({ riskCount });
+          onScanSummary?.({
+            riskCount,
+            lossCount: res.summary.lossCount,
+            belowFloorCount: res.summary.belowFloorCount,
+          });
           // Keep selection restricted to still-actionable variant IDs
           const actionableIds = new Set(res.items.filter(canRaiseItem).map((i) => i.variantId));
           setSelectedIds((prev) => {
@@ -569,7 +579,7 @@ export function MarginAuditView({
                           </div>
                           <div className="audit-badge-row">
                             <s-badge tone={discountKindTone(d.kind)}>
-                              {discountKindLabel(d.kind, ko)}
+                              {discountKindLabel(d.kind, t)}
                             </s-badge>
                             <s-badge tone="neutral">
                               {d.type === 'automatic'

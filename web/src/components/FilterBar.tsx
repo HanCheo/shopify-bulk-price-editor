@@ -92,6 +92,15 @@ export function FilterBar({
     [filter.collection, filter.collections],
   );
 
+  const visibleSelectedCount = useMemo(() => {
+    if (selectedIds.size === 0) return 0;
+    let count = 0;
+    for (const v of filtered) {
+      if (selectedIds.has(v.id)) count += 1;
+    }
+    return count;
+  }, [filtered, selectedIds]);
+
   const hasFilters = Boolean(
     filter.search || selectedCollections.length > 0 || drawerFilterCount > 0,
   );
@@ -160,8 +169,8 @@ export function FilterBar({
         <div className="table-toolbar-group">
           <s-text color="subdued" fontVariantNumeric="tabular-nums">
             <strong>{filtered.length}</strong> / {variants.length}
-            {selectedIds.size > 0
-              ? ` · ${t(`${selectedIds.size} selected`, `${selectedIds.size}개 선택`)}`
+            {visibleSelectedCount > 0
+              ? ` · ${t(`${visibleSelectedCount} selected`, `${visibleSelectedCount}개 선택`)}`
               : ''}
           </s-text>
 
@@ -175,7 +184,7 @@ export function FilterBar({
             </s-button>
           )}
 
-          {selectedIds.size > 0 && (
+          {visibleSelectedCount > 0 && (
             <s-button variant="tertiary" onClick={onClearSelection}>
               {t('Clear selection', '선택 해제')}
             </s-button>

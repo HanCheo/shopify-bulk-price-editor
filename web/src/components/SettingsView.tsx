@@ -950,7 +950,7 @@ export function SettingsView({
                 <div className="table-toolbar-row">
                   <s-button
                     variant="tertiary"
-                    disabled={savingWidgets || !activeLanguageHasOverrides}
+                    disabled={(savingWidgets || !activeLanguageHasOverrides) || undefined}
                     onClick={handleResetActiveLanguage}
                   >
                     {t('Reset language', '이 언어 초기화')}
@@ -958,7 +958,7 @@ export function SettingsView({
                   <s-button
                     variant="primary"
                     loading={savingWidgets || undefined}
-                    disabled={savingWidgets || !hasUnsavedWidgetChanges}
+                    disabled={(savingWidgets || !hasUnsavedWidgetChanges) || undefined}
                     onClick={() => {
                       void handleSaveWidgetTranslations();
                     }}

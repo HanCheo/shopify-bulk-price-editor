@@ -125,6 +125,11 @@ export function FlashSalesView({
   const [endsAt, setEndsAt] = useState(win.end);
   const [autoRevert, setAutoRevert] = useState(true);
   const [omnibusCheckEnabled, setOmnibusCheckEnabled] = useState(true);
+  const [marginFloorEnabled, setMarginFloorEnabled] = useState(true);
+  const [marginFloorInput, setMarginFloorInput] = useState('20');
+  const [feePctInput, setFeePctInput] = useState('');
+  const [feeFixedInput, setFeeFixedInput] = useState('');
+  const [shipCostInput, setShipCostInput] = useState('');
   const [lastMarginFloorPct, setLastMarginFloorPct] = useState(20);
   const [pendingAction, setPendingAction] = useState<{
     sale: ScheduledSale;
@@ -143,10 +148,11 @@ export function FlashSalesView({
   });
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
-  const targets = useMemo(
-    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+  const selectedInFilter = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : []),
     [filtered, selectedIds],
   );
+  const targets = selectedInFilter.length > 0 ? selectedInFilter : filtered;
 
   const netCosts = useMemo(
     () => ({
@@ -156,7 +162,6 @@ export function FlashSalesView({
     }),
     [rule.paymentFeePct, rule.paymentFeeFixed, rule.shippingCost],
   );
-  const marginFloorEnabled = rule.marginFloorPct !== null && rule.marginFloorPct > 0;
   const isUsd = currencyCode.toUpperCase() === 'USD';
   const isZeroDecimal = isZeroDecimalCurrency(currencyCode);
   const amountStep = isZeroDecimal ? 1 : 0.01;
@@ -192,6 +197,15 @@ export function FlashSalesView({
   function handleFilterChange(next: FilterSpec) {
     setFilter(next);
     setVisibleCount(PREVIEW_INITIAL_SIZE);
+    const nextIds = new Set(filterVariants(variants, next).map((v) => v.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (nextIds.has(id)) pruned.add(id);
+      }
+      return pruned.size === prev.size ? prev : pruned;
+    });
   }
 
   const omnibusViolationCount = useMemo(() => {
@@ -320,14 +334,18 @@ export function FlashSalesView({
                   checked={marginFloorEnabled}
                   onChange={(checked) => {
                     if (checked) {
+                      const restored = lastMarginFloorPct > 0 ? lastMarginFloorPct : 20;
+                      setMarginFloorEnabled(true);
+                      setMarginFloorInput(String(restored));
                       setRule({
                         ...rule,
-                        marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 20,
+                        marginFloorPct: restored,
                       });
                     } else {
                       if (rule.marginFloorPct && rule.marginFloorPct > 0) {
                         setLastMarginFloorPct(rule.marginFloorPct);
                       }
+                      setMarginFloorEnabled(false);
                       setRule({ ...rule, marginFloorPct: null });
                     }
                   }}
@@ -340,13 +358,17 @@ export function FlashSalesView({
                       labelHidden
                       min={1}
                       max={95}
-                      value={String(rule.marginFloorPct ?? '')}
+                      value={marginFloorInput}
                       onChange={(val) => {
-                        const num = Number(val);
-                        if (val !== '' && Number.isFinite(num) && num > 0) {
+                        setMarginFloorInput(val);
+                        const trimmed = val.trim();
+                        const num = trimmed === '' ? NaN : Number(trimmed);
+                        if (Number.isFinite(num) && num > 0) {
                           setLastMarginFloorPct(num);
+                          setRule((prev) => ({ ...prev, marginFloorPct: num }));
+                        } else {
+                          setRule((prev) => ({ ...prev, marginFloorPct: null }));
                         }
-                        setRule({ ...rule, marginFloorPct: val === '' ? null : num });
                       }}
                     />
                     <SearchableSelect
@@ -383,24 +405,29 @@ export function FlashSalesView({
                             (rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3) ||
                             undefined
                           }
-                          onClick={() =>
-                            setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
-                          }
+                          onClick={() => {
+                            setFeePctInput('2.9');
+                            setFeeFixedInput('0.30');
+                            setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 });
+                          }}
                         >
                           Shopify 2.9%+$0.30
                         </s-press-button>
                       )}
-                      {hasNetCosts(rule) && (
+                      {(hasNetCosts(rule) || feePctInput || feeFixedInput || shipCostInput) && (
                         <s-button
                           variant="tertiary"
-                          onClick={() =>
+                          onClick={() => {
+                            setFeePctInput('');
+                            setFeeFixedInput('');
+                            setShipCostInput('');
                             setRule({
                               ...rule,
                               paymentFeePct: 0,
                               paymentFeeFixed: 0,
                               shippingCost: 0,
-                            })
-                          }
+                            });
+                          }}
                         >
                           {t('Clear', '초기화')}
                         </s-button>
@@ -416,13 +443,15 @@ export function FlashSalesView({
                       max={95}
                       step={0.1}
                       placeholder="0"
-                      value={rule.paymentFeePct ? String(rule.paymentFeePct) : ''}
-                      onChange={(val) =>
-                        setRule({
-                          ...rule,
-                          paymentFeePct: val === '' ? 0 : Math.max(0, Number(val)),
-                        })
-                      }
+                      value={feePctInput}
+                      onChange={(val) => {
+                        setFeePctInput(val);
+                        const num = val.trim() === '' ? 0 : Number(val);
+                        setRule((prev) => ({
+                          ...prev,
+                          paymentFeePct: Number.isFinite(num) ? Math.max(0, num) : 0,
+                        }));
+                      }}
                     />
                     <PolarisNumberField
                       id="sale-fee-fixed"
@@ -430,13 +459,15 @@ export function FlashSalesView({
                       min={0}
                       step={amountStep}
                       placeholder={amountPlaceholder}
-                      value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
-                      onChange={(val) =>
-                        setRule({
-                          ...rule,
-                          paymentFeeFixed: val === '' ? 0 : Math.max(0, Number(val)),
-                        })
-                      }
+                      value={feeFixedInput}
+                      onChange={(val) => {
+                        setFeeFixedInput(val);
+                        const num = val.trim() === '' ? 0 : Number(val);
+                        setRule((prev) => ({
+                          ...prev,
+                          paymentFeeFixed: Number.isFinite(num) ? Math.max(0, num) : 0,
+                        }));
+                      }}
                     />
                     <PolarisNumberField
                       id="sale-ship-cost"
@@ -444,13 +475,15 @@ export function FlashSalesView({
                       min={0}
                       step={amountStep}
                       placeholder={amountPlaceholder}
-                      value={rule.shippingCost ? String(rule.shippingCost) : ''}
-                      onChange={(val) =>
-                        setRule({
-                          ...rule,
-                          shippingCost: val === '' ? 0 : Math.max(0, Number(val)),
-                        })
-                      }
+                      value={shipCostInput}
+                      onChange={(val) => {
+                        setShipCostInput(val);
+                        const num = val.trim() === '' ? 0 : Number(val);
+                        setRule((prev) => ({
+                          ...prev,
+                          shippingCost: Number.isFinite(num) ? Math.max(0, num) : 0,
+                        }));
+                      }}
                     />
                   </div>
                 </div>
@@ -738,7 +771,27 @@ export function FlashSalesView({
                   )}
                 </div>
 
-                {previewItems.length > 0 && (
+                {previewItems.length === 0 ? (
+                  <s-table-body>
+                    <s-table-row>
+                      <s-table-cell>
+                        <s-box padding="large">
+                          <s-stack direction="block" gap="small-200" alignItems="center">
+                            <s-heading>
+                              {t('No variants match the active filter', '조건에 맞는 옵션이 없습니다')}
+                            </s-heading>
+                            <s-paragraph color="subdued">
+                              {t(
+                                'Clear or widen a filter above to preview sale prices.',
+                                '위 필터를 초기화하거나 범위를 넓혀 세일 가격 미리보기를 확인하세요.',
+                              )}
+                            </s-paragraph>
+                          </s-stack>
+                        </s-box>
+                      </s-table-cell>
+                    </s-table-row>
+                  </s-table-body>
+                ) : (
                   <>
                     <s-table-header-row>
                       <s-table-header listSlot="primary">

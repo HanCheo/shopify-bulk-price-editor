@@ -149,6 +149,23 @@ export function PriceEditorView({
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [rule, setRule] = useState<PriceRule>(DEFAULT_RULE);
+  const [marginFloorEnabled, setMarginFloorEnabled] = useState(
+    DEFAULT_RULE.marginFloorPct !== null && DEFAULT_RULE.marginFloorPct > 0,
+  );
+  const [marginFloorInput, setMarginFloorInput] = useState(
+    DEFAULT_RULE.marginFloorPct !== null && DEFAULT_RULE.marginFloorPct > 0
+      ? String(DEFAULT_RULE.marginFloorPct)
+      : '',
+  );
+  const [feePctInput, setFeePctInput] = useState(
+    DEFAULT_RULE.paymentFeePct ? String(DEFAULT_RULE.paymentFeePct) : '',
+  );
+  const [feeFixedInput, setFeeFixedInput] = useState(
+    DEFAULT_RULE.paymentFeeFixed ? String(DEFAULT_RULE.paymentFeeFixed) : '',
+  );
+  const [shipCostInput, setShipCostInput] = useState(
+    DEFAULT_RULE.shippingCost ? String(DEFAULT_RULE.shippingCost) : '',
+  );
   const [lastMarginFloorPct, setLastMarginFloorPct] = useState(25);
   const [companionTagRule, setCompanionTagRule] = useState<TagRule | null>(null);
   const [jobTitle, setJobTitle] = useState('');
@@ -220,7 +237,13 @@ export function PriceEditorView({
     if (cfg.rule) {
       const nextRule: PriceRule = { ...DEFAULT_RULE, ...cfg.rule };
       setRule(nextRule);
-      if (nextRule.marginFloorPct && nextRule.marginFloorPct > 0) {
+      const hasFloor = nextRule.marginFloorPct !== null && nextRule.marginFloorPct > 0;
+      setMarginFloorEnabled(hasFloor);
+      setMarginFloorInput(hasFloor ? String(nextRule.marginFloorPct) : '');
+      setFeePctInput(nextRule.paymentFeePct ? String(nextRule.paymentFeePct) : '');
+      setFeeFixedInput(nextRule.paymentFeeFixed ? String(nextRule.paymentFeeFixed) : '');
+      setShipCostInput(nextRule.shippingCost ? String(nextRule.shippingCost) : '');
+      if (hasFloor && nextRule.marginFloorPct) {
         setLastMarginFloorPct(nextRule.marginFloorPct);
       }
     }
@@ -282,10 +305,11 @@ export function PriceEditorView({
   }
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
-  const activeTargets = useMemo(
-    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+  const selectedInFilter = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : []),
     [filtered, selectedIds],
   );
+  const activeTargets = selectedInFilter.length > 0 ? selectedInFilter : filtered;
 
   const netCosts = useMemo(
     () => ({
@@ -296,7 +320,6 @@ export function PriceEditorView({
     [rule.paymentFeePct, rule.paymentFeeFixed, rule.shippingCost],
   );
   const netActive = hasNetCosts(netCosts);
-  const marginFloorEnabled = rule.marginFloorPct !== null && rule.marginFloorPct > 0;
   const isUsd = currencyCode.toUpperCase() === 'USD';
   const isZeroDecimal = isZeroDecimalCurrency(currencyCode);
   const amountStep = isZeroDecimal ? 1 : 0.01;
@@ -535,6 +558,15 @@ export function PriceEditorView({
   function handleFilterChange(next: FilterSpec) {
     setFilter(next);
     setVisibleCount(PREVIEW_PAGE_SIZE);
+    const nextIds = new Set(filterVariants(variants, next).map((v) => v.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (nextIds.has(id)) pruned.add(id);
+      }
+      return pruned.size === prev.size ? prev : pruned;
+    });
   }
 
   const selectedVisibleCount = visiblePreviews.filter(({ variant }) =>
@@ -761,14 +793,18 @@ export function PriceEditorView({
                   checked={marginFloorEnabled}
                   onChange={(checked) => {
                     if (checked) {
+                      const restored = lastMarginFloorPct > 0 ? lastMarginFloorPct : 25;
+                      setMarginFloorEnabled(true);
+                      setMarginFloorInput(String(restored));
                       setRule({
                         ...rule,
-                        marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 25,
+                        marginFloorPct: restored,
                       });
                     } else {
                       if (rule.marginFloorPct && rule.marginFloorPct > 0) {
                         setLastMarginFloorPct(rule.marginFloorPct);
                       }
+                      setMarginFloorEnabled(false);
                       setRule({ ...rule, marginFloorPct: null });
                     }
                   }}
@@ -782,13 +818,17 @@ export function PriceEditorView({
                       labelHidden
                       min={1}
                       max={95}
-                      value={String(rule.marginFloorPct ?? '')}
+                      value={marginFloorInput}
                       onChange={(val) => {
-                        const num = Number(val);
-                        if (val !== '' && Number.isFinite(num) && num > 0) {
+                        setMarginFloorInput(val);
+                        const trimmed = val.trim();
+                        const num = trimmed === '' ? NaN : Number(trimmed);
+                        if (Number.isFinite(num) && num > 0) {
                           setLastMarginFloorPct(num);
+                          setRule((prev) => ({ ...prev, marginFloorPct: num }));
+                        } else {
+                          setRule((prev) => ({ ...prev, marginFloorPct: null }));
                         }
-                        setRule({ ...rule, marginFloorPct: val === '' ? null : num });
                       }}
                     />
                     <SearchableSelect
@@ -852,24 +892,29 @@ export function PriceEditorView({
                               (rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3) ||
                               undefined
                             }
-                            onClick={() =>
-                              setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
-                            }
+                            onClick={() => {
+                              setFeePctInput('2.9');
+                              setFeeFixedInput('0.30');
+                              setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 });
+                            }}
                           >
                             Shopify 2.9%+$0.30
                           </s-press-button>
                         )}
-                        {netActive && (
+                        {(netActive || feePctInput || feeFixedInput || shipCostInput) && (
                           <s-button
                             variant="tertiary"
-                            onClick={() =>
+                            onClick={() => {
+                              setFeePctInput('');
+                              setFeeFixedInput('');
+                              setShipCostInput('');
                               setRule({
                                 ...rule,
                                 paymentFeePct: 0,
                                 paymentFeeFixed: 0,
                                 shippingCost: 0,
-                              })
-                            }
+                              });
+                            }}
                           >
                             {t('Clear', '초기화')}
                           </s-button>
@@ -885,13 +930,15 @@ export function PriceEditorView({
                         max={95}
                         step={0.1}
                         placeholder="0"
-                        value={rule.paymentFeePct ? String(rule.paymentFeePct) : ''}
-                        onChange={(val) =>
-                          setRule({
-                            ...rule,
-                            paymentFeePct: val === '' ? 0 : Math.max(0, Number(val)),
-                          })
-                        }
+                        value={feePctInput}
+                        onChange={(val) => {
+                          setFeePctInput(val);
+                          const num = val.trim() === '' ? 0 : Number(val);
+                          setRule((prev) => ({
+                            ...prev,
+                            paymentFeePct: Number.isFinite(num) ? Math.max(0, num) : 0,
+                          }));
+                        }}
                       />
                       <PolarisNumberField
                         id="rule-fee-fixed"
@@ -899,13 +946,15 @@ export function PriceEditorView({
                         min={0}
                         step={amountStep}
                         placeholder={amountPlaceholder}
-                        value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
-                        onChange={(val) =>
-                          setRule({
-                            ...rule,
-                            paymentFeeFixed: val === '' ? 0 : Math.max(0, Number(val)),
-                          })
-                        }
+                        value={feeFixedInput}
+                        onChange={(val) => {
+                          setFeeFixedInput(val);
+                          const num = val.trim() === '' ? 0 : Number(val);
+                          setRule((prev) => ({
+                            ...prev,
+                            paymentFeeFixed: Number.isFinite(num) ? Math.max(0, num) : 0,
+                          }));
+                        }}
                       />
                       <PolarisNumberField
                         id="rule-ship-cost"
@@ -913,13 +962,15 @@ export function PriceEditorView({
                         min={0}
                         step={amountStep}
                         placeholder={amountPlaceholder}
-                        value={rule.shippingCost ? String(rule.shippingCost) : ''}
-                        onChange={(val) =>
-                          setRule({
-                            ...rule,
-                            shippingCost: val === '' ? 0 : Math.max(0, Number(val)),
-                          })
-                        }
+                        value={shipCostInput}
+                        onChange={(val) => {
+                          setShipCostInput(val);
+                          const num = val.trim() === '' ? 0 : Number(val);
+                          setRule((prev) => ({
+                            ...prev,
+                            shippingCost: Number.isFinite(num) ? Math.max(0, num) : 0,
+                          }));
+                        }}
                       />
                     </div>
 

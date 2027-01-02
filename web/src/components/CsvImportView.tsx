@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../lib/i18n';
-import { downloadCsv, formatMoney } from '../lib/priceEngine';
+import { downloadCsv, formatMoney, isZeroDecimalCurrency } from '../lib/priceEngine';
 import { previewCsvImport } from '../lib/storeClient';
 import type {
   CsvGuardrailOptions,
@@ -44,6 +44,8 @@ export function CsvImportView({
   onOpenPlans,
 }: Props) {
   const { intlLocale, t } = useLocale();
+  const isZeroDecimal = isZeroDecimalCurrency(currencyCode);
+  const amountStep = isZeroDecimal ? 1 : 0.01;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [fileName, setFileName] = useState<string>('');
@@ -367,6 +369,7 @@ export function CsvImportView({
                   label={t('Fee %', '수수료 %')}
                   min={0}
                   max={95}
+                  step={0.1}
                   placeholder="2.9"
                   value={paymentFeePct}
                   onChange={setPaymentFeePct}
@@ -375,7 +378,8 @@ export function CsvImportView({
                   id="csv-fee-fixed"
                   label={t('Fixed fee', '고정 수수료')}
                   min={0}
-                  placeholder="0.30"
+                  step={amountStep}
+                  placeholder={isZeroDecimal ? '0' : '0.30'}
                   value={paymentFeeFixed}
                   onChange={setPaymentFeeFixed}
                 />
@@ -383,7 +387,8 @@ export function CsvImportView({
                   id="csv-ship"
                   label={t('Shipping', '배송비')}
                   min={0}
-                  placeholder="5.00"
+                  step={amountStep}
+                  placeholder={isZeroDecimal ? '0' : '5.00'}
                   value={shippingCost}
                   onChange={setShippingCost}
                 />

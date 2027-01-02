@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { formatDateTime, useLocale } from '../lib/i18n';
 import { validateClientWebhookUrl } from '../lib/marginTools';
-import { formatMoney } from '../lib/priceEngine';
+import { formatMoney, isZeroDecimalCurrency } from '../lib/priceEngine';
 import type {
   MarginDriftCadenceHours,
   MarginDriftConfig,
   MarginDriftStatus,
   MarginDriftWebhookStatus,
+  PlanKey,
 } from '../types';
 import {
   PolarisBanner,
@@ -19,11 +20,13 @@ import {
 interface Props {
   status: MarginDriftStatus;
   currencyCode: string;
+  plan: PlanKey;
   mode: 'live' | 'sandbox';
   busy: boolean;
   onSaveConfig: (patch: Partial<MarginDriftConfig>) => Promise<void>;
   onRunNow: () => Promise<void>;
   onAcknowledge: (alertId: string) => Promise<void>;
+  onOpenPlans: () => void;
 }
 
 function webhookStatusBadge(
@@ -36,7 +39,7 @@ function webhookStatusBadge(
     case 'failed':
       return { tone: 'critical', label: t('Webhook failed', '웹훅 실패') };
     case 'blocked':
-      return { tone: 'warning', label: t('Webhook blocked (SSRF)', '웹훅 차단 (SSRF)') };
+      return { tone: 'warning', label: t('Webhook blocked (unsafe URL)', '웹훅 차단 (안전하지 않은 URL)') };
     default:
       return { tone: 'neutral', label: t('No webhook', '웹훅 미설정') };
   }
@@ -45,13 +48,19 @@ function webhookStatusBadge(
 export function MarginDriftView({
   status,
   currencyCode,
+  plan,
   mode,
   busy,
   onSaveConfig,
   onRunNow,
   onAcknowledge,
+  onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
+  const isLiveFreePlan = mode === 'live' && plan === 'free';
+  const isZeroDecimal = isZeroDecimalCurrency(currencyCode);
+  const amountStep = isZeroDecimal ? 1 : 0.01;
+  const amountPlaceholder = isZeroDecimal ? '0' : '0.00';
   const [enabled, setEnabled] = useState(status.config.enabled);
   const [minMarginPct, setMinMarginPct] = useState(String(status.config.minMarginPct));
   const [feePct, setFeePct] = useState(String(status.config.feePct));
@@ -89,8 +98,10 @@ export function MarginDriftView({
     !Number.isFinite(parsedShipping) ||
     parsedShipping < 0;
 
+  const saveBlockedByPlan = isLiveFreePlan && !(status.config.enabled && !enabled);
+
   async function handleSave() {
-    if (webhookError || hasInvalidNumber) return;
+    if (webhookError || hasInvalidNumber || saveBlockedByPlan) return;
     await onSaveConfig({
       enabled,
       minMarginPct: parsedMinMargin,
@@ -131,7 +142,7 @@ export function MarginDriftView({
             variant="primary"
             icon="refresh"
             loading={busy || undefined}
-            disabled={busy || undefined}
+            disabled={(busy || isLiveFreePlan) || undefined}
             onClick={() => {
               void onRunNow();
             }}
@@ -140,6 +151,20 @@ export function MarginDriftView({
           </s-button>
         </div>
       </s-section>
+
+      {isLiveFreePlan && (
+        <PolarisBanner
+          tone="info"
+          action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
+        >
+          <s-paragraph>
+            {t(
+              'Always-on Margin Drift Guard requires a paid plan (Growth, Pro, or Scale). Upgrade to run checks or save monitoring settings.',
+              '상시 마진 감시 가드는 유료 플랜(Growth·Pro·Scale)에서 이용할 수 있습니다. 점검 실행과 감시 설정 저장을 위해 플랜을 업그레이드하세요.',
+            )}
+          </s-paragraph>
+        </PolarisBanner>
+      )}
 
       {mode === 'sandbox' && (
         <PolarisBanner tone="info">
@@ -203,7 +228,8 @@ export function MarginDriftView({
                   id="drift-fixed-fee"
                   label={t(`Fixed fee (${currencyCode})`, `고정 수수료 (${currencyCode})`)}
                   min={0}
-                  step={0.05}
+                  step={amountStep}
+                  placeholder={amountPlaceholder}
                   value={fixedFee}
                   onChange={setFixedFee}
                 />
@@ -211,7 +237,8 @@ export function MarginDriftView({
                   id="drift-shipping"
                   label={t(`Shipping cost (${currencyCode})`, `배송비 (${currencyCode})`)}
                   min={0}
-                  step={0.5}
+                  step={amountStep}
+                  placeholder={amountPlaceholder}
                   value={shippingCost}
                   onChange={setShippingCost}
                 />
@@ -234,7 +261,7 @@ export function MarginDriftView({
                 variant="primary"
                 inlineSize="fill"
                 loading={busy || undefined}
-                disabled={(busy || Boolean(webhookError) || hasInvalidNumber) || undefined}
+                disabled={(busy || saveBlockedByPlan || Boolean(webhookError) || hasInvalidNumber) || undefined}
                 onClick={() => {
                   void handleSave();
                 }}
