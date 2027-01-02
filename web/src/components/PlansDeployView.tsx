@@ -143,7 +143,7 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
 
   return (
     <s-stack direction="block" gap="base">
-      <s-section>
+      <s-section accessibilityLabel={t('Subscription plans and billing', '요금제 및 결제')}>
         <s-stack direction="block" gap="base">
           <div className="table-toolbar-row">
             <s-stack direction="block" gap="small-200">

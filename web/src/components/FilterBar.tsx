@@ -412,5 +412,9 @@ export function FilterBar({
     return body;
   }
 
-  return <s-section padding="none">{body}</s-section>;
+  return (
+    <s-section padding="none" accessibilityLabel={t('Product filters', '상품 필터')}>
+      {body}
+    </s-section>
+  );
 }

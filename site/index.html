@@ -129,7 +129,11 @@
                 <input type="checkbox" id="compareAtToggle" checked />
                 <span data-i18n="proof_compare_toggle">Set current price as Compare-at anchor on markdowns</span>
               </label>
-              <div class="ry-proof-summary" id="proofSummary"></div>
+              <div class="ry-proof-summary" id="proofSummary">
+                <span>Avg Delta: <strong class="ry-delta-neg">-20.0%</strong></span>
+                <span>Avg Margin: <strong>53.6%</strong></span>
+                <span>Snapshots: <strong>0</strong></span>
+              </div>
             </div>
 
             <div class="ry-table-wrap">
@@ -144,7 +148,14 @@
                     <th class="ry-num col-margin" data-i18n="col_margin">Gross Margin</th>
                   </tr>
                 </thead>
-                <tbody id="proofBody"></tbody>
+                <tbody id="proofBody">
+                  <tr><td class="ry-sku col-sku">IB-101-1</td><td><span class="ry-prod-name">Merino Crewneck Knit</span><span class="ry-prod-sub">M / Charcoal</span></td><td class="ry-num col-cost">$46.00</td><td class="ry-num col-live">$128.00</td><td class="ry-num col-preview"><span class="ry-strike">$128.00</span><strong>$102.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">55.1%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-102-1</td><td><span class="ry-prod-name">Waxed Field Jacket</span><span class="ry-prod-sub">L / Olive</span></td><td class="ry-num col-cost">$92.00</td><td class="ry-num col-live">$248.00</td><td class="ry-num col-preview"><span class="ry-strike">$248.00</span><strong>$198.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">53.6%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-103-1</td><td><span class="ry-prod-name">Selvedge Straight Denim</span><span class="ry-prod-sub">32x32 / Raw Navy</span></td><td class="ry-num col-cost">$58.00</td><td class="ry-num col-live">$165.00</td><td class="ry-num col-preview"><span class="ry-strike">$165.00</span><strong>$132.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">56.1%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-108-1</td><td><span class="ry-prod-name">Goose-Neck Stovetop Kettle</span><span class="ry-prod-sub">0.9L / Matte Black</span></td><td class="ry-num col-cost">$42.00</td><td class="ry-num col-live">$115.00</td><td class="ry-num col-preview"><span class="ry-strike">$115.00</span><strong>$92.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">54.3%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-121-1</td><td><span class="ry-prod-name">Carbon-Plate Tempo Trainer</span><span class="ry-prod-sub">US 10 / Volt</span></td><td class="ry-num col-cost">$74.00</td><td class="ry-num col-live">$198.00</td><td class="ry-num col-preview"><span class="ry-strike">$198.00</span><strong>$158.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">53.3%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-131-1</td><td><span class="ry-prod-name">Suede Chelsea Boot</span><span class="ry-prod-sub">US 10 / Snuff</span></td><td class="ry-num col-cost">$96.00</td><td class="ry-num col-live">$235.00</td><td class="ry-num col-preview"><span class="ry-strike">$235.00</span><strong>$188.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">48.9%</td></tr>
+                </tbody>
               </table>
             </div>
 
@@ -202,8 +213,19 @@
                 <button type="button" class="ry-btn ry-btn-secondary ry-btn-sm" id="playClockBtn" data-i18n="btn_play_clock">Play Clock Preview</button>
               </div>
 
-              <div class="ry-clock-row" id="clockRow" role="group" aria-label="Weekly schedule days"></div>
-              <div class="ry-clock-meta" id="clockMeta"></div>
+              <div class="ry-clock-row" id="clockRow" role="group" aria-label="Weekly schedule days">
+                <button type="button" class="ry-step" data-day="0" aria-pressed="false"><span class="ry-step-day">MON</span><span class="ry-step-led"></span><span class="ry-step-state">BASE</span></button>
+                <button type="button" class="ry-step" data-day="1" aria-pressed="false"><span class="ry-step-day">TUE</span><span class="ry-step-led"></span><span class="ry-step-state">BASE</span></button>
+                <button type="button" class="ry-step" data-day="2" aria-pressed="false"><span class="ry-step-day">WED</span><span class="ry-step-led"></span><span class="ry-step-state">BASE</span></button>
+                <button type="button" class="ry-step" data-day="3" aria-pressed="false"><span class="ry-step-day">THU</span><span class="ry-step-led"></span><span class="ry-step-state">BASE</span></button>
+                <button type="button" class="ry-step" data-day="4" aria-pressed="true"><span class="ry-step-day">FRI</span><span class="ry-step-led"></span><span class="ry-step-state">SALE</span></button>
+                <button type="button" class="ry-step" data-day="5" aria-pressed="true"><span class="ry-step-day">SAT</span><span class="ry-step-led"></span><span class="ry-step-state">SALE</span></button>
+                <button type="button" class="ry-step" data-day="6" aria-pressed="true"><span class="ry-step-day">SUN</span><span class="ry-step-led"></span><span class="ry-step-state">SALE</span></button>
+              </div>
+              <div class="ry-clock-meta" id="clockMeta">
+                <span><strong>Active Window:</strong> FRI, SAT, SUN · 00:00–23:59 (Store Timezone)</span>
+                <span><strong>New-Product Sync:</strong> Auto-included mid-sale</span>
+              </div>
 
               <ul class="ry-spec-list">
                 <li>
