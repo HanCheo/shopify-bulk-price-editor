@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Privacy Policy — Inkbevel Bulk Editor</title>
-  <meta name="description" content="Privacy policy for Inkbevel Bulk Editor by Inkbevel Labs. Details stored merchant operational data, zero customer PII collection, snapshot retention, and GDPR webhook handling." />
+  <meta name="description" content="Privacy policy for Inkbevel Bulk Editor by Inkbevel Labs. Details stored merchant operational data, zero customer personal data collection, rollback snapshot retention, and GDPR data-deletion handling." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -12,12 +12,12 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Inkbevel" />
   <meta property="og:title" content="Privacy Policy — Inkbevel Bulk Editor" />
-  <meta property="og:description" content="How Inkbevel Bulk Editor handles Shopify merchant operational data, rollback snapshots, and mandatory GDPR compliance webhooks." />
+  <meta property="og:description" content="How Inkbevel Bulk Editor handles Shopify merchant operational data, rollback snapshots, and mandatory GDPR data-deletion requests." />
   <meta property="og:url" content="https://inkbevel.com/privacy" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <div class="inkbevel-page">
@@ -42,7 +42,7 @@
 
         <div class="ry-nav-actions">
           <a class="ry-btn ry-btn-secondary ry-btn-sm" href="/">Back to Home</a>
-          <a class="ry-btn ry-btn-primary ry-btn-sm" href="/demo/">Open Sandbox</a>
+          <a class="ry-btn ry-btn-primary ry-btn-sm" href="/demo/">Open Live Demo</a>
         </div>
       </div>
     </header>
@@ -53,14 +53,15 @@
           <header class="ry-privacy-head">
             <h1 class="ry-privacy-title">Inkbevel Bulk Editor Privacy Policy</h1>
             <p class="ry-privacy-meta">Inkbevel Bulk Editor by Inkbevel Labs · Effective date: 2026-01-01</p>
-            <p class="ry-privacy-intro">Inkbevel Bulk Editor is a Shopify embedded merchant operations app built by Inkbevel Labs for bulk editing prices, compare-at prices, product tags, unit costs, Shopify Markets prices, scheduled flash sales, automatic discounts, and rollback snapshots.</p>
+            <p class="ry-privacy-intro">Inkbevel Bulk Editor is an embedded Shopify merchant operations app built by Inkbevel Labs for margin-safe bulk editing of prices, compare-at prices, CSV imports, product catalog fields, per-location inventory, product tags, unit costs, Shopify Markets prices, discount codes, automatic and Buy X Get Y promotions, scheduled flash sales, EU Omnibus 30-day price history, Margin Drift Guard monitoring, and rollback snapshots.</p>
           </header>
 
           <section class="ry-privacy-section">
             <h2>Data We Store</h2>
             <ul>
-              <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens required to execute authorized Shopify Admin API requests on your behalf.</li>
-              <li>Merchant-initiated bulk price, Markets price, unit cost, and tag edit job logs, pre-change rollback snapshots, scheduled flash sale rules, and plan usage counters.</li>
+              <li>Your Shopify store domain (<code>*.myshopify.com</code>) and store authorization credentials required to apply merchant-approved catalog, pricing, inventory, and promotion updates inside your Shopify store.</li>
+              <li>Merchant-initiated bulk job logs and pre-change rollback snapshots for price, CSV import, catalog, inventory, Markets price, unit cost, and tag edits, along with scheduled flash sale rules, discount campaign records (automatic, Buy X Get Y, and discount codes), and plan usage counters.</li>
+              <li>Operational compliance and monitoring records: EU Omnibus 30-day lowest-price history, Margin Drift Guard monitor settings and alert logs, custom storefront widget text overrides, and Admin/storefront language preferences.</li>
             </ul>
           </section>
 
@@ -71,13 +72,13 @@
 
           <section class="ry-privacy-section">
             <h2>How Data Is Used</h2>
-            <p>Stored shop records and job data are used solely to preview and apply merchant-requested catalog edits, run scheduled flash sales and automatic reverts, restore previous prices via 1-click rollback, and enforce active Shopify Billing plan limits. We do not sell, rent, or share merchant data with third parties for advertising or profiling.</p>
+            <p>Stored store records and operational job data are used solely to preview and apply merchant-requested catalog, pricing, inventory, and discount edits, run scheduled flash sales and automatic reverts, monitor margin drift, maintain EU Omnibus 30-day price records, display localized storefront widgets, restore previous values via 1-click rollback, and enforce active Shopify Billing plan limits. We do not sell, rent, or share merchant data with third parties for advertising or profiling.</p>
           </section>
 
           <section class="ry-privacy-section">
             <h2>Retention &amp; Deletion</h2>
-            <p>Rollback snapshots are retained for 7–90 days depending on your plan tier and automatically purged 24 hours after a batch is reverted. All stored shop credentials, job logs, snapshots, and scheduled flash sales are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks.</p>
-            <p>All mandatory Shopify compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, and <code>shop/redact</code>) are verified using HMAC-SHA256.</p>
+            <p>Rollback snapshots are retained for 7–90 days depending on your plan tier and automatically purged 24 hours after a batch is reverted. When you uninstall the app or Shopify sends a store data-deletion notice, all stored store authorization records, job logs, rollback snapshots, CSV/catalog/inventory edit histories, scheduled flash sales, EU Omnibus 30-day price history, Margin Drift Guard settings and alert logs, custom storefront widget text, and language preferences are deleted automatically.</p>
+            <p>All mandatory Shopify privacy compliance requests (customer data access, customer erasure, and store erasure) are cryptographically verified before processing.</p>
           </section>
 
           <section class="ry-privacy-section">
@@ -91,15 +92,15 @@
     <footer class="ry-footer">
       <div class="ry-inner">
         <div class="ry-trust-bar">
-          <span>Shopify App Bridge Embedded Auth</span>
-          <span>Per-Shop CSP frame-ancestors</span>
-          <span>GDPR Webhooks (customers/data_request · customers/redact · shop/redact)</span>
+          <span>Runs natively inside Shopify Admin</span>
+          <span>Isolated per-store security</span>
+          <span>GDPR compliant · Zero customer personal data stored</span>
         </div>
         <div class="ry-footer-row">
           <span>Inkbevel Labs · inkbevel.com · Built for Shopify merchants</span>
           <div class="ry-footer-links">
             <a href="/">Home</a>
-            <a href="/demo/">Live Sandbox</a>
+            <a href="/demo/">Live Demo</a>
             <a href="/terms">Terms of Service</a>
             <a href="mailto:support@inkbevel.com">Support</a>
           </div>

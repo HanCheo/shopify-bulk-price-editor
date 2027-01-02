@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Inkbevel Bulk Editor — Shopify Bulk Price, Tag &amp; Flash Sale Studio</title>
-  <meta name="description" content="Bulk-edit Shopify variant prices, preserve compare-at anchors, schedule weekly flash sales with new-product auto-sync, edit Markets prices and unit costs, and revert any batch in one click." />
+  <title>Inkbevel Bulk Editor — Profit-Safe Shopify Bulk Price, Discount &amp; Flash Sale Console</title>
+  <meta name="description" content="Audit stacked-discount losses, bulk-edit Shopify prices, CSV imports, catalog, inventory &amp; Markets with net-margin floor guardrails, run auto-revert flash sales and 22-language Admin &amp; storefront widgets, track EU Omnibus 30-day prices, and roll back any batch in one click." />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
@@ -18,17 +18,17 @@
   <link rel="alternate" hreflang="x-default" href="https://inkbevel.com/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Inkbevel" />
-  <meta property="og:title" content="Inkbevel Bulk Editor — Shopify Bulk Price, Tag &amp; Flash Sale Studio" />
-  <meta property="og:description" content="Preview exact variant deltas, preserve compare-at anchors, run timed weekly flash sales, and revert any batch in one click inside Shopify Admin." />
+  <meta property="og:title" content="Inkbevel Bulk Editor — Profit-Safe Shopify Bulk Price, Discount &amp; Flash Sale Console" />
+  <meta property="og:description" content="Profit-safe bulk pricing, safe discounts, scheduled flash sales, catalog &amp; inventory, Markets FX lock, EU Omnibus 30-day ledger, 22 Admin &amp; storefront languages, and 1-click rollback inside Shopify Admin." />
   <meta property="og:url" content="https://inkbevel.com/" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Inkbevel Bulk Editor — Shopify Bulk Price, Tag &amp; Flash Sale Studio" />
-  <meta name="twitter:description" content="Bulk-edit Shopify prices with snapshot rollback, weekly flash sales, Markets pricing, and live unit cost editing." />
+  <meta name="twitter:title" content="Inkbevel Bulk Editor — Profit-Safe Shopify Bulk Price, Discount &amp; Flash Sale Console" />
+  <meta name="twitter:description" content="Audit discount losses, bulk-edit prices, catalog &amp; Markets with net-margin guardrails, run 22-language widgets &amp; flash sales, and revert in 1 click." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
-  <script defer src="./app.js?v=6"></script>
+  <link rel="stylesheet" href="./styles.css?v=7" />
+  <script defer src="./app.js?v=7"></script>
 </head>
 <body>
   <div class="inkbevel-page">
@@ -57,7 +57,7 @@
           <a href="#simulator" data-i18n="nav_proof">Price Proof</a>
           <a href="#capabilities" data-i18n="nav_capabilities">Capabilities</a>
           <a href="#pricing" data-i18n="nav_pricing">Pricing</a>
-          <a href="./margin-calculator/">Margin Calculator</a>
+          <a href="./margin-calculator/" data-i18n="nav_margin_calc">Margin Calculator</a>
           <a href="#studio" data-i18n="nav_studio">Studio</a>
         </nav>
 
@@ -80,8 +80,8 @@
               <path d="M4 6l4 4 4-4" />
             </svg>
           </label>
-          <a class="ry-btn ry-btn-secondary ry-btn-sm ry-header-secondary" href="./demo/" data-i18n="cta_sandbox">Open Sandbox</a>
-          <a class="ry-btn ry-btn-primary ry-btn-sm ry-header-primary" href="#pricing" data-i18n="cta_install">Install on Shopify</a>
+          <a class="ry-btn ry-btn-secondary ry-btn-sm ry-header-secondary" href="#pricing" data-cta-role="header-secondary" data-i18n="cta_view_pricing">View Pricing</a>
+          <a class="ry-btn ry-btn-primary ry-btn-sm ry-header-primary" href="./demo/" data-cta-role="install" data-i18n="cta_demo">Open Live Demo</a>
         </div>
       </div>
     </header>
@@ -91,17 +91,23 @@
       <section class="ry-hero" id="simulator">
         <div class="ry-inner">
           <div class="ry-hero-top">
-            <h1 class="ry-h1" data-i18n="hero_h1">Bulk-edit Shopify prices with snapshot rollback.</h1>
+            <div class="ry-hero-heading">
+              <h1 class="ry-h1" data-i18n="hero_h1">Profit-safe bulk pricing, discounts, and flash sales for Shopify.</h1>
+              <div class="ry-launch-status">
+                <span class="ry-launch-dot" aria-hidden="true"></span>
+                <span data-i18n="hero_launch_pill">Shopify App #1 by Inkbevel Labs · Interactive Demo Live</span>
+              </div>
+            </div>
             <div class="ry-hero-aside">
-              <p class="ry-lead" data-i18n="hero_lead">Preview exact variant deltas, preserve compare-at anchors, run timed weekly flash sales, and revert any batch in one click inside Shopify Admin.</p>
+              <p class="ry-lead" data-i18n="hero_lead">Audit stacked-discount losses, bulk-edit prices, catalog, inventory &amp; Markets with net-margin guardrails, run auto-revert flash sales and 22-language storefront widgets, and roll back any batch in one click.</p>
               <div class="ry-hero-cta">
-                <a id="heroPrimaryCta" class="ry-btn ry-btn-primary" href="#pricing" data-i18n="hero_cta_primary">Start Free</a>
-                <a class="ry-btn ry-btn-secondary" href="./demo/" data-i18n="hero_cta_secondary">Try Full Sandbox</a>
+                <a id="heroPrimaryCta" class="ry-btn ry-btn-primary" href="./demo/" data-cta-role="install" data-i18n="hero_cta_demo">Open Live Demo</a>
+                <a class="ry-btn ry-btn-secondary" href="#pricing" data-cta-role="hero-secondary" data-i18n="hero_cta_pricing">View Pricing</a>
               </div>
               <div class="ry-hero-facts">
-                <span data-i18n="fact_api">Zero theme edits</span>
-                <span data-i18n="fact_free">Unlimited previews · Free starter</span>
-                <span data-i18n="fact_rollback">1-click rollback</span>
+                <span data-i18n="fact_theme">Zero theme code edits</span>
+                <span data-i18n="fact_langs">22 Admin &amp; storefront languages</span>
+                <span data-i18n="fact_rollback">Free starter · 1-click rollback</span>
               </div>
             </div>
           </div>
@@ -126,13 +132,20 @@
             </div>
 
             <div class="ry-proof-toolbar">
-              <label class="ry-check">
-                <input type="checkbox" id="compareAtToggle" checked />
-                <span data-i18n="proof_compare_toggle">Set current price as Compare-at anchor on markdowns</span>
-              </label>
+              <div class="ry-proof-toggles">
+                <label class="ry-check">
+                  <input type="checkbox" id="compareAtToggle" checked />
+                  <span data-i18n="proof_compare_toggle">Set current price as Compare-at anchor on markdowns</span>
+                </label>
+                <label class="ry-check">
+                  <input type="checkbox" id="marginFloorToggle" checked />
+                  <span data-i18n="proof_guardrail_toggle">Protect 48% net-margin floor (2.9% + $0.30 payment fee)</span>
+                </label>
+              </div>
               <div class="ry-proof-summary" id="proofSummary">
-                <span>Avg Delta: <strong class="ry-delta-neg">-20.0%</strong></span>
-                <span>Avg Margin: <strong>53.6%</strong></span>
+                <span>Avg Delta: <strong class="ry-delta-neg">-19.2%</strong></span>
+                <span>Avg Net Margin: <strong>50.6%</strong></span>
+                <span>Floor Protected: <strong class="ry-delta-pos">1</strong></span>
                 <span>Snapshots: <strong>0</strong></span>
               </div>
             </div>
@@ -146,16 +159,16 @@
                     <th class="ry-num col-cost" data-i18n="col_cost">Cost</th>
                     <th class="ry-num col-live" data-i18n="col_live">Current</th>
                     <th class="ry-num col-preview" data-i18n="col_preview">Preview Price</th>
-                    <th class="ry-num col-margin" data-i18n="col_margin">Gross Margin</th>
+                    <th class="ry-num col-margin" data-i18n="col_margin">Net Margin</th>
                   </tr>
                 </thead>
                 <tbody id="proofBody">
-                  <tr><td class="ry-sku col-sku">IB-101-1</td><td><span class="ry-prod-name">Merino Crewneck Knit</span><span class="ry-prod-sub">M / Charcoal</span></td><td class="ry-num col-cost">$46.00</td><td class="ry-num col-live">$128.00</td><td class="ry-num col-preview"><span class="ry-strike">$128.00</span><strong>$102.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">55.1%</td></tr>
-                  <tr><td class="ry-sku col-sku">IB-102-1</td><td><span class="ry-prod-name">Waxed Field Jacket</span><span class="ry-prod-sub">L / Olive</span></td><td class="ry-num col-cost">$92.00</td><td class="ry-num col-live">$248.00</td><td class="ry-num col-preview"><span class="ry-strike">$248.00</span><strong>$198.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">53.6%</td></tr>
-                  <tr><td class="ry-sku col-sku">IB-103-1</td><td><span class="ry-prod-name">Selvedge Straight Denim</span><span class="ry-prod-sub">32x32 / Raw Navy</span></td><td class="ry-num col-cost">$58.00</td><td class="ry-num col-live">$165.00</td><td class="ry-num col-preview"><span class="ry-strike">$165.00</span><strong>$132.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">56.1%</td></tr>
-                  <tr><td class="ry-sku col-sku">IB-108-1</td><td><span class="ry-prod-name">Goose-Neck Stovetop Kettle</span><span class="ry-prod-sub">0.9L / Matte Black</span></td><td class="ry-num col-cost">$42.00</td><td class="ry-num col-live">$115.00</td><td class="ry-num col-preview"><span class="ry-strike">$115.00</span><strong>$92.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">54.3%</td></tr>
-                  <tr><td class="ry-sku col-sku">IB-121-1</td><td><span class="ry-prod-name">Carbon-Plate Tempo Trainer</span><span class="ry-prod-sub">US 10 / Volt</span></td><td class="ry-num col-cost">$74.00</td><td class="ry-num col-live">$198.00</td><td class="ry-num col-preview"><span class="ry-strike">$198.00</span><strong>$158.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">53.3%</td></tr>
-                  <tr><td class="ry-sku col-sku">IB-131-1</td><td><span class="ry-prod-name">Suede Chelsea Boot</span><span class="ry-prod-sub">US 10 / Snuff</span></td><td class="ry-num col-cost">$96.00</td><td class="ry-num col-live">$235.00</td><td class="ry-num col-preview"><span class="ry-strike">$235.00</span><strong>$188.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">48.9%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-101-1</td><td><span class="ry-prod-name">Merino Crewneck Knit</span><span class="ry-prod-sub">M / Charcoal</span></td><td class="ry-num col-cost">$46.00</td><td class="ry-num col-live">$128.00</td><td class="ry-num col-preview"><span class="ry-strike">$128.00</span><strong>$102.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">51.9%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-102-1</td><td><span class="ry-prod-name">Waxed Field Jacket</span><span class="ry-prod-sub">L / Olive</span></td><td class="ry-num col-cost">$92.00</td><td class="ry-num col-live">$248.00</td><td class="ry-num col-preview"><span class="ry-strike">$248.00</span><strong>$198.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">50.6%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-103-1</td><td><span class="ry-prod-name">Selvedge Straight Denim</span><span class="ry-prod-sub">32x32 / Indigo</span></td><td class="ry-num col-cost">$58.00</td><td class="ry-num col-live">$165.00</td><td class="ry-num col-preview"><span class="ry-strike">$165.00</span><strong>$132.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">52.9%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-108-1</td><td><span class="ry-prod-name">Goose-Neck Stovetop Kettle</span><span class="ry-prod-sub">0.9L / Matte Black</span></td><td class="ry-num col-cost">$42.00</td><td class="ry-num col-live">$115.00</td><td class="ry-num col-preview"><span class="ry-strike">$115.00</span><strong>$92.00</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">51.1%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-121-1</td><td><span class="ry-prod-name">Carbon-Plate Tempo Trainer</span><span class="ry-prod-sub">US 10 / Volt</span></td><td class="ry-num col-cost">$74.00</td><td class="ry-num col-live">$198.00</td><td class="ry-num col-preview"><span class="ry-strike">$198.00</span><strong>$158.40</strong><span class="ry-pill-delta ry-pill-drop">-20.0%</span></td><td class="ry-num col-margin">50.2%</td></tr>
+                  <tr><td class="ry-sku col-sku">IB-131-1</td><td><span class="ry-prod-name">Suede Chelsea Boot</span><span class="ry-prod-sub">US 10 / Snuff</span></td><td class="ry-num col-cost">$96.00</td><td class="ry-num col-live">$235.00</td><td class="ry-num col-preview"><span class="ry-strike">$235.00</span><strong>$196.13</strong><span class="ry-pill-delta ry-pill-drop">-16.5%</span><span class="ry-pill-floor">Floor Protected</span></td><td class="ry-num col-margin">48.0%</td></tr>
                 </tbody>
               </table>
             </div>
@@ -179,37 +192,41 @@
         <div class="ry-inner">
           <div class="ry-section-head">
             <div>
-              <h2 class="ry-h2" data-i18n="cap_h2">Built for recurring store operations, not one-off CSV uploads.</h2>
-              <p class="ry-sub" data-i18n="cap_sub">Inspect how Inkbevel Bulk Editor handles weekly schedules, snapshot rollbacks, Shopify Markets FX margin locks, discount campaigns, and 22-language storefront badges.</p>
+              <h2 class="ry-h2" data-i18n="cap_h2">One margin-safe console for pricing, discounts, catalog edits, and compliance.</h2>
+              <p class="ry-sub" data-i18n="cap_sub">Explore all 14 tools inside Shopify Admin — from scheduled flash sales and 22-language storefront widgets to margin audits, safe discounts, Markets FX lock, EU Omnibus, CSV imports, and 1-click rollback.</p>
             </div>
           </div>
 
           <div class="ry-workbench">
             <div class="ry-cap-list" role="tablist" aria-label="Inkbevel Bulk Editor capabilities">
               <button type="button" class="ry-cap-btn" role="tab" id="tab-clock" aria-selected="true" aria-controls="panel-clock" data-tab="clock">
-                <span class="ry-cap-title" data-i18n="tab_clock_title">Scheduled Flash Sales</span>
-                <span class="ry-cap-desc" data-i18n="tab_clock_desc">Store-timezone schedules, weekly recurrence, and auto-sync for newly added products.</span>
+                <span class="ry-cap-title" data-i18n="tab_clock_title">Scheduled Flash Sales &amp; Widgets</span>
+                <span class="ry-cap-desc" data-i18n="tab_clock_desc">Weekly store-timezone schedules, new-product auto-sync, and 22-language sale badges &amp; countdown timers.</span>
+              </button>
+              <button type="button" class="ry-cap-btn" role="tab" id="tab-audit" aria-selected="false" aria-controls="panel-audit" data-tab="audit">
+                <span class="ry-cap-title" data-i18n="tab_audit_title">Margin Audit &amp; Safe Discounts</span>
+                <span class="ry-cap-desc" data-i18n="tab_audit_desc">Full-catalog stacking loss scan, automatic Block-if-Loss guard, 1-click safe floor fixes, and Margin Drift Guard.</span>
               </button>
               <button type="button" class="ry-cap-btn" role="tab" id="tab-rollback" aria-selected="false" aria-controls="panel-rollback" data-tab="rollback">
                 <span class="ry-cap-title" data-i18n="tab_rollback_title">1-Click Snapshot Rollback</span>
-                <span class="ry-cap-desc" data-i18n="tab_rollback_desc">Automatic pre-edit price &amp; compare-at backups saved before every bulk change.</span>
+                <span class="ry-cap-desc" data-i18n="tab_rollback_desc">Automatic pre-edit backups by job and by product, with 7–90 day retention by plan and rule reload.</span>
               </button>
               <button type="button" class="ry-cap-btn" role="tab" id="tab-markets" aria-selected="false" aria-controls="panel-markets" data-tab="markets">
-                <span class="ry-cap-title" data-i18n="tab_markets_title">Markets &amp; Live Cost Editor</span>
-                <span class="ry-cap-desc" data-i18n="tab_markets_desc">Edit unit costs and multi-currency Market prices with FX margin lock and live gross margin.</span>
+                <span class="ry-cap-title" data-i18n="tab_markets_title">Markets FX Lock &amp; EU Omnibus</span>
+                <span class="ry-cap-desc" data-i18n="tab_markets_desc">VAT, FX, and shipping margin lock for regional catalogs plus a 30-day EU lowest-price compliance ledger.</span>
               </button>
-              <button type="button" class="ry-cap-btn" role="tab" id="tab-discounts" aria-selected="false" aria-controls="panel-discounts" data-tab="discounts">
-                <span class="ry-cap-title" data-i18n="tab_discounts_title">Discounts, Badges &amp; Bulk Tags</span>
-                <span class="ry-cap-desc" data-i18n="tab_discounts_desc">Run automatic, Buy X Get Y, and code discounts with 22-language storefront badges and bulk tags.</span>
+              <button type="button" class="ry-cap-btn" role="tab" id="tab-catalog" aria-selected="false" aria-controls="panel-catalog" data-tab="catalog">
+                <span class="ry-cap-title" data-i18n="tab_catalog_title">CSV, Catalog, Inventory &amp; Tags</span>
+                <span class="ry-cap-desc" data-i18n="tab_catalog_desc">4 MB CSV import with margin guardrails, bulk catalog &amp; per-location inventory edits, tags, and 22 Admin languages.</span>
               </button>
             </div>
 
-            <!-- Panel 1: Scheduled Flash Sales -->
+            <!-- Panel 1: Scheduled Flash Sales & Storefront Widgets -->
             <div class="ry-cap-panel" role="tabpanel" id="panel-clock" aria-labelledby="tab-clock">
               <div class="ry-panel-head">
                 <div>
-                  <h3 class="ry-h3" data-i18n="p_clock_h3">Weekly Sale Clock &amp; New-Product Sync</h3>
-                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Inkbevel Bulk Editor applies markdowns when the window opens, automatically includes matching new products added mid-sale, and restores original prices when the window closes.</p>
+                  <h3 class="ry-h3" data-i18n="p_clock_h3">Weekly Sale Clock &amp; Storefront Sale Widgets</h3>
+                  <p class="ry-panel-copy" data-i18n="p_clock_copy">Toggle active days below. Inkbevel Bulk Editor applies markdowns when the window opens, includes matching new products mid-sale, updates 22-language storefront badges &amp; timers, and restores prices automatically.</p>
                 </div>
                 <button type="button" class="ry-btn ry-btn-secondary ry-btn-sm" id="playClockBtn" data-i18n="btn_play_clock">Play Clock Preview</button>
               </div>
@@ -228,32 +245,121 @@
                 <span><strong>New-Product Sync:</strong> Auto-included mid-sale</span>
               </div>
 
+              <!-- Real Storefront Widget Preview (matches extensions/inkbevel-sale-widgets) -->
+              <div class="ry-widget-showcase" aria-label="Storefront sale badge and countdown timer preview">
+                <div class="ry-widget-showcase-label" data-i18n="widget_preview_label">Storefront Theme Blocks · 22 Languages · Custom Copy Supported</div>
+                <div class="ry-widget-showcase-row">
+                  <div class="ry-ibw-badge-group">
+                    <span class="ry-ibw-badge">
+                      <span class="ry-ibw-badge-prefix" data-i18n="widget_badge_prefix">Weekend Sale</span>
+                      <span class="ry-ibw-badge-sep" aria-hidden="true"></span>
+                      <span data-i18n="widget_badge_savings">Save 20%</span>
+                    </span>
+                    <span class="ry-ibw-badge-outline" data-i18n="widget_badge_savings">Save 20%</span>
+                  </div>
+                  <div class="ry-ibw-timer">
+                    <span class="ry-ibw-timer-head" data-i18n="widget_timer_headline">Flash sale ends in</span>
+                    <div class="ry-ibw-timer-units">
+                      <span class="ry-ibw-timer-cell">02<small data-i18n="widget_unit_d">d</small></span>
+                      <span class="ry-ibw-timer-sep" aria-hidden="true">:</span>
+                      <span class="ry-ibw-timer-cell">14<small data-i18n="widget_unit_h">h</small></span>
+                      <span class="ry-ibw-timer-sep" aria-hidden="true">:</span>
+                      <span class="ry-ibw-timer-cell">36<small data-i18n="widget_unit_m">m</small></span>
+                      <span class="ry-ibw-timer-sep" aria-hidden="true">:</span>
+                      <span class="ry-ibw-timer-cell">00<small data-i18n="widget_unit_s">s</small></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <ul class="ry-spec-list">
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s1">Runs in your store's local timezone (daylight saving handled automatically).</span>
+                  <span data-i18n="p_clock_s1">Runs in your store's local timezone with automatic daylight saving transitions.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s2">Checks every minute to start sales, include new products, and restore prices on time.</span>
+                  <span data-i18n="p_clock_s2">Checks every minute to start sales, sync new products, and restore prices on time.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s3">Combines vendor, tag, collection, inventory, and price range filters.</span>
+                  <span data-i18n="p_clock_s3">Combines vendor, tag, collection, inventory, margin, and price range filters.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_clock_s4">Zero theme code edits — updates catalog prices directly inside Shopify.</span>
+                  <span data-i18n="p_clock_s4">Zero theme code edits — drop Sale Badge &amp; Countdown blocks straight into Theme Editor.</span>
                 </li>
               </ul>
             </div>
 
-            <!-- Panel 2: 1-Click Snapshot Rollback -->
+            <!-- Panel 2: Margin Audit & Safe Discounts -->
+            <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-audit" aria-labelledby="tab-audit">
+              <div class="ry-panel-head">
+                <div>
+                  <h3 class="ry-h3" data-i18n="p_audit_h3">Margin Audit, Safe Discounts &amp; Margin Drift Guard</h3>
+                  <p class="ry-panel-copy" data-i18n="p_audit_copy">Detect stacked-discount losses across your entire catalog, block unprofitable automatic/Buy X Get Y/code promotions before launch, apply safe floor prices in 1 click, and monitor margin drift continuously.</p>
+                </div>
+              </div>
+
+              <div class="ry-table-wrap">
+                <table class="ry-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="audit_col_sku">SKU</th>
+                      <th data-i18n="audit_col_stack">Stacked Promo Simulation</th>
+                      <th class="ry-num" data-i18n="audit_col_net">Net Margin</th>
+                      <th data-i18n="audit_col_guard">Guardrail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="ry-sku">IB-101-1</td>
+                      <td data-i18n="audit_r1_stack">-15% Sale + 10% Welcome Code</td>
+                      <td class="ry-num ry-delta-pos">43.2%</td>
+                      <td><span class="ry-badge-safe" data-i18n="audit_state_safe">Safe</span></td>
+                    </tr>
+                    <tr>
+                      <td class="ry-sku">IB-131-1</td>
+                      <td data-i18n="audit_r2_stack">-25% Clearance + 15% VIP Code</td>
+                      <td class="ry-num ry-val-neg">-4.8%</td>
+                      <td><span class="ry-badge-loss" data-i18n="audit_state_blocked">Blocked: Loss</span></td>
+                    </tr>
+                    <tr>
+                      <td class="ry-sku">IB-121-1</td>
+                      <td data-i18n="audit_r3_stack">-20% Flash + Free Shipping</td>
+                      <td class="ry-num ry-val-warn">25.0%</td>
+                      <td><span class="ry-badge-warn" data-i18n="audit_state_clamped">Floor Protected</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <ul class="ry-spec-list">
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_audit_s1">Simulates real discount stacking across automatic, Buy X Get Y, and discount code campaigns with shareable links.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_audit_s2">Automatic Block-if-Loss guard prevents launching promotions that sell below landed cost and fees.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_audit_s3">Margin Audit scans your full catalog, applies 1-click safe floor prices, and exports CSV reports.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_audit_s4">Always-On Margin Drift Guard checks every 6h/12h/24h and sends instant alerts when costs erode margin.</span>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Panel 3: 1-Click Snapshot Rollback -->
             <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-rollback" aria-labelledby="tab-rollback">
               <div class="ry-panel-head">
                 <div>
-                  <h3 class="ry-h3" data-i18n="p_rb_h3">Automatic Pre-Edit Backup History</h3>
-                  <p class="ry-panel-copy" data-i18n="p_rb_copy">Every bulk edit automatically saves original prices before making changes. Run "Apply Batch &amp; Snapshot" in the preview table above to watch a live backup appear here.</p>
+                  <h3 class="ry-h3" data-i18n="p_rb_h3">Automatic Pre-Edit Backup History (7–90 Days by Plan)</h3>
+                  <p class="ry-panel-copy" data-i18n="p_rb_copy">Every bulk edit saves original values before applying changes. Browse history by job or by product, reload any past rule, or click Apply Batch above to record a live snapshot here.</p>
                 </div>
               </div>
 
@@ -271,14 +377,25 @@
                   <tbody id="rollbackLedgerBody"></tbody>
                 </table>
               </div>
+
+              <ul class="ry-spec-list">
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_rb_s1">Switch between By Job and By Product audit views and reload past rule configurations in 1 click.</span>
+                </li>
+                <li>
+                  <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
+                  <span data-i18n="p_rb_s2">Retention scales from 7 days (Free) to 30 days (Growth), 60 days (Pro), and 90 days (Scale).</span>
+                </li>
+              </ul>
             </div>
 
-            <!-- Panel 3: Markets & Live Cost -->
+            <!-- Panel 4: Markets FX Lock & EU Omnibus -->
             <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-markets" aria-labelledby="tab-markets">
               <div class="ry-panel-head">
                 <div>
-                  <h3 class="ry-h3" data-i18n="p_mkt_h3">Shopify Markets Pricing &amp; Live Unit Cost</h3>
-                  <p class="ry-panel-copy" data-i18n="p_mkt_copy">Adjust multi-currency regional catalog prices with FX margin lock and update inventory unit costs without leaving the editor, with real-time gross margin checks.</p>
+                  <h3 class="ry-h3" data-i18n="p_mkt_h3">Markets VAT · FX · Shipping Margin Lock &amp; EU Omnibus</h3>
+                  <p class="ry-panel-copy" data-i18n="p_mkt_copy">Lock local net margins across every Shopify Market by factoring FX rates, VAT, tax-inclusive pricing, and international shipping — paired with EU Omnibus 30-day lowest-price compliance.</p>
                 </div>
               </div>
 
@@ -287,73 +404,107 @@
                   <thead>
                     <tr>
                       <th data-i18n="mkt_col_market">Market</th>
-                      <th data-i18n="mkt_col_currency">Currency</th>
-                      <th class="ry-num" data-i18n="mkt_col_cost">Unit Cost</th>
-                      <th class="ry-num" data-i18n="mkt_col_price">Market Price</th>
-                      <th class="ry-num" data-i18n="mkt_col_margin">Margin</th>
+                      <th data-i18n="mkt_col_fx">Currency &amp; FX</th>
+                      <th class="ry-num" data-i18n="mkt_col_vat">VAT / Shipping</th>
+                      <th class="ry-num" data-i18n="mkt_col_price">Locked Price</th>
+                      <th class="ry-num" data-i18n="mkt_col_margin">Net Margin</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td>United States (Primary)</td>
-                      <td class="ry-sku">USD</td>
-                      <td class="ry-num">$46.00</td>
+                      <td data-i18n="mkt_us">United States (Primary)</td>
+                      <td class="ry-sku">USD · 1.00</td>
+                      <td class="ry-num">0% · $6.50</td>
                       <td class="ry-num"><strong>$128.00</strong></td>
-                      <td class="ry-num ry-delta-pos">64.1%</td>
+                      <td class="ry-num ry-delta-pos">55.9%</td>
                     </tr>
                     <tr>
-                      <td>European Union</td>
-                      <td class="ry-sku">EUR</td>
-                      <td class="ry-num">€42.50</td>
-                      <td class="ry-num"><strong>€139.99</strong></td>
-                      <td class="ry-num ry-delta-pos">69.6%</td>
+                      <td data-i18n="mkt_eu">European Union</td>
+                      <td class="ry-sku">EUR · 0.92</td>
+                      <td class="ry-num">19% VAT · €9</td>
+                      <td class="ry-num"><strong>€149.99</strong></td>
+                      <td class="ry-num ry-delta-pos">54.8%</td>
                     </tr>
                     <tr>
-                      <td>United Kingdom</td>
-                      <td class="ry-sku">GBP</td>
-                      <td class="ry-num">£36.20</td>
-                      <td class="ry-num"><strong>£114.99</strong></td>
-                      <td class="ry-num ry-delta-pos">68.5%</td>
+                      <td data-i18n="mkt_uk">United Kingdom</td>
+                      <td class="ry-sku">GBP · 0.79</td>
+                      <td class="ry-num">20% VAT · £8</td>
+                      <td class="ry-num"><strong>£129.99</strong></td>
+                      <td class="ry-num ry-delta-pos">55.2%</td>
                     </tr>
                     <tr>
-                      <td>Japan</td>
-                      <td class="ry-sku">JPY</td>
-                      <td class="ry-num">¥6,900</td>
-                      <td class="ry-num"><strong>¥19,800</strong></td>
-                      <td class="ry-num ry-delta-pos">65.2%</td>
+                      <td data-i18n="mkt_jp">Japan</td>
+                      <td class="ry-sku">JPY · 154</td>
+                      <td class="ry-num">10% · ¥1,200</td>
+                      <td class="ry-num"><strong>¥21,800</strong></td>
+                      <td class="ry-num ry-delta-pos">54.5%</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
+
+              <div class="ry-omnibus-note">
+                <strong data-i18n="omnibus_note_title">EU Omnibus 30-Day Compliance Ledger</strong>
+                <p data-i18n="omnibus_note_copy">Tracks every variant's 30-day lowest price, flags reference-price violations before applying edits, exports CSV audit logs, and syncs compliant storefront badges.</p>
+              </div>
             </div>
 
-            <!-- Panel 4: Discounts, Badges & Bulk Tags -->
-            <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-discounts" aria-labelledby="tab-discounts">
+            <!-- Panel 5: CSV Import, Catalog, Inventory & Tags -->
+            <div class="ry-cap-panel ry-hidden" role="tabpanel" id="panel-catalog" aria-labelledby="tab-catalog">
               <div class="ry-panel-head">
                 <div>
-                  <h3 class="ry-h3" data-i18n="p_disc_h3">Discount Campaigns, Storefront Badges &amp; Bulk Tags</h3>
-                  <p class="ry-panel-copy" data-i18n="p_disc_copy">Pair catalog markdowns with automatic, Buy X Get Y, and code discounts, 22-language storefront sale badges and countdown timers, and bulk product tags.</p>
+                  <h3 class="ry-h3" data-i18n="p_cat_h3">CSV Import, Catalog, Per-Location Inventory &amp; Bulk Tags</h3>
+                  <p class="ry-panel-copy" data-i18n="p_cat_copy">Bring supplier price sheets via CSV or bulk-update catalog attributes, per-location stock counts, and campaign tags — every edit runs through net-margin guardrails and creates a rollback snapshot.</p>
                 </div>
               </div>
 
               <ul class="ry-spec-list">
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s1">Launch automatic, Buy X Get Y, and discount code campaigns with scheduled start/end times.</span>
+                  <span data-i18n="p_cat_s1">Upload up to 4 MB CSV files matched by Variant ID, SKU, or Handle with live margin floor checks.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s2">Adds or removes campaign tags (e.g. flash-weekend, clearance) alongside price edits.</span>
+                  <span data-i18n="p_cat_s2">Bulk-edit product titles, active/draft status, vendors, and product types with full diff preview.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s3">Configure product, order, and shipping discount combinations across all products or selected items.</span>
+                  <span data-i18n="p_cat_s3">Adjust inventory quantities per warehouse location with pre-change rollback snapshots.</span>
                 </li>
                 <li>
                   <svg class="ry-spec-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5l3 3 7-7" /></svg>
-                  <span data-i18n="p_disc_s4">Display storefront sale badges &amp; countdown timers in 22 languages with EU 30-day badge sync.</span>
+                  <span data-i18n="p_cat_s4">Add, replace, or remove bulk campaign tags — all inside a 22-language Shopify Admin interface.</span>
                 </li>
               </ul>
+            </div>
+          </div>
+
+          <!-- Compact All 14 Tools Console Map (mirrors App.tsx Primary + More tools) -->
+          <div class="ry-tools-strip" aria-label="All 14 tools inside Inkbevel Bulk Editor">
+            <div class="ry-tools-strip-head" data-i18n="tools_strip_title">All 14 Tools in One Embedded Console</div>
+            <div class="ry-tools-group">
+              <span class="ry-tools-label" data-i18n="tools_primary_label">Primary (9)</span>
+              <div class="ry-tools-chips">
+                <a class="ry-tool-chip" href="./demo/?tab=home" data-i18n="tool_home">Home</a>
+                <a class="ry-tool-chip" href="./demo/?tab=price" data-i18n="tool_price">Bulk Price Editor</a>
+                <a class="ry-tool-chip" href="./demo/?tab=discounts" data-i18n="tool_discounts">Safe Discounts</a>
+                <a class="ry-tool-chip" href="./demo/?tab=flash" data-i18n="tool_flash">Scheduled Sales</a>
+                <a class="ry-tool-chip" href="./demo/?tab=audit" data-i18n="tool_audit">Margin Audit</a>
+                <a class="ry-tool-chip" href="./demo/?tab=markets" data-i18n="tool_markets">Markets</a>
+                <a class="ry-tool-chip" href="./demo/?tab=history" data-i18n="tool_rollback">1-Click Rollback</a>
+                <a class="ry-tool-chip" href="./demo/?tab=plans" data-i18n="tool_plans">Plans</a>
+                <a class="ry-tool-chip" href="./demo/?tab=settings" data-i18n="tool_settings">Settings</a>
+              </div>
+            </div>
+            <div class="ry-tools-group">
+              <span class="ry-tools-label" data-i18n="tools_more_label">More tools (5)</span>
+              <div class="ry-tools-chips">
+                <a class="ry-tool-chip" href="./demo/?tab=csv" data-i18n="tool_csv">CSV Import</a>
+                <a class="ry-tool-chip" href="./demo/?tab=catalog" data-i18n="tool_catalog">Catalog &amp; Inventory</a>
+                <a class="ry-tool-chip" href="./demo/?tab=drift" data-i18n="tool_drift">Margin Drift Guard</a>
+                <a class="ry-tool-chip" href="./demo/?tab=omnibus" data-i18n="tool_omnibus">EU Omnibus</a>
+                <a class="ry-tool-chip" href="./demo/?tab=tags" data-i18n="tool_tags">Bulk Tag Editor</a>
+              </div>
             </div>
           </div>
         </div>
@@ -416,7 +567,7 @@
                   <td data-col="scale">15,000</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_edits">Monthly edits</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_edits">Monthly edits (price, CSV, catalog, inventory, tags)</td>
                   <td data-col="free">3</td>
                   <td data-col="growth" data-i18n="val_unlimited">Unlimited</td>
                   <td class="col-pro" data-col="pro" data-i18n="val_unlimited">Unlimited</td>
@@ -437,15 +588,22 @@
                   <td data-col="scale" data-i18n="val_unlimited">Unlimited</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_widgets">Storefront sale badges &amp; countdown timers (22 languages)</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_widgets">22 Admin &amp; storefront languages + sale badges &amp; timers</td>
                   <td class="ry-yes" data-col="free" data-i18n="val_included">Included</td>
                   <td class="ry-yes" data-col="growth" data-i18n="val_included">Included</td>
                   <td class="col-pro ry-yes" data-col="pro" data-i18n="val_included">Included</td>
                   <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
                 </tr>
                 <tr>
-                  <td class="ry-feature-label" data-i18n="pm_f_margin_audit">1-click margin audit fixes, drift alerts &amp; EU 30-day badge sync</td>
-                  <td data-col="free" data-i18n="val_scan_only">Scan only</td>
+                  <td class="ry-feature-label" data-i18n="pm_f_margin_audit">Margin Audit &amp; EU Omnibus 30-day ledger</td>
+                  <td data-col="free" data-i18n="val_audit_free">Scan &amp; ledger</td>
+                  <td class="ry-yes" data-col="growth" data-i18n="val_audit_paid">1-click fix &amp; badge sync</td>
+                  <td class="col-pro ry-yes" data-col="pro" data-i18n="val_audit_paid">1-click fix &amp; badge sync</td>
+                  <td class="ry-yes" data-col="scale" data-i18n="val_audit_paid">1-click fix &amp; badge sync</td>
+                </tr>
+                <tr>
+                  <td class="ry-feature-label" data-i18n="pm_f_drift_guard">Always-On Margin Drift Guard alerts &amp; saved rule presets</td>
+                  <td class="ry-no" data-col="free">—</td>
                   <td class="ry-yes" data-col="growth" data-i18n="val_included">Included</td>
                   <td class="col-pro ry-yes" data-col="pro" data-i18n="val_included">Included</td>
                   <td class="ry-yes" data-col="scale" data-i18n="val_included">Included</td>
@@ -476,16 +634,16 @@
                 <tr class="ry-pricing-cta-row">
                   <td></td>
                   <td data-col="free">
-                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/" data-i18n="cta_plan_free">Try Free Sandbox</a>
+                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/" data-i18n="cta_plan_free">Try Free Demo</a>
                   </td>
                   <td data-col="growth">
-                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans" data-i18n="cta_plan_paid">Preview Plan</a>
+                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans&amp;plan=growth" data-i18n="cta_plan_paid">Preview Plan</a>
                   </td>
                   <td class="col-pro" data-col="pro">
-                    <a class="ry-btn ry-btn-primary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans" data-i18n="cta_plan_pro">Start with Pro</a>
+                    <a class="ry-btn ry-btn-primary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans&amp;plan=pro" data-cta-role="plan-pro" data-i18n="cta_plan_pro">Preview Pro in Demo</a>
                   </td>
                   <td data-col="scale">
-                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans" data-i18n="cta_plan_paid">Preview Plan</a>
+                    <a class="ry-btn ry-btn-secondary ry-btn-sm ry-pricing-cta" href="./demo/?tab=plans&amp;plan=scale" data-i18n="cta_plan_paid">Preview Plan</a>
                   </td>
                 </tr>
               </tfoot>
@@ -512,7 +670,7 @@
             </div>
             <p class="ry-lead" data-i18n="studio_lead">Each Inkbevel app solves one repeatable store workflow with live previews, built-in safeguards, and instant rollback.</p>
             <div class="ry-studio-cta">
-              <a class="ry-btn ry-btn-primary ry-btn-sm" href="./demo/" data-i18n="cta_launch_sandbox">Launch Price Sandbox</a>
+              <a class="ry-btn ry-btn-primary ry-btn-sm" href="./demo/" data-i18n="cta_launch_sandbox">Open Live Demo</a>
               <a class="ry-btn ry-btn-secondary ry-btn-sm" href="mailto:support@inkbevel.com" data-i18n="cta_contact">Contact Studio</a>
             </div>
           </div>
@@ -526,9 +684,9 @@
               </svg>
               <div>
                 <div class="ry-roster-name">Inkbevel Bulk Editor</div>
-                <div class="ry-roster-desc" data-i18n="app1_desc">Bulk price &amp; tag editor, weekly flash sales, 22-language storefront badges, margin audit fixes, Markets FX lock, and 1-click rollback.</div>
+                <div class="ry-roster-desc" data-i18n="app1_desc">Profit-safe bulk pricing, safe discounts, scheduled flash sales, CSV import, catalog &amp; inventory, margin audit &amp; drift guard, Markets FX lock, EU Omnibus, 22 Admin &amp; storefront languages, and 1-click rollback.</div>
               </div>
-              <span class="ry-status-tag ry-status-live" data-i18n="status_live">Live</span>
+              <span class="ry-status-tag ry-status-live" data-i18n="status_demo_live">Demo Live · Launching on Shopify</span>
             </div>
 
             <div class="ry-roster-row">
@@ -538,37 +696,13 @@
                 <use href="#ib-corner" fill="#FB923C" />
               </svg>
               <div>
-                <div class="ry-roster-name">Inkbevel Margin — Margin Shield</div>
-                <div class="ry-roster-desc" data-i18n="app2_desc">Gross-margin floor guardrails, landed-cost tracking, and low-margin SKU alerts.</div>
+                <div class="ry-roster-name">Inkbevel Margin</div>
+                <div class="ry-roster-desc" data-i18n="app2_desc">Order-level true profit analytics, landed-cost &amp; supplier COGS tracking, and channel P&amp;L dashboards.</div>
               </div>
-              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
+              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Next on Roadmap</span>
             </div>
 
-            <div class="ry-roster-row">
-              <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="#114232" />
-                <use href="#ib-frame" />
-                <use href="#ib-corner" fill="#EAB308" />
-              </svg>
-              <div>
-                <div class="ry-roster-name">Inkbevel COD — Form &amp; Fees</div>
-                <div class="ry-roster-desc" data-i18n="app3_desc">Streamlined cash-on-delivery confirmation rules and regional handling fees.</div>
-              </div>
-              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
-            </div>
-
-            <div class="ry-roster-row">
-              <svg class="ry-roster-icon" viewBox="0 0 1200 1200" aria-hidden="true">
-                <rect width="1200" height="1200" fill="#114232" />
-                <use href="#ib-frame" />
-                <use href="#ib-corner" fill="#38BDF8" />
-              </svg>
-              <div>
-                <div class="ry-roster-name">Inkbevel Stock — Stock Pulse</div>
-                <div class="ry-roster-desc" data-i18n="app4_desc">Low-stock thresholds, restock alerts, and automatic out-of-stock sorting.</div>
-              </div>
-              <span class="ry-status-tag ry-status-planned" data-i18n="status_planned">Planned</span>
-            </div>
+            <div class="ry-roster-note" data-i18n="studio_roadmap_note">More focused merchant operations apps in research.</div>
           </div>
         </div>
       </section>
@@ -580,13 +714,13 @@
         <div class="ry-trust-bar">
           <span data-i18n="trust_auth">Runs natively inside Shopify Admin</span>
           <span data-i18n="trust_csp">Isolated per-store security</span>
-          <span data-i18n="trust_gdpr">GDPR compliant · Zero customer PII stored</span>
+          <span data-i18n="trust_gdpr">GDPR compliant · Zero customer personal data stored</span>
         </div>
         <div class="ry-footer-row">
           <span data-i18n="footer_copy">Inkbevel Labs · inkbevel.com · Built for Shopify merchants</span>
           <div class="ry-footer-links">
-            <a href="./demo/" data-i18n="link_sandbox">Live Sandbox</a>
-            <a href="./margin-calculator/">Margin Calculator</a>
+            <a href="./demo/" data-i18n="link_sandbox">Live Demo</a>
+            <a href="./margin-calculator/" data-i18n="nav_margin_calc">Margin Calculator</a>
             <a href="./privacy" data-i18n="link_privacy">Privacy Policy</a>
             <a href="./terms" data-i18n="link_terms">Terms of Service</a>
             <a href="mailto:support@inkbevel.com" data-i18n="link_support">Support</a>
