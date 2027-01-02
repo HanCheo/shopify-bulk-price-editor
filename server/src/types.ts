@@ -24,7 +24,29 @@ export type PlanKey = 'free' | BillingTier;
 
 export type BillingInterval = 'EVERY_30_DAYS' | 'ANNUAL';
 
-export type SupportedLocale = 'en' | 'ko' | 'ja' | 'es' | 'fr' | 'de';
+export type SupportedLocale =
+  | 'en'
+  | 'ko'
+  | 'ja'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'zh-CN'
+  | 'zh-TW'
+  | 'pt-BR'
+  | 'pt-PT'
+  | 'it'
+  | 'nl'
+  | 'sv'
+  | 'da'
+  | 'fi'
+  | 'nb'
+  | 'pl'
+  | 'cs'
+  | 'th'
+  | 'tr'
+  | 'vi'
+  | 'id';
 
 export type LocalePreference = 'auto' | SupportedLocale;
 
@@ -36,16 +58,41 @@ export const VALID_LOCALE_PREFERENCES: readonly LocalePreference[] = [
   'es',
   'fr',
   'de',
+  'zh-CN',
+  'zh-TW',
+  'pt-BR',
+  'pt-PT',
+  'it',
+  'nl',
+  'sv',
+  'da',
+  'fi',
+  'nb',
+  'pl',
+  'cs',
+  'th',
+  'tr',
+  'vi',
+  'id',
 ] as const;
 
 const VALID_LOCALE_PREFERENCE_SET = new Set<string>(VALID_LOCALE_PREFERENCES);
+const CANONICAL_LOCALE_PREFERENCE_MAP = new Map<string, LocalePreference>(
+  VALID_LOCALE_PREFERENCES.map((locale) => [locale.toLowerCase(), locale]),
+);
+
+function resolveCanonicalLocalePreference(value: unknown): LocalePreference | null {
+  if (typeof value !== 'string') return null;
+  const normalizedKey = value.trim().replace(/_/g, '-').toLowerCase();
+  return CANONICAL_LOCALE_PREFERENCE_MAP.get(normalizedKey) ?? null;
+}
 
 export function isValidLocalePreference(value: unknown): value is LocalePreference {
   return typeof value === 'string' && VALID_LOCALE_PREFERENCE_SET.has(value);
 }
 
 export function normalizeLocalePreference(value: unknown): LocalePreference {
-  return isValidLocalePreference(value) ? value : 'auto';
+  return resolveCanonicalLocalePreference(value) ?? 'auto';
 }
 
 export interface ShopSettings {
@@ -57,12 +104,13 @@ export function parseShopSettingsInput(body: unknown): { settings?: ShopSettings
     return { error: 'Request body must be a JSON object' };
   }
   const raw = (body as Record<string, unknown>).localePreference;
-  if (!isValidLocalePreference(raw)) {
+  const canonical = resolveCanonicalLocalePreference(raw);
+  if (!canonical) {
     return {
       error: `Invalid localePreference. Expected one of: ${VALID_LOCALE_PREFERENCES.join(', ')}`,
     };
   }
-  return { settings: { localePreference: raw } };
+  return { settings: { localePreference: canonical } };
 }
 
 export interface ActiveSubscriptionInfo {
