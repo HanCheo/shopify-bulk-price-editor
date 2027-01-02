@@ -1,13 +1,25 @@
 import crypto from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createDemoStoreDiscounts } from './demoCatalog.js';
 import {
+  clampToCharmFloor,
   computePriceChange,
   computeTagChange,
   filterVariants,
   getFilterCollections,
+  normalizeCompareAt,
   summarizePriceRule,
   summarizeTagRule,
 } from './engine.js';
+import {
+  autoDiscountToStoreDiscount,
+  evaluateVariantWithDiscounts,
+  fetchShopifyMarginAuditDiscounts,
+  normalizeMarginAuditAssumptions,
+  runMarginAudit,
+  type CollectionMembershipMap,
+  type MarginAuditScanOptions,
+} from './marginAudit.js';
 import {
   computeMarketPriceSnapshot,
   deleteShopifyMarketFixedPrices,
@@ -31,6 +43,7 @@ import {
   ValidationError,
   type FilterSpec,
   type JobRuleConfig,
+  type MarginAuditScanResult,
   type MarketCatalogInfo,
   type MarketPriceRule,
   type PlanLimits,
@@ -40,6 +53,7 @@ import {
   type ProductVariant,
   type ScheduledSale,
   type SnapshotItem,
+  type StoreDiscount,
   type TagRule,
 } from './types.js';
 
@@ -268,6 +282,236 @@ export async function getCatalogForShop(
   return { variants: await store.getDemoCatalog(), connected: false, currencyCode: 'USD' };
 }
 
+export async function getMarginAuditDiscountsForShop(
+  store: Store,
+  shop: string,
+  sessionToken?: string,
+  currencyCode = 'USD',
+): Promise<{
+  discounts: StoreDiscount[];
+  collectionMembership: CollectionMembershipMap;
+  connected: boolean;
+}> {
+  if (shop !== 'demo-sandbox.myshopify.com') {
+    const session = await store.getShop(shop);
+    if (session) {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      const { discounts, collectionMembership } = await fetchShopifyMarginAuditDiscounts(
+        shop,
+        accessToken,
+        currencyCode,
+      );
+      return { discounts, collectionMembership, connected: true };
+    }
+  }
+  const baseDiscounts = createDemoStoreDiscounts();
+  const demoAutoDiscounts = await store.getDemoDiscounts();
+  const merged = [...baseDiscounts];
+  const seenIds = new Set(merged.map((d) => d.id));
+  for (const d of demoAutoDiscounts) {
+    // Include scheduled demo discounts or any user-created automatic discounts without duplicating seed active promo
+    if (d.id === 'gid://shopify/DiscountAutomaticNode/9001') continue;
+    if (d.status !== 'ACTIVE' && d.status !== 'SCHEDULED') continue;
+    if (seenIds.has(d.id)) continue;
+    seenIds.add(d.id);
+    merged.push(autoDiscountToStoreDiscount(d, currencyCode));
+  }
+  return {
+    discounts: merged,
+    collectionMembership: { byCollectionId: {}, titleByCollectionId: {} },
+    connected: false,
+  };
+}
+
+export async function runMarginAuditForShop(
+  store: Store,
+  shop: string,
+  options: MarginAuditScanOptions,
+  sessionToken?: string,
+): Promise<MarginAuditScanResult> {
+  const normalized = normalizeMarginAuditAssumptions(options);
+  const { variants, currencyCode } = await getCatalogForShop(store, shop, sessionToken);
+  const { discounts, collectionMembership } = await getMarginAuditDiscountsForShop(
+    store,
+    shop,
+    sessionToken,
+    currencyCode,
+  );
+  return runMarginAudit(
+    variants,
+    discounts,
+    { ...normalized, proposedPrices: options.proposedPrices },
+    currencyCode,
+    collectionMembership,
+  );
+}
+
+export async function applySafeFloorPricesJob(
+  store: Store,
+  params: {
+    shop: string;
+    variantIds: string[];
+    options: MarginAuditScanOptions;
+    sessionToken?: string;
+  },
+): Promise<{ job: PriceJob; appliedCount: number; skippedCount: number }> {
+  const assumptions = normalizeMarginAuditAssumptions(params.options);
+  const uniqueIds = Array.from(new Set(params.variantIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    throw new ValidationError('variantIds must contain at least one variant ID');
+  }
+
+  const limits = await getShopLimits(store, params.shop);
+  if (isPlanEnforced() && uniqueIds.length > limits.maxVariantsPerJob) {
+    throw new PlanLimitError(
+      `${limits.name} allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per job (${uniqueIds.length.toLocaleString()} selected). Upgrade your plan to apply larger batches.`,
+    );
+  }
+
+  const { variants, connected, currencyCode } = await getCatalogForShop(
+    store,
+    params.shop,
+    params.sessionToken,
+  );
+  const { discounts, collectionMembership } = await getMarginAuditDiscountsForShop(
+    store,
+    params.shop,
+    params.sessionToken,
+    currencyCode,
+  );
+
+  // Recompute safe floor prices strictly server-side from live catalog + active discounts
+  const scan = runMarginAudit(variants, discounts, assumptions, currencyCode, collectionMembership);
+  const variantById = new Map(variants.map((v) => [v.id, v]));
+  const auditById = new Map(scan.items.map((item) => [item.variantId, item]));
+
+  const snapshots: SnapshotItem[] = [];
+  let skippedCount = 0;
+
+  for (const variantId of uniqueIds) {
+    const variant = variantById.get(variantId);
+    const audit = auditById.get(variantId);
+    if (!variant || !audit || audit.recommendedSafePrice === null) {
+      skippedCount += 1;
+      continue;
+    }
+    if (audit.recommendedSafePrice <= variant.price + 1e-6) {
+      skippedCount += 1;
+      continue;
+    }
+    const newPrice = audit.recommendedSafePrice;
+    const newCompareAt = normalizeCompareAt(
+      variant.compareAtPrice,
+      newPrice,
+      'keep',
+      assumptions.rounding,
+      currencyCode,
+    );
+    snapshots.push({
+      productId: variant.productId,
+      variantId: variant.id,
+      productTitle: variant.productTitle,
+      variantTitle: variant.variantTitle,
+      prevPrice: variant.price,
+      newPrice,
+      unclampedPrice: variant.price,
+      guardrail: 'clamped',
+      prevCompareAt: variant.compareAtPrice,
+      newCompareAt,
+      prevCost: variant.unitCost,
+      newCost: variant.unitCost,
+      prevTags: variant.tags,
+      newTags: variant.tags,
+      inventoryItemId: variant.inventoryItemId,
+    });
+  }
+
+  if (snapshots.length === 0) {
+    throw new ValidationError(
+      'None of the selected variants require a price increase to meet the target margin floor.',
+    );
+  }
+
+  const quota = await reserveJobQuota(store, params.shop, snapshots.length, snapshots.length);
+  const title = `Safe Floor Prices (Min ${assumptions.minMarginPct}% net margin)`;
+  const ruleSummary = `Discount-stacking safe floor · min ${assumptions.minMarginPct}% net margin (fee ${assumptions.feePct}%+${assumptions.fixedFee}${assumptions.shippingCost > 0 ? `, ship ${assumptions.shippingCost}` : ''}${assumptions.rounding === '99' ? ', .99' : ''})`;
+
+  const mutatedPrices = new Set<string>();
+  const mutatedCosts = new Set<string>();
+  try {
+    const accessToken = connected
+      ? await getValidAccessToken(store, params.shop, params.sessionToken)
+      : null;
+    const nextCatalog = await applyPriceSnapshotsToTarget(
+      params.shop,
+      accessToken,
+      variants,
+      snapshots,
+      'apply',
+      connected
+        ? {
+            onPriceBatch: (ids) => {
+              for (const id of ids) mutatedPrices.add(id);
+            },
+          }
+        : undefined,
+      currencyCode,
+    );
+    if (nextCatalog) {
+      await store.saveDemoCatalog(nextCatalog);
+    }
+  } catch (err) {
+    const newlyMutated = connected
+      ? buildPartialPriceSnapshots(snapshots, mutatedPrices, mutatedCosts)
+      : [];
+    await releaseJobQuota(store, params.shop, quota, newlyMutated.length);
+    if (newlyMutated.length > 0) {
+      const partialJob: PriceJob = {
+        id: `job_${crypto.randomBytes(6).toString('hex')}`,
+        shop: params.shop,
+        kind: 'price',
+        title: `${title} (Partial)`,
+        ruleSummary: `${ruleSummary} · Partial failure (${newlyMutated.length}/${snapshots.length} applied): ${(err as Error).message}`,
+        status: 'applied',
+        affectedCount: newlyMutated.length,
+        hasSnapshot: true,
+        snapshotCount: newlyMutated.length,
+        createdAt: new Date().toISOString(),
+        revertedAt: null,
+        snapshots: newlyMutated,
+      };
+      try {
+        await store.createJob(partialJob, limits.snapshotRetentionDays);
+        await pruneShopSnapshots(store, params.shop);
+      } catch (saveErr) {
+        console.error(`[jobs] failed to persist partial safe-floor job ${partialJob.id}:`, saveErr);
+      }
+      throw new Error(
+        `${(err as Error).message} (partial rollback snapshot ${partialJob.id} saved for ${newlyMutated.length}/${snapshots.length} variants)`,
+      );
+    }
+    throw err;
+  }
+
+  const job: PriceJob = {
+    id: `job_${crypto.randomBytes(6).toString('hex')}`,
+    shop: params.shop,
+    kind: 'price',
+    title,
+    ruleSummary,
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: true,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    snapshots,
+  };
+  await store.createJob(job, limits.snapshotRetentionDays);
+  await pruneShopSnapshots(store, params.shop);
+  return { job, appliedCount: snapshots.length, skippedCount };
+}
+
 export async function applyBulkPriceJob(
   store: Store,
   params: {
@@ -321,9 +565,99 @@ export async function applyBulkPriceJob(
     alreadyAppliedIds.size > 0
       ? targets.filter((v) => !alreadyAppliedIds.has(v.id))
       : targets;
-  const pendingSnapshots = pendingTargets.map((v) =>
-    computePriceChange(v, params.rule, currencyCode),
-  );
+
+  let stackContext: {
+    discounts: StoreDiscount[];
+    collectionMembership: CollectionMembershipMap;
+  } | null = null;
+  if (
+    params.rule.includeDiscountStacking &&
+    params.rule.marginFloorPct !== undefined &&
+    params.rule.marginFloorPct !== null &&
+    params.rule.marginFloorPct > 0
+  ) {
+    stackContext = await getMarginAuditDiscountsForShop(
+      store,
+      params.shop,
+      params.sessionToken,
+      currencyCode,
+    );
+  }
+
+  const pendingSnapshots = pendingTargets.map((v) => {
+    const baseDiff = computePriceChange(v, params.rule, currencyCode);
+    if (!stackContext || !params.rule.marginFloorPct || baseDiff.newCost === null) {
+      return baseDiff;
+    }
+    const audit = evaluateVariantWithDiscounts(
+      v,
+      stackContext.discounts,
+      {
+        feePct: params.rule.paymentFeePct ?? 0,
+        fixedFee: (params.rule.paymentFeeFixed ?? 0) + (params.rule.shippingCost ?? 0),
+        shippingCost: 0,
+        minMarginPct: params.rule.marginFloorPct,
+        includeScheduled: false,
+        rounding: 'none',
+      },
+      currencyCode,
+      stackContext.collectionMembership,
+      baseDiff.unclampedPrice ?? baseDiff.newPrice,
+      baseDiff.newCost,
+    );
+    const unclamped = baseDiff.unclampedPrice ?? baseDiff.newPrice;
+    if (audit.recommendedSafePrice === null) {
+      return {
+        ...baseDiff,
+        newPrice: v.price,
+        newCompareAt: v.compareAtPrice,
+        newCost: v.unitCost,
+        guardrail: 'skipped' as const,
+      };
+    }
+    if (unclamped >= audit.recommendedSafePrice - 1e-6) {
+      return baseDiff;
+    }
+    if ((params.rule.marginFloorMode ?? 'clamp') === 'skip') {
+      return {
+        ...baseDiff,
+        newPrice: v.price,
+        newCompareAt: v.compareAtPrice,
+        newCost: v.unitCost,
+        guardrail: 'skipped' as const,
+      };
+    }
+    const clampedPrice = clampToCharmFloor(
+      audit.recommendedSafePrice,
+      params.rule.rounding,
+      currencyCode,
+    );
+    const newCompareAt = normalizeCompareAt(
+      params.rule.compareAtMode === 'move_current'
+        ? v.price > clampedPrice
+          ? v.price
+          : v.compareAtPrice
+        : params.rule.compareAtMode === 'clear'
+          ? null
+          : params.rule.compareAtMode === 'add_pct'
+            ? clampToCharmFloor(
+                clampedPrice * (1 + (params.rule.compareAtPct ?? 25) / 100),
+                params.rule.rounding,
+                currencyCode,
+              )
+            : v.compareAtPrice,
+      clampedPrice,
+      params.rule.compareAtMode,
+      params.rule.rounding,
+      currencyCode,
+    );
+    return {
+      ...baseDiff,
+      newPrice: clampedPrice,
+      newCompareAt,
+      guardrail: 'clamped' as const,
+    };
+  });
   const quota = await reserveJobQuota(store, params.shop, pendingSnapshots.length, targets.length);
 
   if (pendingSnapshots.length > 0) {

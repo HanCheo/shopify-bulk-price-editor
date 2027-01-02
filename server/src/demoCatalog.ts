@@ -1,4 +1,10 @@
-import type { AutoDiscount, MarketCatalogInfo, PriceJob, ProductVariant } from './types.js';
+import type {
+  AutoDiscount,
+  MarketCatalogInfo,
+  PriceJob,
+  ProductVariant,
+  StoreDiscount,
+} from './types.js';
 
 const THUMB_PALETTES: ReadonlyArray<readonly [bg: string, fg: string, accent: string]> = [
   ['#eef2f6', '#334155', '#cbd5e1'],
@@ -47,7 +53,7 @@ function demoThumbDataUri(productType: string, seedIndex: number): string {
 }
 
 export function createDemoCatalog(): ProductVariant[] {
-  const seeds: Array<[string, string, string, string[], string[], number, number | null, number, string[]]> = [
+  const seeds: Array<[string, string, string, string[], string[], number, number | null, number | null, string[]]> = [
     ['Merino Crewneck Knit', 'Everloom Apparel', 'Knitwear', ['Winter Edit', 'Bestsellers'], ['winter-25', 'merino'], 128, null, 46, ['S / Charcoal', 'M / Charcoal', 'L / Oat']],
     ['Waxed Field Jacket', 'Northbound Goods', 'Outerwear', ['Winter Edit', 'Outerwear'], ['winter-25', 'waterproof'], 248, 280, 92, ['M / Olive', 'L / Olive']],
     ['Selvedge Straight Denim', 'Kuroda Mill', 'Denim', ['Core Basics', 'Bestsellers'], ['selvedge', 'core'], 165, null, 58, ['30x32 / Indigo', '32x32 / Indigo', '34x32 / Black']],
@@ -63,6 +69,11 @@ export function createDemoCatalog(): ProductVariant[] {
     ['Insulated Hydration Flask', 'Northbound Goods', 'Gear', ['Travel', 'Gift Shop'], ['outdoor', 'clearance'], 38, 46, 12, ['24oz / Pine', '32oz / Graphite']],
     ['Poplin Tailored Trouser', 'Cove Studio', 'Bottoms', ['Core Basics', 'Workwear'], ['tailored', 'core'], 138, null, 45, ['30 / Stone', '32 / Charcoal']],
     ['Woven Leather Belt', 'Kuroda Mill', 'Accessories', ['Core Basics'], ['leather', 'core'], 74, null, 22, ['32 / Cognac', '34 / Black']],
+    ['Clearance Wool Overcoat', 'Northbound Goods', 'Outerwear', ['Winter Edit', 'Outerwear'], ['winter-25', 'clearance'], 149, 210, 114, ['M / Charcoal', 'L / Camel']],
+    ['Limited Selvedge Raw Jacket', 'Kuroda Mill', 'Denim', ['Winter Edit', 'Outerwear'], ['selvedge', 'winter-25'], 168, 195, 122, ['M / Raw Indigo', 'L / Raw Indigo']],
+    ['Artisan Espresso Tamper', 'Kettler & Co', 'Home', ['Kitchen', 'Gift Shop'], ['coffee', 'giftable'], 49, null, 33, ['58mm / Walnut']],
+    ['Merino Thermal Base Layer', 'Everloom Apparel', 'Knitwear', ['Winter Edit', 'Core Basics'], ['winter-25', 'merino'], 78, 95, 48, ['S / Onyx', 'M / Onyx']],
+    ['Signature Travel Shoe Bag', 'Northbound Goods', 'Bags', ['Travel', 'Gift Shop'], ['travel', 'giftable'], 32, null, null, ['One Size / Charcoal']],
   ];
 
   const out: ProductVariant[] = [];
@@ -299,6 +310,104 @@ export function createDemoDiscounts(): AutoDiscount[] {
         shippingDiscounts: true,
       },
       summary: '$10.00 off each item on all products',
+    },
+  ];
+}
+
+export function createDemoStoreDiscounts(): StoreDiscount[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'gid://shopify/DiscountAutomaticNode/9101',
+      title: 'Weekend Auto 15%',
+      code: null,
+      kind: 'product',
+      type: 'automatic',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 2 * 86_400_000).toISOString(),
+      endsAt: null,
+      valueType: 'percentage',
+      value: 15,
+      valueCurrency: null,
+      valueLabel: '15% off',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: true,
+        shippingDiscounts: true,
+      },
+    },
+    {
+      id: 'gid://shopify/DiscountCodeNode/9102',
+      title: 'VIP Loyalty 15%',
+      code: 'VIP15',
+      kind: 'order',
+      type: 'code',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 10 * 86_400_000).toISOString(),
+      endsAt: null,
+      valueType: 'percentage',
+      value: 15,
+      valueCurrency: null,
+      valueLabel: '15% off',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: true,
+        orderDiscounts: false,
+        shippingDiscounts: true,
+      },
+    },
+    {
+      id: 'gid://shopify/DiscountCodeNode/9103',
+      title: 'Flash Event 25%',
+      code: 'FLASH25',
+      kind: 'order',
+      type: 'code',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 86_400_000).toISOString(),
+      endsAt: new Date(now + 3 * 86_400_000).toISOString(),
+      valueType: 'percentage',
+      value: 25,
+      valueCurrency: null,
+      valueLabel: '25% off',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: false,
+        shippingDiscounts: false,
+      },
+    },
+    {
+      id: 'gid://shopify/DiscountAutomaticNode/9104',
+      title: 'FREESHIP',
+      code: null,
+      kind: 'shipping',
+      type: 'automatic',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 30 * 86_400_000).toISOString(),
+      endsAt: null,
+      valueType: 'free_shipping',
+      value: 0,
+      valueCurrency: null,
+      valueLabel: 'Free shipping',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: true,
+        orderDiscounts: true,
+        shippingDiscounts: false,
+      },
     },
   ];
 }

@@ -16,13 +16,16 @@ import {
   applyBulkPriceJob,
   applyBulkTagJob,
   applyMarketPriceJob,
+  applySafeFloorPricesJob,
   getActiveWeeklyWindowKey,
   getCatalogForShop,
+  getMarginAuditDiscountsForShop,
   getMarketsForShop,
   getProductHistoryForShop,
   isPlanEnforced,
   revertJob,
   revertScheduledSale,
+  runMarginAuditForShop,
   runSchedulerTick,
   startScheduler,
   syncActiveSchedulesForShop,
@@ -413,6 +416,9 @@ function validatePriceRule(rule: unknown): string | null {
   }
   if (r.marginFloorMode !== undefined && (typeof r.marginFloorMode !== 'string' || !VALID_MARGIN_MODES.has(r.marginFloorMode))) {
     return 'Invalid marginFloorMode';
+  }
+  if (r.includeDiscountStacking !== undefined && typeof r.includeDiscountStacking !== 'boolean') {
+    return 'includeDiscountStacking must be a boolean';
   }
   if (r.unitCostOp !== undefined) {
     if (typeof r.unitCostOp !== 'string' || !VALID_COST_OPS.has(r.unitCostOp)) {
@@ -1282,6 +1288,116 @@ app.get('/api/discounts', requireEmbeddedSession, asyncHandler(async (_req, res)
     }
     const discounts = await store.getDemoDiscounts();
     res.json({ discounts, connected: false });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.get('/api/margin-audit/discounts', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const includeScheduled =
+    req.query.includeScheduled === '1' || req.query.includeScheduled === 'true';
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
+    let currencyCode = 'USD';
+    if (session) {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      currencyCode = await fetchShopCurrencyCode(shop, accessToken);
+    }
+    const data = await getMarginAuditDiscountsForShop(store, shop, sessionToken, currencyCode);
+    const discounts = includeScheduled
+      ? data.discounts
+      : data.discounts.filter((d) => d.status === 'ACTIVE');
+    res.json({
+      discounts,
+      collectionMembership: data.collectionMembership,
+      currencyCode,
+      connected: data.connected,
+    });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/margin-audit/scan', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const body = (req.body ?? {}) as {
+    feePct?: number;
+    fixedFee?: number;
+    shippingCost?: number;
+    minMarginPct?: number;
+    includeScheduled?: boolean;
+    proposedPrices?: Record<string, number>;
+    rounding?: 'none' | '99';
+  };
+  if (
+    body.proposedPrices !== undefined &&
+    (typeof body.proposedPrices !== 'object' ||
+      body.proposedPrices === null ||
+      Array.isArray(body.proposedPrices))
+  ) {
+    res.status(400).json({ error: 'proposedPrices must be a map of variantId to numeric price' });
+    return;
+  }
+  try {
+    const result = await runMarginAuditForShop(store, shop, body, sessionToken);
+    res.json(result);
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/margin-audit/apply-safe-prices', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const body = (req.body ?? {}) as {
+    variantIds?: unknown;
+    feePct?: number;
+    fixedFee?: number;
+    shippingCost?: number;
+    minMarginPct?: number;
+    includeScheduled?: boolean;
+    rounding?: 'none' | '99';
+  };
+  if (
+    !Array.isArray(body.variantIds) ||
+    body.variantIds.length === 0 ||
+    body.variantIds.some((id) => typeof id !== 'string' || !id.trim())
+  ) {
+    res.status(400).json({ error: 'variantIds must be a non-empty array of variant IDs' });
+    return;
+  }
+
+  if (isPlanEnforced()) {
+    const session = await store.getShop(shop, { bypassCache: true });
+    const plan = normalizePlan(session?.plan);
+    if (plan === 'free') {
+      res.status(403).json({
+        error:
+          'Applying 1-click safe floor prices requires a paid Inkbevel Bulk Editor plan (Growth, Pro, or Scale). Upgrade your plan to apply safe floor updates.',
+        code: 'upgrade_required',
+      });
+      return;
+    }
+  }
+
+  try {
+    const result = await applySafeFloorPricesJob(store, {
+      shop,
+      variantIds: body.variantIds as string[],
+      options: {
+        feePct: body.feePct,
+        fixedFee: body.fixedFee,
+        shippingCost: body.shippingCost,
+        minMarginPct: body.minMarginPct,
+        includeScheduled: body.includeScheduled,
+        rounding: body.rounding,
+      },
+      sessionToken,
+    });
+    res.json(result);
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }

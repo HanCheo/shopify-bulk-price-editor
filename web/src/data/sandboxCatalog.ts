@@ -4,6 +4,7 @@ import type {
   PriceJob,
   ProductVariant,
   ScheduledSale,
+  StoreDiscount,
 } from '../types';
 
 type Seed = [
@@ -14,7 +15,7 @@ type Seed = [
   tags: string[],
   price: number,
   compareAtPrice: number | null,
-  unitCost: number,
+  unitCost: number | null,
   variants: string[],
 ];
 
@@ -51,6 +52,11 @@ const SEEDS: Seed[] = [
   ['Precision Digital Brew Scale', 'Kettler & Co', 'Home', ['Kitchen', 'Bestsellers'], ['coffee', 'new-arrival'], 78, null, 26, ['USB-C / Matte Black', 'USB-C / Silver']],
   ['Suede Chelsea Boot', 'Stride Lab', 'Footwear', ['Footwear', 'Winter Edit'], ['winter-25', 'leather'], 235, 265, 96, ['US 9 / Snuff', 'US 10 / Snuff']],
   ['Heavy Canvas Tote 18oz', 'Kuroda Mill', 'Bags', ['Core Basics', 'Travel'], ['workwear', 'core'], 64, null, 18, ['Natural / Navy', 'Natural / Forest']],
+  ['Clearance Wool Overcoat', 'Northbound Goods', 'Outerwear', ['Winter Edit', 'Outerwear'], ['winter-25', 'clearance'], 149, 210, 114, ['M / Charcoal', 'L / Camel']],
+  ['Limited Selvedge Raw Jacket', 'Kuroda Mill', 'Denim', ['Winter Edit', 'Outerwear'], ['selvedge', 'winter-25'], 168, 195, 122, ['M / Raw Indigo', 'L / Raw Indigo']],
+  ['Artisan Espresso Tamper', 'Kettler & Co', 'Home', ['Kitchen', 'Gift Shop'], ['coffee', 'giftable'], 49, null, 33, ['58mm / Walnut']],
+  ['Merino Thermal Base Layer', 'Everloom Apparel', 'Knitwear', ['Winter Edit', 'Core Basics'], ['winter-25', 'merino'], 78, 95, 48, ['S / Onyx', 'M / Onyx']],
+  ['Signature Travel Shoe Bag', 'Northbound Goods', 'Bags', ['Travel', 'Gift Shop'], ['travel', 'giftable'], 32, null, null, ['OS / Charcoal']],
 ];
 
 const THUMB_PALETTES: ReadonlyArray<readonly [bg: string, fg: string, accent: string]> = [
@@ -384,6 +390,104 @@ export function createSeedDiscounts(): AutoDiscount[] {
         shippingDiscounts: true,
       },
       summary: '$10.00 off each item on all products',
+    },
+  ];
+}
+
+export function createSeedStoreDiscounts(): StoreDiscount[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'gid://shopify/DiscountAutomaticNode/9101',
+      title: 'Weekend Auto 15%',
+      code: null,
+      kind: 'product',
+      type: 'automatic',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 2 * 86_400_000).toISOString(),
+      endsAt: null,
+      valueType: 'percentage',
+      value: 15,
+      valueCurrency: null,
+      valueLabel: '15% off',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: true,
+        shippingDiscounts: true,
+      },
+    },
+    {
+      id: 'gid://shopify/DiscountCodeNode/9102',
+      title: 'VIP Loyalty 15%',
+      code: 'VIP15',
+      kind: 'order',
+      type: 'code',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 10 * 86_400_000).toISOString(),
+      endsAt: null,
+      valueType: 'percentage',
+      value: 15,
+      valueCurrency: null,
+      valueLabel: '15% off',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: true,
+        orderDiscounts: false,
+        shippingDiscounts: true,
+      },
+    },
+    {
+      id: 'gid://shopify/DiscountCodeNode/9103',
+      title: 'Flash Event 25%',
+      code: 'FLASH25',
+      kind: 'order',
+      type: 'code',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 86_400_000).toISOString(),
+      endsAt: new Date(now + 3 * 86_400_000).toISOString(),
+      valueType: 'percentage',
+      value: 25,
+      valueCurrency: null,
+      valueLabel: '25% off',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: false,
+        shippingDiscounts: false,
+      },
+    },
+    {
+      id: 'gid://shopify/DiscountAutomaticNode/9104',
+      title: 'FREESHIP',
+      code: null,
+      kind: 'shipping',
+      type: 'automatic',
+      status: 'ACTIVE',
+      startsAt: new Date(now - 30 * 86_400_000).toISOString(),
+      endsAt: null,
+      valueType: 'free_shipping',
+      value: 0,
+      valueCurrency: null,
+      valueLabel: 'Free shipping',
+      allItems: true,
+      productIds: [],
+      variantIds: [],
+      collectionIds: [],
+      combinesWith: {
+        productDiscounts: true,
+        orderDiscounts: true,
+        shippingDiscounts: false,
+      },
     },
   ];
 }

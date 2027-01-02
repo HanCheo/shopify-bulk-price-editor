@@ -107,7 +107,7 @@ function zeroDecimalCharmFloor(
   return null;
 }
 
-function clampToCharmFloor(
+export function clampToCharmFloor(
   floorPrice: number,
   rounding: CharmRounding,
   currencyCode: string,
@@ -541,6 +541,9 @@ export function summarizePriceRule(rule: PriceRule, currencyCode = 'USD'): strin
     } else {
       parts.push(`min ${rule.marginFloorPct}% margin (${rule.marginFloorMode ?? 'clamp'})`);
     }
+  }
+  if (rule.includeDiscountStacking) {
+    parts.push('stacking guard');
   }
   if (rule.unitCostOp === 'set' && rule.unitCostValue !== undefined) {
     parts.push(`cost ${fmtAmt(rule.unitCostValue)}`);

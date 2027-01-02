@@ -111,7 +111,7 @@ function zeroDecimalCharmFloor(
   return null;
 }
 
-function clampToCharmFloor(
+export function clampToCharmFloor(
   floorPrice: number,
   rounding: CharmRounding,
   currencyCode: string,
@@ -128,7 +128,7 @@ function clampToCharmFloor(
   return roundMoney(clamped + 1, currencyCode);
 }
 
-function normalizeCompareAt(
+export function normalizeCompareAt(
   compareAt: number | null,
   newPrice: number,
   mode: PriceRule['compareAtMode'],
@@ -852,6 +852,9 @@ export function summarizePriceRule(
           : `min ${rule.marginFloorPct}% margin (${modeLabel})`,
       );
     }
+  }
+  if (rule.includeDiscountStacking) {
+    parts.push(ko ? '할인 중첩 반영' : 'stacking guard');
   }
   if (rule.unitCostOp === 'set') {
     parts.push(`${ko ? '원가' : 'cost'} ${formatMoney(rule.unitCostValue, currencyCode)}`);

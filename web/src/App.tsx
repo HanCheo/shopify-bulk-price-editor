@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AutoDiscountsView } from './components/AutoDiscountsView';
 import { FlashSalesView } from './components/FlashSalesView';
+import { MarginAuditView } from './components/MarginAuditView';
 import { MarketPriceEditorView } from './components/MarketPriceEditorView';
 import { PlansDeployView } from './components/PlansDeployView';
 import { PolarisBanner } from './components/PolarisPrimitives';
@@ -8,8 +9,10 @@ import { PriceEditorView } from './components/PriceEditorView';
 import { RollbackHistoryView } from './components/RollbackHistoryView';
 import { TagEditorView } from './components/TagEditorView';
 import { useLocale } from './lib/i18n';
+import type { MarginAuditScanOptions } from './lib/marginAuditEngine';
 import {
   ApiError,
+  applySafeFloorPrices,
   cancelSubscription,
   createAutoDiscount,
   createScheduledCampaign,
@@ -45,6 +48,7 @@ import type {
 
 const TAB_PATH_MAP: Record<string, ConsoleTab> = {
   '/': 'price',
+  '/margin-audit': 'audit',
   '/flash-sales': 'flash',
   '/markets': 'markets',
   '/discounts': 'discounts',
@@ -55,6 +59,7 @@ const TAB_PATH_MAP: Record<string, ConsoleTab> = {
 
 const VALID_TABS: Record<ConsoleTab, true> = {
   price: true,
+  audit: true,
   flash: true,
   markets: true,
   discounts: true,
@@ -128,6 +133,7 @@ export default function App() {
     showPlansCta?: boolean;
   } | null>(null);
   const [loadedDraft, setLoadedDraft] = useState<LoadedEditorDraft | null>(null);
+  const [auditRiskCount, setAuditRiskCount] = useState<number | null>(null);
 
   const embedded = isEmbeddedShopify();
 
@@ -179,7 +185,7 @@ export default function App() {
       showFeedback(
         'error',
         (err as Error).message,
-        err instanceof ApiError && err.status === 402,
+        err instanceof ApiError && (err.status === 402 || err.status === 403),
       );
     } finally {
       setBusy(false);
@@ -345,6 +351,33 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     await withAction(() => triggerAutoDiscountAction(id, action, workspace), label);
   }
 
+  async function handleApplySafePrices(params: {
+    variantIds: string[];
+    options: MarginAuditScanOptions;
+  }) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await applySafeFloorPrices(params, workspace);
+      setWorkspace(result.workspace);
+      showFeedback(
+        'ok',
+        t(
+          `Raised ${result.appliedCount} SKU(s) to safe floor prices and recorded a 1-Click Rollback snapshot.`,
+          `${result.appliedCount}개 SKU를 안전 하한가로 인상하고 1-클릭 복원 스냅샷을 저장했습니다.`,
+        ),
+      );
+    } catch (err) {
+      showFeedback(
+        'error',
+        (err as Error).message,
+        err instanceof ApiError && (err.status === 402 || err.status === 403),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRevertJob(jobId: string) {
     await withAction(
       () => revertHistoryJob(jobId, workspace),
@@ -394,6 +427,12 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       id: 'price',
       href: '/',
       label: t('Bulk Price Editor', '대량 가격 편집'),
+    },
+    {
+      id: 'audit',
+      href: '/margin-audit',
+      label: t('Margin Audit', '적자·할인 중첩 진단'),
+      ...(auditRiskCount !== null ? { badge: String(auditRiskCount) } : {}),
     },
     {
       id: 'flash',
@@ -590,6 +629,20 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   onApply={handlePriceApply}
                   onLoadJobConfig={handleLoadJobConfig}
                   onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'audit' && (
+                <MarginAuditView
+                  workspace={workspace}
+                  variants={workspace.variants}
+                  currencyCode={workspace.currencyCode}
+                  plan={workspace.plan}
+                  limits={workspace.limits}
+                  mode={workspace.mode}
+                  busy={busy}
+                  onApplySafePrices={handleApplySafePrices}
+                  onOpenPlans={() => setTab('plans')}
+                  onScanSummary={({ riskCount }) => setAuditRiskCount(riskCount)}
                 />
               )}
               {tab === 'flash' && (
