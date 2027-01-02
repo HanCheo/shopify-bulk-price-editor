@@ -6,7 +6,6 @@ embedded = true
 
 [build]
 automatically_update_urls_on_dev = true
-include_config_on_deploy = true
 
 [access_scopes]
 scopes = "read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts"
@@ -46,3 +45,10 @@ api_version = "2026-01"
   [[webhooks.subscriptions]]
   compliance_topics = [ "shop/redact" ]
   uri = "https://price.inkbevel.com/api/webhooks/shop-redact"
+
+[legal_compliance]
+buyer_privacy_policy_url = "https://inkbevel.com/privacy"
+buyer_terms_of_service_url = "https://inkbevel.com/terms"
+
+[network_access]
+allowed_sources = []
