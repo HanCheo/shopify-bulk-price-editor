@@ -10,7 +10,7 @@ Submission-ready English listing copy, verified character counts, pricing table,
 | --- | --- | ---: | ---: | --- |
 | **App name** | `Inkbevel Bulk Editor` | 20 | 30 | PASS |
 | **Tagline (App card subtitle)** | `Bulk-edit prices, tags & sales with 1-click rollback.` | 53 | 62 | PASS |
-| **App introduction** | `Bulk-edit Shopify prices, tags, unit costs & Markets, run flash sales, and revert in one click.` | 95 | 100 | PASS |
+| **App introduction** | `Bulk-edit store prices, tags, unit costs & Markets, run flash sales, and revert in one click.` | 93 | 100 | PASS |
 | **Detailed description** | *(see verbatim text below)* | 491 | 500 | PASS |
 | **Key benefit 1** | `Bulk-edit prices, compare-at, tags & unit costs with live diff previews.` | 72 | 80 | PASS |
 | **Key benefit 2** | `Schedule store-timezone flash sales with auto-revert and automatic discounts.` | 77 | 80 | PASS |
@@ -51,6 +51,7 @@ Inkbevel Bulk Editor helps Shopify merchants bulk-edit prices, compare-at prices
 - **Developer / Publisher:** Inkbevel Labs
 - **Website URL:** `https://inkbevel.com`
 - **Live Interactive Demo URL:** `https://inkbevel.com/demo/`
+- **Screencast URL:** `https://inkbevel.com/screencast.mp4`
 - **Privacy policy URL:** `https://inkbevel.com/privacy` *(served directly at `https://inkbevel.com/privacy` and mirrored by the app backend `/privacy` route)*
 - **Terms of Service URL:** `https://inkbevel.com/terms` *(served directly at `https://inkbevel.com/terms` and mirrored by the app backend `/terms` route)*
 - **Support email:** `support@inkbevel.com`
@@ -112,6 +113,12 @@ Unlimited live price & net-margin previews plus up to 50 variants/job, 3 monthly
 - **Specs:** `1600 x 900` px, 16:9 8-bit RGB PNG (no alpha, Deep Forest `#114232` + Warm Cream `#FAF8F4` + Fresh Mint `#4ADE80`, flat vector aesthetic, zero gradients/shadows, zero app-pricing text, zero "Built for Shopify" badge)
 - **Alt Text (<=64 chars):** `Inkbevel Bulk Editor previewing bulk price edits and rollback` (61 / 64)
 
+### Screencast Walkthrough (`1280x720`, 16:9 H.264 MP4)
+
+- **File:** `site/screencast.mp4`
+- **Public URL:** `https://inkbevel.com/screencast.mp4`
+- **Specs:** `1280 x 720` px, 16:9 H.264 (`yuv420p`, `+faststart`, `<= 15 MB`), product walkthrough covering Bulk Price & Tag Editor, Scheduled Flash Sales, 1-Click Rollback, Shopify Markets, Auto Discounts, and Plans.
+
 ### App Store Screenshots (`1600x900`, 16:9 8-bit RGB PNG)
 
 | # | File | Feature Highlighted | Alt Text (<=64 chars) | Alt Length |
@@ -126,38 +133,24 @@ Unlimited live price & net-margin previews plus up to 50 variants/job, 3 monthly
 
 ## 5. Reviewer Instructions (Shopify App Review Team)
 
-Copy into the **App review instructions** field during submission:
+Copy into the **App review instructions** field during submission (verified `<= 2650` / `2800` chars):
 
 ```text
-No separate external account or password is required to review Inkbevel Bulk Editor. The app authenticates directly inside Shopify Admin using Shopify App Bridge session tokens and OAuth token exchange (expiring offline access tokens).
+No separate account or password is required to review Inkbevel Bulk Editor. It authenticates inside Shopify Admin via App Bridge session tokens and OAuth token exchange (expiring offline tokens).
+Screencast walkthrough: https://inkbevel.com/screencast.mp4
 
-Option A — Instant Interactive Sandbox (no store setup required):
-1. Open https://inkbevel.com/demo/
-2. The sandbox loads 67 sample variants across multiple collections, vendors, tags, and Shopify Markets.
-3. Filter products by collection, vendor, tag, inventory, or price range, configure a Pricing Rule (e.g., Decrease by 20%, Move current price to Compare-at, Round to .99, Min 25% margin floor with optional payment fee and shipping deductions) or choose a preset from "Presets & Recent", inspect live before/after deltas, and click "Apply".
-4. Open "Scheduled Flash Sales", switch cadence to "Weekly recurring" or click "Simulate Start" / "Simulate End & Auto-Revert" on the sample campaign.
-5. Open "1-Click Rollback", click "Inspect" to review captured pre-change prices, and click "1-Click Revert" to restore original prices.
-6. Open "Markets", "Auto Discounts", and "Bulk Tag Editor" to preview multi-currency overrides, native automatic discount creation, and bulk tag updates.
+Option A — Instant Interactive Sandbox (no store setup):
+1. Open https://inkbevel.com/demo/ (67 sample variants, collections, tags, and Markets).
+2. Filter products, configure a Pricing Rule (e.g., -20%, Move current price to Compare-at, .99 rounding, 25% net-margin floor with fee/shipping options) or pick a preset in "Presets & Recent", inspect live deltas, and click "Apply".
+3. Test "Scheduled Flash Sales" (weekly recurrence or Simulate Start/Auto-Revert), "1-Click Rollback" (Inspect & Revert), "Markets", "Auto Discounts", and "Bulk Tag Editor".
 
 Option B — Live Development Store Verification:
-1. Install Inkbevel Bulk Editor on a Shopify development store with at least 2 active products (with unit cost populated on 1+ variant to observe margin calculation).
-2. Open Inkbevel Bulk Editor from Shopify Admin > Apps. Confirm the embedded UI loads cleanly without redirect loops and displays the store's live catalog.
-3. Bulk Price & Tag Edit with Margin Guardrail:
-   - Filter to 1–5 variants, select "Decrease by %" (e.g. 20%), set "Move current price to Compare-at", set Charm Rounding to ".99", and set Min Margin % to 25 (Clamp to floor). Optionally enable "Also update product tags".
-   - Review the live Before -> After Diff Preview and click Apply. Verify updated variant prices, compare-at prices, and tags in Shopify Admin > Products.
-4. 1-Click Rollback:
-   - Switch to the "1-Click Rollback" tab, expand the job with "Inspect", and click "1-Click Revert".
-   - Confirm in Shopify Admin > Products that original prices, compare-at prices, and tags are restored.
-5. Billing Flow (Upgrade to Unlock Paid Features — Auto Test Mode on Dev Stores):
-   - Newly installed development stores start on the Free tier (unlimited previews, up to 50 variants/job, 3 monthly edits, 1 rollback/month with 7-day retention, 0 scheduled flash sales / 0 auto discounts).
-   - Open "Plans", choose Annual or Monthly, and click any paid plan (Growth $9.99/mo or $84/yr, Pro $19.99/mo or $168/yr, or Scale $39.99/mo or $336/yr). Shopify Partner development stores automatically receive `test: true` billing charges (no real charge).
-   - Approve the Shopify Billing screen and confirm immediate redirect back into Shopify Admin with the upgraded plan active right away.
-6. Scheduled Flash Sale & Automatic Discounts (After Step 5 Upgrade):
-   - Under "Scheduled Flash Sales", create a short flash sale window (or trigger Start/Revert) and verify price changes and automatic restoration.
-   - Under "Auto Discounts", create a native automatic product discount and verify it appears under Shopify Admin > Discounts.
-7. Privacy & Compliance Webhooks:
-   - Inkbevel Bulk Editor does not collect, process, or store customer personal data (PII).
-   - Mandatory compliance webhooks (customers/data_request, customers/redact, shop/redact) and app/uninstalled are registered and HMAC-SHA256 verified. Uninstalling deletes all stored shop tokens, schedules, and snapshots.
+1. Install Inkbevel Bulk Editor on a development store with 2+ active products (1+ variant with unit cost for margin guardrails) and open it from Shopify Admin > Apps. Confirm clean embedded load with zero redirect loops.
+2. Bulk Price/Tag & Margin Guardrail: Filter 1-5 variants, choose Decrease by 20%, Move current price to Compare-at, .99 rounding, and 25% Min Margin (Clamp). Review the live diff and click Apply; verify updates in Shopify Admin > Products.
+3. 1-Click Rollback: Open "1-Click Rollback", click "Inspect", then "1-Click Revert", and confirm original prices and compare-at prices are restored in Shopify Admin.
+4. Billing Flow (Auto Test Mode on Dev Stores): New installs start Free (unlimited previews, 50 variants/job, 3 monthly edits, 1 rollback/mo, 7-day retention, 0 scheduled sales/auto discounts). Open "Plans", pick Monthly or Annual, and upgrade to Growth ($9.99/mo or $84/yr), Pro ($19.99/mo or $168/yr), or Scale ($39.99/mo or $336/yr). Partner dev stores automatically receive test: true charges; approve to unlock paid tabs immediately.
+5. Flash Sales & Auto Discounts (post-upgrade): Create or simulate a Scheduled Flash Sale (verify start + auto-revert) and create an Auto Discount (verify under Shopify Admin > Discounts).
+6. Privacy & Compliance: Zero customer PII is collected or stored. Mandatory webhooks (customers/data_request, customers/redact, shop/redact) and app/uninstalled are HMAC-SHA256 verified; uninstalling purges stored tokens, schedules, and snapshots.
 
-Support contact for reviewers: support@inkbevel.com
+Support: support@inkbevel.com
 ```
