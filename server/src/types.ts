@@ -251,13 +251,19 @@ export interface MarketPriceRule {
   rounding: CharmRounding;
 }
 
+export type DiscountStudioType = 'code' | 'automatic' | 'bxgy';
+
+export type DiscountDeliveryMethod = 'code' | 'automatic';
+
+export type DiscountScope = 'all' | 'products' | 'collections';
+
 export interface AutoDiscount {
   id: string;
   title: string;
   status: 'ACTIVE' | 'SCHEDULED' | 'EXPIRED';
-  valueType: 'percentage' | 'amount';
+  valueType: 'percentage' | 'amount' | 'bxgy';
   value: number;
-  scope: 'all' | 'products';
+  scope: DiscountScope;
   productIds: string[];
   productCount: number;
   startsAt: string;
@@ -268,6 +274,14 @@ export interface AutoDiscount {
     shippingDiscounts: boolean;
   };
   summary: string;
+  method?: DiscountDeliveryMethod;
+  category?: 'basic' | 'bxgy';
+  code?: string | null;
+  shareUrl?: string | null;
+  buyQuantity?: number;
+  getQuantity?: number;
+  getDiscountPct?: number;
+  collections?: string[];
 }
 
 export interface CreateAutoDiscountInput {
@@ -283,6 +297,66 @@ export interface CreateAutoDiscountInput {
     orderDiscounts: boolean;
     shippingDiscounts: boolean;
   };
+}
+
+export interface DiscountDraftInput {
+  title?: string;
+  type: DiscountStudioType;
+  method?: DiscountDeliveryMethod;
+  code?: string;
+  valueType: 'percentage' | 'amount';
+  value: number;
+  buyQuantity?: number;
+  getQuantity?: number;
+  getDiscountPct?: number;
+  scope: DiscountScope;
+  productIds?: string[];
+  collections?: string[];
+  startsAt?: string;
+  endsAt?: string | null;
+  combinesWith?: {
+    productDiscounts: boolean;
+    orderDiscounts: boolean;
+    shippingDiscounts: boolean;
+  };
+  feePct?: number;
+  fixedFee?: number;
+  shippingCost?: number;
+  minMarginPct?: number;
+  includeScheduled?: boolean;
+  blockIfLoss?: boolean;
+}
+
+export interface DiscountSimulationRiskItem {
+  variantId: string;
+  productId: string;
+  title: string;
+  variantTitle: string;
+  sku: string;
+  price: number;
+  unitCost: number;
+  effectiveCheckoutPrice: number;
+  netProfit: number;
+  netMarginPct: number;
+  stackedWith: string[];
+}
+
+export interface DiscountSimulationResult {
+  simulatedAt: string;
+  currencyCode: string;
+  affectedItemCount: number;
+  costedItemCount: number;
+  missingCostCount: number;
+  safeItemCount: number;
+  lossMakingItemCount: number;
+  belowFloorItemCount: number;
+  worstCaseMarginPct: number | null;
+  worstUnitLoss: number;
+  recommendedSafeMaxPct: number | null;
+  recommendedSafeMaxAmount: number | null;
+  effectiveDraftPct: number;
+  sampleAtRiskItems: DiscountSimulationRiskItem[];
+  assumptions: MarginAuditAssumptions;
 }
 
 export interface SnapshotItem {

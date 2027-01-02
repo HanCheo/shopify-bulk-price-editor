@@ -894,14 +894,25 @@ export function detectMissingScope(err: unknown, fallbackScope: string): Missing
     err instanceof ShopifyGraphqlError && err.codes.includes('ACCESS_DENIED');
   const message = err instanceof Error ? err.message : String(err);
   const mentionsAccessDenied =
-    isAccessDeniedCode || /access denied|missing.*scope|read_locations|write_inventory|read_inventory/i.test(message);
+    isAccessDeniedCode ||
+    /access denied|missing.*scope|read_locations|write_inventory|read_inventory|write_discounts|read_discounts/i.test(
+      message,
+    );
   if (!mentionsAccessDenied) return null;
   let scope = fallbackScope;
   if (/read_locations|locations/i.test(message)) scope = 'read_locations';
   else if (/write_inventory/i.test(message)) scope = 'write_inventory';
   else if (/read_inventory/i.test(message)) scope = 'read_inventory';
+  else if (/write_discounts/i.test(message)) scope = 'write_discounts';
+  else if (/read_discounts/i.test(message)) scope = 'read_discounts';
+  if (scope === 'write_discounts' || scope === 'read_discounts') {
+    return new MissingScopeError(
+      'Store discount permissions need to be updated after the next app update. Re-approve Inkbevel Bulk Editor in Shopify Admin to manage discounts.',
+      scope,
+    );
+  }
   return new MissingScopeError(
-    `Missing Shopify scope (${scope}). Re-authorize Inkbevel Bulk Editor after deploying updated app scopes.`,
+    `Store permission update required (${scope}). Re-approve Inkbevel Bulk Editor in Shopify Admin after the next app update.`,
     scope,
   );
 }

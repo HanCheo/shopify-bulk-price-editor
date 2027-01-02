@@ -20,6 +20,7 @@ import {
   evaluateVariantWithDiscounts,
   normalizeMarginAuditAssumptions,
   runClientMarginAudit,
+  simulateClientDraftDiscount,
   type MarginAuditScanOptions,
 } from './marginAuditEngine';
 import {
@@ -43,6 +44,7 @@ import {
   computePriceChange,
   computeTagChange,
   filterVariants,
+  formatMoneyAmount,
   getFilterCollections,
   normalizeCompareAt,
   summarizeAutoDiscount,
@@ -63,6 +65,9 @@ import type {
   CreateAutoDiscountInput,
   CsvGuardrailOptions,
   CsvPreviewResult,
+  DiscountDeliveryMethod,
+  DiscountDraftInput,
+  DiscountSimulationResult,
   FilterSpec,
   InventoryRule,
   JobRuleConfig,
@@ -1599,20 +1604,225 @@ export async function createAutoDiscount(
   return loadWorkspace();
 }
 
-export async function triggerAutoDiscountAction(
+export function buildDiscountShareUrl(shop: string, code?: string | null): string | null {
+  const cleanCode = code?.trim();
+  if (!cleanCode) return null;
+  const host = (shop || 'demo-sandbox.myshopify.com').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return `https://${host}/discount/${encodeURIComponent(cleanCode)}`;
+}
+
+function summarizeClientDiscountDraft(
+  draft: DiscountDraftInput,
+  currencyCode = 'USD',
+): string {
+  const scopeText =
+    draft.scope === 'all'
+      ? 'all products'
+      : draft.scope === 'collections'
+        ? `${Array.from(new Set(draft.collections ?? [])).length} collection(s)`
+        : `${Array.from(new Set(draft.productIds ?? [])).length} product(s)`;
+  if (draft.type === 'bxgy') {
+    const buyQty = Math.max(1, Math.round(Number(draft.buyQuantity ?? 1) || 1));
+    const getQty = Math.max(1, Math.round(Number(draft.getQuantity ?? 1) || 1));
+    const getPct = Math.max(0, Math.min(100, Number(draft.getDiscountPct ?? 100) || 100));
+    const reward = getPct >= 100 ? 'free' : `${getPct}% off`;
+    return `Buy ${buyQty}, get ${getQty} ${reward} on ${scopeText}`;
+  }
+  const code = (currencyCode || 'USD').toUpperCase();
+  const formatted = formatMoneyAmount(draft.value, code);
+  const amountLabel = code === 'USD' ? `$${formatted}` : `${formatted} ${code}`;
+  const valueText =
+    draft.valueType === 'percentage' ? `${draft.value}% off` : `${amountLabel} off each item`;
+  return `${valueText} on ${scopeText}`;
+}
+
+export async function simulateDiscountDraft(
+  draft: DiscountDraftInput,
+  current?: WorkspaceSnapshot | null,
+): Promise<DiscountSimulationResult> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/discounts/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, ...draft }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as DiscountSimulationResult;
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const existingDiscounts = getSandboxStoreDiscounts(sb, currencyCode);
+  return simulateClientDraftDiscount(sb.variants, existingDiscounts, draft, currencyCode);
+}
+
+export async function createStudioDiscount(
+  draft: DiscountDraftInput,
+  current?: WorkspaceSnapshot | null,
+): Promise<{
+  workspace: WorkspaceSnapshot;
+  discount: AutoDiscount;
+  shareUrl: string | null;
+  simulation: DiscountSimulationResult | null;
+}> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/discounts/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, ...draft }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as {
+      discount: AutoDiscount;
+      shareUrl?: string | null;
+      simulation?: DiscountSimulationResult | null;
+    };
+    const workspace = await refreshWorkspace(current, ['discounts']);
+    return {
+      workspace,
+      discount: data.discount,
+      shareUrl: data.shareUrl ?? data.discount.shareUrl ?? null,
+      simulation: data.simulation ?? null,
+    };
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const method: DiscountDeliveryMethod =
+    draft.type === 'code'
+      ? 'code'
+      : draft.type === 'automatic'
+        ? 'automatic'
+        : draft.method === 'automatic'
+          ? 'automatic'
+          : 'code';
+  const cleanCode = method === 'code' ? (draft.code ?? '').trim().toUpperCase() : null;
+  if (method === 'code' && (!cleanCode || cleanCode.length < 2)) {
+    throw new Error('Enter a discount code with at least 2 characters');
+  }
+  const productIds =
+    draft.scope === 'products' ? Array.from(new Set(draft.productIds ?? [])).slice(0, 250) : [];
+  const collections =
+    draft.scope === 'collections' ? Array.from(new Set(draft.collections ?? [])) : [];
+  if (draft.scope === 'products' && productIds.length === 0) {
+    throw new Error('Select at least one product when discount scope is specific products');
+  }
+  if (draft.scope === 'collections' && collections.length === 0) {
+    throw new Error('Select at least one collection when discount scope is specific collections');
+  }
+
+  const existingStoreDiscounts = getSandboxStoreDiscounts(sb, currencyCode);
+  const simulation = simulateClientDraftDiscount(
+    sb.variants,
+    existingStoreDiscounts,
+    draft,
+    currencyCode,
+  );
+  if (draft.blockIfLoss === true && simulation.lossMakingItemCount > 0) {
+    const safeHint =
+      draft.type !== 'bxgy' &&
+      draft.valueType === 'amount' &&
+      simulation.recommendedSafeMaxAmount !== null
+        ? `Recommended safe maximum: ${formatMoneyAmount(simulation.recommendedSafeMaxAmount, currencyCode)} ${currencyCode}.`
+        : simulation.recommendedSafeMaxPct !== null
+          ? `Recommended safe maximum: ${simulation.recommendedSafeMaxPct}%.`
+          : 'Lower the discount value or turn off stacking first.';
+    throw new ApiError(
+      `Blocked by margin safety guard: ${simulation.lossMakingItemCount} item(s) would sell at a loss after discount stacking. ${safeHint}`,
+      422,
+    );
+  }
+
+  const startsAtIso = new Date(draft.startsAt ?? Date.now()).toISOString();
+  const endsAtIso = draft.endsAt ? new Date(draft.endsAt).toISOString() : null;
+  const combinesWith = {
+    productDiscounts: Boolean(draft.combinesWith?.productDiscounts),
+    orderDiscounts: Boolean(draft.combinesWith?.orderDiscounts),
+    shippingDiscounts: Boolean(draft.combinesWith?.shippingDiscounts),
+  };
+  const idPrefix =
+    method === 'code'
+      ? 'gid://shopify/DiscountCodeNode/'
+      : 'gid://shopify/DiscountAutomaticNode/';
+  const shareUrl = buildDiscountShareUrl(current?.shop || shop, cleanCode);
+  const discount: AutoDiscount = {
+    id: `${idPrefix}${Math.random().toString(36).slice(2, 10)}`,
+    title: (draft.title ?? '').trim(),
+    status: new Date(startsAtIso).getTime() > Date.now() ? 'SCHEDULED' : 'ACTIVE',
+    valueType: draft.type === 'bxgy' ? 'bxgy' : draft.valueType,
+    value: draft.type === 'bxgy' ? Number(draft.getDiscountPct ?? 100) : Number(draft.value),
+    scope: draft.scope,
+    productIds,
+    productCount: productIds.length,
+    collections,
+    startsAt: startsAtIso,
+    endsAt: endsAtIso,
+    combinesWith,
+    summary: summarizeClientDiscountDraft(draft, currencyCode),
+    method,
+    category: draft.type === 'bxgy' ? 'bxgy' : 'basic',
+    code: cleanCode,
+    shareUrl,
+    ...(draft.type === 'bxgy'
+      ? {
+          buyQuantity: Math.max(1, Math.round(Number(draft.buyQuantity ?? 1))),
+          getQuantity: Math.max(1, Math.round(Number(draft.getQuantity ?? 1))),
+          getDiscountPct: Math.max(1, Math.min(100, Number(draft.getDiscountPct ?? 100))),
+        }
+      : {}),
+  };
+
+  sb.discounts = [discount, ...(sb.discounts ?? createSeedDiscounts())];
+  saveSandbox(sb);
+  const workspace = await loadWorkspace();
+  return { workspace, discount, shareUrl, simulation };
+}
+
+export async function deactivateStudioDiscount(
   id: string,
-  action: 'activate' | 'deactivate' | 'delete',
+  method?: DiscountDeliveryMethod,
   current?: WorkspaceSnapshot | null,
 ): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
 
   if (shouldUseBackend()) {
+    const res = await apiFetch('/api/discounts/deactivate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, id, method }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return refreshWorkspace(current, ['discounts']);
+  }
+
+  const sb = loadSandbox();
+  const existing = sb.discounts ?? createSeedDiscounts();
+  sb.discounts = existing.map((d) => (d.id === id ? { ...d, status: 'EXPIRED' as const } : d));
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function triggerAutoDiscountAction(
+  id: string,
+  action: 'activate' | 'deactivate' | 'delete',
+  current?: WorkspaceSnapshot | null,
+  method?: DiscountDeliveryMethod,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    if (action === 'deactivate') {
+      return deactivateStudioDiscount(id, method, current);
+    }
     const res = await apiFetch(
       `/api/discounts/${encodeURIComponent(id)}/action?shop=${encodeURIComponent(shop)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, method }),
       },
     );
     if (!res.ok) throw await readApiError(res);

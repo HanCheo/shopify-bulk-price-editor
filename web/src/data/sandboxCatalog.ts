@@ -364,6 +364,28 @@ export function createSeedDiscounts(): AutoDiscount[] {
   const now = Date.now();
   return [
     {
+      id: 'gid://shopify/DiscountCodeNode/9003',
+      title: 'Welcome 10% Off',
+      status: 'ACTIVE',
+      valueType: 'percentage',
+      value: 10,
+      scope: 'all',
+      productIds: [],
+      productCount: 0,
+      startsAt: new Date(now - 5 * 86_400_000).toISOString(),
+      endsAt: null,
+      combinesWith: {
+        productDiscounts: false,
+        orderDiscounts: false,
+        shippingDiscounts: true,
+      },
+      summary: '10% off on all products',
+      method: 'code',
+      category: 'basic',
+      code: 'WELCOME10',
+      shareUrl: 'https://demo-sandbox.myshopify.com/discount/WELCOME10',
+    },
+    {
       id: 'gid://shopify/DiscountAutomaticNode/9001',
       title: 'Winter Edit 15% Off',
       status: 'ACTIVE',
@@ -384,6 +406,10 @@ export function createSeedDiscounts(): AutoDiscount[] {
         shippingDiscounts: true,
       },
       summary: '15% off on 3 product(s)',
+      method: 'automatic',
+      category: 'basic',
+      code: null,
+      shareUrl: null,
     },
     {
       id: 'gid://shopify/DiscountAutomaticNode/9002',
@@ -402,6 +428,10 @@ export function createSeedDiscounts(): AutoDiscount[] {
         shippingDiscounts: true,
       },
       summary: '$10.00 off each item on all products',
+      method: 'automatic',
+      category: 'basic',
+      code: null,
+      shareUrl: null,
     },
   ];
 }

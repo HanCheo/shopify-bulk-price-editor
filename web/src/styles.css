@@ -737,3 +737,70 @@ html {
   padding: 12px;
   background: #fafafa;
 }
+
+/* Margin-Safe Discount Studio */
+.discount-studio-split {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1020px) {
+  .discount-studio-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.discount-type-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .discount-type-group {
+    grid-template-columns: 1fr;
+  }
+}
+
+.discount-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.discount-share-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #f7f7f7;
+}
+
+.discount-share-url {
+  font-size: 0.8125rem;
+  color: #1a1a1a;
+  word-break: break-all;
+}
+
+.discount-assumptions-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fafafa;
+}
+
+@media (max-width: 640px) {
+  .discount-assumptions-bar {
+    grid-template-columns: 1fr;
+  }
+}
