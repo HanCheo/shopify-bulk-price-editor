@@ -31,7 +31,7 @@ interface TierSpec {
 const TIERS: TierSpec[] = [
   {
     key: 'free',
-    name: 'Inkbevel Price Free',
+    name: 'Inkbevel Bulk Editor Free',
     monthlyPrice: '$0',
     annualMonthlyEq: '$0',
     annualBillingNote: null,
@@ -50,7 +50,7 @@ const TIERS: TierSpec[] = [
   },
   {
     key: 'growth',
-    name: 'Inkbevel Price Growth',
+    name: 'Inkbevel Bulk Editor Growth',
     monthlyPrice: '$9.99',
     annualMonthlyEq: '$7.00',
     annualBillingNote: ['Billed $84/yr · Save 30%', '연 $84 일시 결제 · 30% 절약'],
@@ -69,7 +69,7 @@ const TIERS: TierSpec[] = [
   },
   {
     key: 'pro',
-    name: 'Inkbevel Price Pro',
+    name: 'Inkbevel Bulk Editor Pro',
     monthlyPrice: '$19.99',
     annualMonthlyEq: '$14.00',
     annualBillingNote: ['Billed $168/yr · Save 30%', '연 $168 일시 결제 · 30% 절약'],
@@ -88,7 +88,7 @@ const TIERS: TierSpec[] = [
   },
   {
     key: 'scale',
-    name: 'Inkbevel Price Scale',
+    name: 'Inkbevel Bulk Editor Scale',
     monthlyPrice: '$39.99',
     annualMonthlyEq: '$28.00',
     annualBillingNote: ['Billed $336/yr · Save 30%', '연 $336 일시 결제 · 30% 절약'],
@@ -214,7 +214,7 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
           const isCurrent = currentPlan === tier.key;
           const displayPrice = isAnnual ? tier.annualMonthlyEq : tier.monthlyPrice;
           const displayPeriod = t('/mo', '/월');
-          const shortName = tier.name.replace('Inkbevel Price ', '');
+          const shortName = tier.name.replace('Inkbevel Bulk Editor ', '');
           const sandboxInteractive = !canUpgrade && Boolean(onSelectSandboxPlan);
           const isPrimaryCta =
             tier.recommended &&

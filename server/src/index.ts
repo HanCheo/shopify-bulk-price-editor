@@ -611,7 +611,7 @@ const PRIVACY_HTML = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="canonical" href="https://inkbevel.com/privacy" />
-    <title>Inkbevel Price Privacy Policy</title>
+    <title>Inkbevel Bulk Editor Privacy Policy</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #faf8f4; color: #12211b; line-height: 1.6; }
       main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #ddd7cb; border-radius: 8px; }
@@ -625,16 +625,16 @@ const PRIVACY_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <h1>Inkbevel Price Privacy Policy</h1>
-      <p class="meta">Inkbevel Price — Bulk Price Editor · Effective date: 2026-01-01</p>
-      <p>Inkbevel Price is a Shopify embedded merchant operations app by Inkbevel Labs for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
+      <h1>Inkbevel Bulk Editor Privacy Policy</h1>
+      <p class="meta">Inkbevel Bulk Editor by Inkbevel Labs · Effective date: 2026-01-01</p>
+      <p>Inkbevel Bulk Editor is a Shopify embedded merchant operations app by Inkbevel Labs for bulk editing prices, compare-at prices, product tags, unit costs, Shopify Markets prices, scheduled flash sales, automatic discounts, and rollback snapshots.</p>
       <h2>Data We Store</h2>
       <ul>
         <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens required to call the Shopify Admin API on your behalf.</li>
         <li>Merchant-initiated bulk price job logs, pre-change rollback snapshots, tag edit logs, and scheduled flash sale rules.</li>
       </ul>
       <h2>Customer Personal Data</h2>
-      <p>Inkbevel Price does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
+      <p>Inkbevel Bulk Editor does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
       <h2>Retention &amp; Deletion</h2>
       <p>Rollback snapshots are retained for 7–90 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
       <h2>Contact</h2>
@@ -649,7 +649,7 @@ const TERMS_HTML = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="canonical" href="https://inkbevel.com/terms" />
-    <title>Inkbevel Price Terms of Service</title>
+    <title>Inkbevel Bulk Editor Terms of Service</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; background: #faf8f4; color: #12211b; line-height: 1.6; }
       main { max-width: 720px; margin: 40px auto; padding: 32px; background: #ffffff; border: 1px solid #ddd7cb; border-radius: 8px; }
@@ -663,16 +663,16 @@ const TERMS_HTML = `<!doctype html>
   </head>
   <body>
     <main>
-      <h1>Inkbevel Price Terms of Service</h1>
-      <p class="meta">Inkbevel Price — Bulk Price Editor · Effective date: 2026-01-01</p>
-      <p>By installing or using Inkbevel Price ("the App"), you agree to these Terms of Service between your Shopify store organization ("Merchant") and Inkbevel Labs ("we", "us").</p>
+      <h1>Inkbevel Bulk Editor Terms of Service</h1>
+      <p class="meta">Inkbevel Bulk Editor by Inkbevel Labs · Effective date: 2026-01-01</p>
+      <p>By installing or using Inkbevel Bulk Editor ("the App"), you agree to these Terms of Service between your Shopify store organization ("Merchant") and Inkbevel Labs ("we", "us").</p>
       <h2>Service Scope &amp; Merchant Responsibility</h2>
       <ul>
         <li>The App modifies Shopify catalog prices, compare-at prices, Markets price lists, unit costs, product tags, and native automatic discounts strictly in response to Merchant-configured rules and schedules.</li>
         <li>Merchants are responsible for reviewing live diff previews, margin floor thresholds, and campaign schedules before applying edits to a live storefront.</li>
       </ul>
       <h2>Plans, Billing &amp; Cancellation</h2>
-      <p>Inkbevel Price offers a Free tier and paid Monthly or Annual subscriptions billed exclusively through the Shopify Billing API. Upgrades, downgrades, and cancellations are managed inside Shopify Admin; uninstalling the App automatically cancels recurring billing through Shopify and deletes stored shop data.</p>
+      <p>Inkbevel Bulk Editor offers a Free tier and paid Monthly or Annual subscriptions billed exclusively through the Shopify Billing API. Upgrades, downgrades, and cancellations are managed inside Shopify Admin; uninstalling the App automatically cancels recurring billing through Shopify and deletes stored shop data.</p>
       <h2>Rollback Snapshots &amp; Availability</h2>
       <p>Pre-change rollback snapshots are retained according to your active plan tier (7–90 days) and purged 24 hours after revert. While we design for safe recovery, Inkbevel Labs is not liable for indirect or consequential loss arising from pricing decisions, third-party API outages, or merchant-authored rules.</p>
       <h2>Contact</h2>
@@ -1145,25 +1145,25 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
     if (rule.unitCostOp && rule.unitCostOp !== 'keep' && !limits.allowCostEditor) {
       res.status(402).json({
-        error: 'Unit cost editing requires Inkbevel Price Scale.',
+        error: 'Unit cost editing requires Inkbevel Bulk Editor Scale.',
       });
       return;
     }
     if (scheduleType === 'weekly' && !limits.allowWeeklySchedule) {
       res.status(402).json({
-        error: `${limits.name} does not include recurring weekly schedules. Upgrade to Inkbevel Price Pro or Scale.`,
+        error: `${limits.name} does not include recurring weekly schedules. Upgrade to Inkbevel Bulk Editor Pro or Scale.`,
       });
       return;
     }
     if (Boolean(syncNewProducts) && !limits.allowNewProductSync) {
       res.status(402).json({
-        error: `${limits.name} does not include auto-sync for new products. Upgrade to Inkbevel Price Pro or Scale.`,
+        error: `${limits.name} does not include auto-sync for new products. Upgrade to Inkbevel Bulk Editor Pro or Scale.`,
       });
       return;
     }
     if (limits.maxActiveSchedules <= 0) {
       res.status(402).json({
-        error: `${limits.name} does not include scheduled flash sales. Upgrade to Inkbevel Price Growth or higher.`,
+        error: `${limits.name} does not include scheduled flash sales. Upgrade to Inkbevel Bulk Editor Growth or higher.`,
       });
       return;
     }
@@ -1322,7 +1322,7 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
       if (limits.maxAutoDiscounts !== null) {
         if (limits.maxAutoDiscounts <= 0) {
           res.status(402).json({
-            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Price Growth or higher.`,
+            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Bulk Editor Growth or higher.`,
           });
           return;
         }
@@ -1388,7 +1388,7 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, async (req, res) =
       if (limits.maxAutoDiscounts !== null) {
         if (limits.maxAutoDiscounts <= 0) {
           res.status(402).json({
-            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Price Growth or higher.`,
+            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Bulk Editor Growth or higher.`,
           });
           return;
         }
@@ -1629,7 +1629,7 @@ app.use((err: unknown, req: express.Request, res: express.Response, next: expres
 const schedulerTimer = useExternalScheduler ? null : startScheduler(store);
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(
-    `Inkbevel Price server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
+    `Inkbevel Bulk Editor server listening on 0.0.0.0:${PORT} (store=${store.mode}, scheduler=${useExternalScheduler ? 'external' : 'interval'})`,
   );
 });
 

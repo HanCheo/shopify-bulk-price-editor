@@ -40,7 +40,7 @@ import type {
 const STORAGE_KEY = 'inkbevel_price_sandbox_v1';
 
 const DEFAULT_FREE_LIMITS: PlanLimits = {
-  name: 'Inkbevel Price Free',
+  name: 'Inkbevel Bulk Editor Free',
   monthlyPrice: 0,
   annualPrice: 0,
   trialDays: 0,
@@ -66,7 +66,7 @@ function sandboxLimitsForPlan(plan: PlanKey): PlanLimits {
     scale: 90,
   };
   return {
-    name: `Inkbevel Price ${plan.charAt(0).toUpperCase() + plan.slice(1)}`,
+    name: `Inkbevel Bulk Editor ${plan.charAt(0).toUpperCase() + plan.slice(1)}`,
     monthlyPrice: plan === 'growth' ? 9.99 : plan === 'pro' ? 19.99 : plan === 'scale' ? 39.99 : 0,
     annualPrice: plan === 'growth' ? 84 : plan === 'pro' ? 168 : plan === 'scale' ? 336 : 0,
     trialDays: 0,

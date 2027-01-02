@@ -21,7 +21,7 @@ SHOPIFY_BILLING_TEST="${SHOPIFY_BILLING_TEST:-false}"
 # Always pass explicit account/project flags so gcloud never uses global defaults.
 GCLOUD_ARGS=(--account="$GCP_ACCOUNT" --project="$GCP_PROJECT")
 
-echo "=== Deploying Inkbevel Price (takt) to GCP Cloud Run ==="
+echo "=== Deploying Inkbevel Bulk Editor (takt) to GCP Cloud Run ==="
 echo "  GCP Account : ${GCP_ACCOUNT}"
 echo "  GCP Project : ${GCP_PROJECT}"
 echo "  Region      : ${REGION}"

@@ -15,7 +15,7 @@ const TOKEN_REFRESH_BUFFER_MS = 60_000;
 
 export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   free: {
-    name: 'Inkbevel Price Free',
+    name: 'Inkbevel Bulk Editor Free',
     monthlyPrice: 0,
     annualPrice: 0,
     trialDays: 0,
@@ -33,7 +33,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 50,
   },
   growth: {
-    name: 'Inkbevel Price Growth',
+    name: 'Inkbevel Bulk Editor Growth',
     monthlyPrice: 9.99,
     annualPrice: 84,
     trialDays: 0,
@@ -51,7 +51,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 10000,
   },
   pro: {
-    name: 'Inkbevel Price Pro',
+    name: 'Inkbevel Bulk Editor Pro',
     monthlyPrice: 19.99,
     annualPrice: 168,
     trialDays: 0,
@@ -69,7 +69,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     maxSnapshotRows: 37500,
   },
   scale: {
-    name: 'Inkbevel Price Scale',
+    name: 'Inkbevel Bulk Editor Scale',
     monthlyPrice: 39.99,
     annualPrice: 336,
     trialDays: 0,
@@ -369,7 +369,7 @@ export async function getValidAccessToken(
         } else {
           if (!sessionToken) {
             throw new Error(
-              `Shopify offline refresh token rejected (401) for ${shop}; re-open Inkbevel Price in Shopify Admin to re-authenticate`,
+              `Shopify offline refresh token rejected (401) for ${shop}; re-open Inkbevel Bulk Editor in Shopify Admin to re-authenticate`,
             );
           }
           rotated = await exchangeSessionTokenForOfflineAccessToken(shop, sessionToken);
