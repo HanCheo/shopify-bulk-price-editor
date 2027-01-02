@@ -1,29 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  Badge,
-  Banner,
-  BlockStack,
-  Box,
-  Button,
-  ButtonGroup,
-  Checkbox,
-  Divider,
-  FormLayout,
-  IndexTable,
-  InlineGrid,
-  InlineStack,
-  Text,
-  TextField,
-} from '@shopify/polaris';
-import {
-  AlertTriangleIcon,
-  CalendarTimeIcon,
-  DeleteIcon,
-  PlayIcon,
-  ShieldCheckMarkIcon,
-  UndoIcon,
-} from '@shopify/polaris-icons';
-import {
   formatDateTime,
   parseLocalDatetime,
   toDatetimeLocalInputValue,
@@ -43,6 +19,13 @@ import {
 import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, ScheduledSale } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
+import {
+  PolarisBanner,
+  PolarisCheckbox,
+  PolarisNumberField,
+  PolarisTextField,
+  ProductThumb,
+} from './PolarisPrimitives';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
@@ -227,682 +210,637 @@ export function FlashSalesView({
   }
 
   return (
-    <BlockStack gap="300">
+    <s-stack direction="block" gap="base">
       {schedulesBlocked && (
-        <Banner
+        <PolarisBanner
           tone="info"
           action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
         >
-          <p>
+          <s-paragraph>
             {t(
               'Scheduled flash sales require Inkbevel Price Growth or higher. Preview sale pricing below or upgrade to schedule live campaigns.',
               '예약 타임세일은 Growth 이상 플랜에서 사용할 수 있습니다. 아래에서 가격 미리보기를 확인하거나 플랜을 업그레이드하세요.',
             )}
-          </p>
-        </Banner>
+          </s-paragraph>
+        </PolarisBanner>
       )}
-      <FilterBar
-        variants={variants}
-        filtered={filtered}
-        selectedIds={selectedIds}
-        filter={filter}
-        onChange={setFilter}
-        onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
-        onClearSelection={() => setSelectedIds(new Set())}
-      />
 
       <div className="ink-split">
         <div className="ink-split-panel">
-          <BlockStack gap="300">
-            <BlockStack gap="050">
-              <Text as="h2" variant="headingMd">
-                {t('Schedule Flash Sale', '타임세일 예약')}
-              </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  {t(
-                    'Captures pre-sale snapshot before dropping prices',
-                    '가격 인하 전 원본 스냅샷을 자동 저장합니다',
-                  )}
-                </Text>
-              </BlockStack>
+          <s-section>
+            <div className="form-stack">
+              <s-heading>{t('Schedule Flash Sale', '타임세일 예약')}</s-heading>
 
-              <FormLayout>
-                <TextField
-                  id="sale-name"
-                  label={t('Campaign name', '캠페인 이름')}
-                  autoComplete="off"
-                  placeholder={t('e.g. Weekend Flash Sale -25%', '예: 주말 타임세일 25% 할인')}
-                  value={name}
-                  onChange={setName}
-                />
+              <PolarisTextField
+                id="sale-name"
+                label={t('Campaign name', '캠페인 이름')}
+                placeholder={t('e.g. Weekend Flash Sale -25%', '예: 주말 타임세일 25% 할인')}
+                value={name}
+                onChange={setName}
+              />
 
-                <InlineGrid columns={2} gap="200">
-                  <SearchableSelect
-                    id="sale-op"
-                    label={t('Discount rule', '할인 방식')}
-                    value={rule.op}
-                    options={[
-                      { value: 'decrease_pct', label: t('Decrease %', '정률 인하 (%)') },
-                      { value: 'decrease_amt', label: t('Decrease amount', '정액 인하') },
-                      { value: 'fixed', label: t('Fixed price', '고정 가격') },
-                    ]}
-                    onChange={(op) => setRule({ ...rule, op: op as PriceRule['op'] })}
-                  />
-                  <TextField
-                    id="sale-val"
-                    label={t('Value', '값')}
-                    type="number"
-                    min={0}
-                    step={rule.op === 'decrease_pct' ? 0.1 : amountStep}
-                    autoComplete="off"
-                    value={String(rule.value)}
-                    onChange={(val) => setRule({ ...rule, value: Number(val) })}
-                  />
-                </InlineGrid>
-
+              <div className="form-grid-2">
                 <SearchableSelect
-                  id="sale-round"
-                  label={t('Charm rounding', '끝자리 반올림')}
-                  value={rule.rounding}
-                  options={roundingOptions}
-                  onChange={(rounding) =>
-                    setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
+                  id="sale-op"
+                  label={t('Discount rule', '할인 방식')}
+                  value={rule.op}
+                  options={[
+                    { value: 'decrease_pct', label: t('Decrease %', '정률 인하 (%)') },
+                    { value: 'decrease_amt', label: t('Decrease amount', '정액 인하') },
+                    { value: 'fixed', label: t('Fixed price', '고정 가격') },
+                  ]}
+                  onChange={(op) => setRule({ ...rule, op: op as PriceRule['op'] })}
+                />
+                <PolarisNumberField
+                  id="sale-val"
+                  label={t('Value', '값')}
+                  min={0}
+                  step={rule.op === 'decrease_pct' ? 0.1 : amountStep}
+                  value={String(rule.value)}
+                  onChange={(val) => setRule({ ...rule, value: val === '' ? 0 : Number(val) })}
+                />
+              </div>
+
+              <SearchableSelect
+                id="sale-round"
+                label={t('Charm rounding', '끝자리 반올림')}
+                value={rule.rounding}
+                options={roundingOptions}
+                onChange={(rounding) =>
+                  setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
+                }
+              />
+
+              <s-stack direction="block" gap="small-200">
+                <PolarisCheckbox
+                  label={
+                    hasNetCosts(rule)
+                      ? t('Enable min net-margin floor guardrail', '최소 순마진 하한 가드레일 사용')
+                      : t('Enable min margin floor guardrail', '최소 마진 하한 가드레일 사용')
                   }
-                />
-
-                <BlockStack gap="150">
-                  <Checkbox
-                    label={
-                      hasNetCosts(rule)
-                        ? t('Enable min net-margin floor guardrail', '최소 순마진 하한 가드레일 사용')
-                        : t('Enable min margin floor guardrail', '최소 마진 하한 가드레일 사용')
-                    }
-                    checked={marginFloorEnabled}
-                    onChange={(checked) => {
-                      if (checked) {
-                        setRule({ ...rule, marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 20 });
-                      } else {
-                        if (rule.marginFloorPct && rule.marginFloorPct > 0) {
-                          setLastMarginFloorPct(rule.marginFloorPct);
-                        }
-                        setRule({ ...rule, marginFloorPct: null });
+                  checked={marginFloorEnabled}
+                  onChange={(checked) => {
+                    if (checked) {
+                      setRule({
+                        ...rule,
+                        marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 20,
+                      });
+                    } else {
+                      if (rule.marginFloorPct && rule.marginFloorPct > 0) {
+                        setLastMarginFloorPct(rule.marginFloorPct);
                       }
-                    }}
-                  />
-                  {marginFloorEnabled ? (
-                    <InlineGrid columns={2} gap="200">
-                      <TextField
-                        id="sale-floor"
-                        label={t('Min margin %', '최소 마진 %')}
-                        labelHidden
-                        type="number"
-                        min={1}
-                        max={95}
-                        autoComplete="off"
-                        value={String(rule.marginFloorPct ?? '')}
-                        onChange={(val) => {
-                          const num = Number(val);
-                          if (val !== '' && Number.isFinite(num) && num > 0) {
-                            setLastMarginFloorPct(num);
-                          }
-                          setRule({
-                            ...rule,
-                            marginFloorPct: val === '' ? null : num,
-                          });
-                        }}
-                      />
-                      <SearchableSelect
-                        ariaLabel={t('Margin floor mode', '마진 하한 방식')}
-                        value={rule.marginFloorMode}
-                        options={[
-                          { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
-                          { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
-                        ]}
-                        onChange={(marginFloorMode) =>
-                          setRule({
-                            ...rule,
-                            marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
-                          })
-                        }
-                      />
-                    </InlineGrid>
-                  ) : null}
-                  <Text as="p" variant="bodyXs" tone="subdued">
-                    {marginFloorEnabled
-                      ? t(
-                          'Uses Shopify unit cost (+ optional fees/shipping). Variants without unit cost are not guarded.',
-                          'Shopify 상품 원가(+ 선택 수수료·배송비) 기준으로 계산합니다. 원가가 비어 있는 옵션은 보호되지 않습니다.',
-                        )
-                      : t(
-                          'Margin floor is OFF. Sale discount applies even if price drops below cost.',
-                          '마진 하한 가드레일이 꺼져 있습니다. 원가 이하 가격도 그대로 적용됩니다.',
-                        )}
-                  </Text>
-                </BlockStack>
-
-                <Box
-                  padding="300"
-                  background="bg-surface-secondary"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border"
-                >
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                      <Text as="span" variant="bodySm" tone="subdued">
-                        {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
-                      </Text>
-                      <InlineStack align="start" gap="150">
-                        {isUsd && (
-                          <Button
-                            size="micro"
-                            pressed={rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3}
-                            onClick={() =>
-                              setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
-                            }
-                          >
-                            {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
-                          </Button>
-                        )}
-                        {hasNetCosts(rule) && (
-                          <Button
-                            size="micro"
-                            onClick={() =>
-                              setRule({
-                                ...rule,
-                                paymentFeePct: 0,
-                                paymentFeeFixed: 0,
-                                shippingCost: 0,
-                              })
-                            }
-                          >
-                            {t('Clear', '초기화')}
-                          </Button>
-                        )}
-                      </InlineStack>
-                    </InlineStack>
-
-                    <InlineGrid columns={3} gap="200">
-                      <TextField
-                        id="sale-fee-pct"
-                        label={t('Fee %', '결제 수수료 %')}
-                        type="number"
-                        min={0}
-                        max={95}
-                        step={0.1}
-                        autoComplete="off"
-                        placeholder="0"
-                        value={rule.paymentFeePct ? String(rule.paymentFeePct) : ''}
-                        onChange={(val) =>
-                          setRule({
-                            ...rule,
-                            paymentFeePct: val === '' ? 0 : Math.max(0, Number(val)),
-                          })
-                        }
-                      />
-                      <TextField
-                        id="sale-fee-fixed"
-                        label={t('Fixed fee', '고정 수수료')}
-                        type="number"
-                        min={0}
-                        step={amountStep}
-                        autoComplete="off"
-                        placeholder={amountPlaceholder}
-                        value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
-                        onChange={(val) =>
-                          setRule({
-                            ...rule,
-                            paymentFeeFixed: val === '' ? 0 : Math.max(0, Number(val)),
-                          })
-                        }
-                      />
-                      <TextField
-                        id="sale-ship-cost"
-                        label={t('Shipping', '배송비')}
-                        type="number"
-                        min={0}
-                        step={amountStep}
-                        autoComplete="off"
-                        placeholder={amountPlaceholder}
-                        value={rule.shippingCost ? String(rule.shippingCost) : ''}
-                        onChange={(val) =>
-                          setRule({
-                            ...rule,
-                            shippingCost: val === '' ? 0 : Math.max(0, Number(val)),
-                          })
-                        }
-                      />
-                    </InlineGrid>
-                  </BlockStack>
-                </Box>
-
-                <Divider />
-
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Text as="span" variant="bodyMd">
-                      {t('Cadence', '반복 주기')}
-                    </Text>
-                    {!limits.allowWeeklySchedule && (
-                      <Button variant="plain" size="micro" onClick={onOpenPlans}>
-                        {t('Weekly: Pro+', '매주 반복: Pro+')}
-                      </Button>
-                    )}
-                  </InlineStack>
-                  <ButtonGroup variant="segmented" fullWidth>
-                    <Button
-                      pressed={scheduleType === 'once'}
-                      onClick={() => setScheduleType('once')}
-                    >
-                      {t('One-time', '1회 실행')}
-                    </Button>
-                    <Button
-                      pressed={scheduleType === 'weekly'}
-                      disabled={!limits.allowWeeklySchedule}
-                      onClick={() => setScheduleType('weekly')}
-                    >
-                      {t('Weekly recurring', '매주 반복')}
-                    </Button>
-                  </ButtonGroup>
-                </BlockStack>
-
-                {scheduleType === 'once' ? (
-                  <>
-                    <TextField
-                      id="sale-start"
-                      label={t('Starts at', '시작 일시')}
-                      type="datetime-local"
-                      autoComplete="off"
-                      error={startError}
-                      value={startsAt}
-                      onChange={setStartsAt}
-                    />
-                    <TextField
-                      id="sale-end"
-                      label={t('Ends at', '종료 일시')}
-                      type="datetime-local"
-                      autoComplete="off"
-                      error={endError}
-                      value={endsAt}
-                      onChange={setEndsAt}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <BlockStack gap="150">
-                      <Text as="span" variant="bodyMd">
-                        {t('Days of week', '요일 선택')}
-                      </Text>
-                      <InlineStack gap="100" wrap>
-                        {weekdayLabels.map((label, dayIdx) => {
-                          const active = weeklyDays.includes(dayIdx);
-                          return (
-                            <Button
-                              key={label}
-                              size="slim"
-                              pressed={active}
-                              onClick={() => toggleWeekday(dayIdx)}
-                            >
-                              {label}
-                            </Button>
-                          );
-                        })}
-                      </InlineStack>
-                      {weeklyDays.length === 0 && (
-                        <Text as="p" variant="bodyXs" tone="critical">
-                          {t('Select at least one weekday.', '최소 1개 이상의 요일을 선택하세요.')}
-                        </Text>
-                      )}
-                    </BlockStack>
-
-                    <InlineGrid columns={2} gap="200">
-                      <TextField
-                        id="sale-weekly-start"
-                        label={t('Start time', '시작 시각')}
-                        type="time"
-                        autoComplete="off"
-                        error={weeklyTimeError}
-                        value={weeklyStartTime}
-                        onChange={setWeeklyStartTime}
-                      />
-                      <TextField
-                        id="sale-weekly-end"
-                        label={t('End time', '종료 시각')}
-                        type="time"
-                        autoComplete="off"
-                        error={weeklyTimeError}
-                        value={weeklyEndTime}
-                        onChange={setWeeklyEndTime}
-                      />
-                    </InlineGrid>
-
-                    <SearchableSelect
-                      id="sale-tz"
-                      label={t('Timezone', '시간대')}
-                      value={timezone}
-                      options={timezoneOptions.map((tz) => ({ value: tz, label: tz }))}
-                      onChange={setTimezone}
-                    />
-                  </>
-                )}
-
-                <Checkbox
-                  label={t(
-                    'Auto-revert prices & compare-at when sale ends',
-                    '종료 시 가격 및 비교 가격 자동 복원',
-                  )}
-                  checked={autoRevert}
-                  onChange={setAutoRevert}
+                      setRule({ ...rule, marginFloorPct: null });
+                    }
+                  }}
                 />
+                {marginFloorEnabled && (
+                  <div className="form-grid-2">
+                    <PolarisNumberField
+                      id="sale-floor"
+                      label={t('Min margin %', '최소 마진 %')}
+                      labelHidden
+                      min={1}
+                      max={95}
+                      value={String(rule.marginFloorPct ?? '')}
+                      onChange={(val) => {
+                        const num = Number(val);
+                        if (val !== '' && Number.isFinite(num) && num > 0) {
+                          setLastMarginFloorPct(num);
+                        }
+                        setRule({ ...rule, marginFloorPct: val === '' ? null : num });
+                      }}
+                    />
+                    <SearchableSelect
+                      id="sale-floor-mode"
+                      label={t('Margin floor mode', '마진 하한 방식')}
+                      labelHidden
+                      value={rule.marginFloorMode}
+                      options={[
+                        { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
+                        { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
+                      ]}
+                      onChange={(marginFloorMode) =>
+                        setRule({
+                          ...rule,
+                          marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </s-stack>
 
-                <InlineStack align="space-between" blockAlign="center" gap="200">
-                  <Checkbox
-                    label={t(
-                      'Auto-apply to new matching products while active',
-                      '진행 중 조건에 맞는 신규 상품 자동 적용',
-                    )}
-                    disabled={!limits.allowNewProductSync}
-                    checked={limits.allowNewProductSync && syncNewProducts}
-                    onChange={setSyncNewProducts}
-                  />
-                  {!limits.allowNewProductSync && (
-                    <Button variant="plain" size="micro" onClick={onOpenPlans}>
-                      {t('Pro+', 'Pro+')}
-                    </Button>
+              <s-box padding="small" background="subdued" borderRadius="base" border="base">
+                <div className="form-stack">
+                  <div className="table-toolbar-row">
+                    <s-text color="subdued">
+                      {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
+                    </s-text>
+                    <s-stack direction="inline" gap="small-200">
+                      {isUsd && (
+                        <s-press-button
+                          variant="secondary"
+                          pressed={
+                            (rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3) ||
+                            undefined
+                          }
+                          onClick={() =>
+                            setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
+                          }
+                        >
+                          Shopify 2.9%+$0.30
+                        </s-press-button>
+                      )}
+                      {hasNetCosts(rule) && (
+                        <s-button
+                          variant="tertiary"
+                          onClick={() =>
+                            setRule({
+                              ...rule,
+                              paymentFeePct: 0,
+                              paymentFeeFixed: 0,
+                              shippingCost: 0,
+                            })
+                          }
+                        >
+                          {t('Clear', '초기화')}
+                        </s-button>
+                      )}
+                    </s-stack>
+                  </div>
+
+                  <div className="form-grid-3">
+                    <PolarisNumberField
+                      id="sale-fee-pct"
+                      label={t('Fee %', '수수료 %')}
+                      min={0}
+                      max={95}
+                      step={0.1}
+                      placeholder="0"
+                      value={rule.paymentFeePct ? String(rule.paymentFeePct) : ''}
+                      onChange={(val) =>
+                        setRule({
+                          ...rule,
+                          paymentFeePct: val === '' ? 0 : Math.max(0, Number(val)),
+                        })
+                      }
+                    />
+                    <PolarisNumberField
+                      id="sale-fee-fixed"
+                      label={t('Fixed fee', '고정비')}
+                      min={0}
+                      step={amountStep}
+                      placeholder={amountPlaceholder}
+                      value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
+                      onChange={(val) =>
+                        setRule({
+                          ...rule,
+                          paymentFeeFixed: val === '' ? 0 : Math.max(0, Number(val)),
+                        })
+                      }
+                    />
+                    <PolarisNumberField
+                      id="sale-ship-cost"
+                      label={t('Shipping', '배송비')}
+                      min={0}
+                      step={amountStep}
+                      placeholder={amountPlaceholder}
+                      value={rule.shippingCost ? String(rule.shippingCost) : ''}
+                      onChange={(val) =>
+                        setRule({
+                          ...rule,
+                          shippingCost: val === '' ? 0 : Math.max(0, Number(val)),
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              </s-box>
+
+              <s-divider />
+
+              <s-stack direction="block" gap="small-200">
+                <div className="table-toolbar-row">
+                  <s-text>{t('Cadence', '반복 주기')}</s-text>
+                  {!limits.allowWeeklySchedule && (
+                    <s-button variant="tertiary" onClick={onOpenPlans}>
+                      {t('Weekly: Pro+', '매주 반복: Pro+')}
+                    </s-button>
                   )}
-                </InlineStack>
+                </div>
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <s-press-button
+                    variant="secondary"
+                    pressed={scheduleType === 'once' || undefined}
+                    onClick={() => setScheduleType('once')}
+                  >
+                    {t('One-time', '1회 실행')}
+                  </s-press-button>
+                  <s-press-button
+                    variant="secondary"
+                    pressed={scheduleType === 'weekly' || undefined}
+                    disabled={!limits.allowWeeklySchedule || undefined}
+                    onClick={() => setScheduleType('weekly')}
+                  >
+                    {t('Weekly recurring', '매주 반복')}
+                  </s-press-button>
+                </s-stack>
+              </s-stack>
 
-                <Button
-                  variant="primary"
-                  fullWidth
-                  icon={CalendarTimeIcon}
-                  loading={busy}
-                  disabled={
-                    busy ||
+              {scheduleType === 'once' ? (
+                <>
+                  <div className="native-field">
+                    <label htmlFor="sale-start" className="native-field-label">
+                      {t('Starts at', '시작 일시')}
+                    </label>
+                    <input
+                      id="sale-start"
+                      type="datetime-local"
+                      className="native-field-input"
+                      value={startsAt}
+                      onChange={(e) => setStartsAt(e.target.value)}
+                    />
+                    {startError && <span className="native-field-error">{startError}</span>}
+                  </div>
+
+                  <div className="native-field">
+                    <label htmlFor="sale-end" className="native-field-label">
+                      {t('Ends at', '종료 일시')}
+                    </label>
+                    <input
+                      id="sale-end"
+                      type="datetime-local"
+                      className="native-field-input"
+                      value={endsAt}
+                      onChange={(e) => setEndsAt(e.target.value)}
+                    />
+                    {endError && <span className="native-field-error">{endError}</span>}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <s-stack direction="block" gap="small-200">
+                    <s-text>{t('Days of week', '요일 선택')}</s-text>
+                    <s-stack direction="inline" gap="small-200">
+                      {weekdayLabels.map((label, dayIdx) => (
+                        <s-press-button
+                          key={label}
+                          variant="secondary"
+                          pressed={weeklyDays.includes(dayIdx) || undefined}
+                          onClick={() => toggleWeekday(dayIdx)}
+                        >
+                          {label}
+                        </s-press-button>
+                      ))}
+                    </s-stack>
+                    {weeklyDays.length === 0 && (
+                      <s-text tone="critical">
+                        {t('Select at least one weekday.', '최소 1개 이상의 요일을 선택하세요.')}
+                      </s-text>
+                    )}
+                  </s-stack>
+
+                  <div className="form-grid-2">
+                    <div className="native-field">
+                      <label htmlFor="sale-weekly-start" className="native-field-label">
+                        {t('Start time', '시작 시각')}
+                      </label>
+                      <input
+                        id="sale-weekly-start"
+                        type="time"
+                        className="native-field-input"
+                        value={weeklyStartTime}
+                        onChange={(e) => setWeeklyStartTime(e.target.value)}
+                      />
+                    </div>
+                    <div className="native-field">
+                      <label htmlFor="sale-weekly-end" className="native-field-label">
+                        {t('End time', '종료 시각')}
+                      </label>
+                      <input
+                        id="sale-weekly-end"
+                        type="time"
+                        className="native-field-input"
+                        value={weeklyEndTime}
+                        onChange={(e) => setWeeklyEndTime(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {weeklyTimeError && <span className="native-field-error">{weeklyTimeError}</span>}
+
+                  <SearchableSelect
+                    id="sale-tz"
+                    label={t('Timezone', '시간대')}
+                    value={timezone}
+                    options={timezoneOptions.map((tz) => ({ value: tz, label: tz }))}
+                    onChange={setTimezone}
+                  />
+                </>
+              )}
+
+              <PolarisCheckbox
+                label={t(
+                  'Auto-revert prices & compare-at when sale ends',
+                  '종료 시 가격 및 비교 가격 자동 복원',
+                )}
+                checked={autoRevert}
+                onChange={setAutoRevert}
+              />
+
+              <div className="table-toolbar-row">
+                <PolarisCheckbox
+                  label={t(
+                    'Auto-apply to new matching products while active',
+                    '진행 중 조건에 맞는 신규 상품 자동 적용',
+                  )}
+                  disabled={!limits.allowNewProductSync}
+                  checked={limits.allowNewProductSync && syncNewProducts}
+                  onChange={setSyncNewProducts}
+                />
+                {!limits.allowNewProductSync && (
+                  <s-button variant="tertiary" onClick={onOpenPlans}>
+                    Pro+
+                  </s-button>
+                )}
+              </div>
+
+              <s-button
+                variant="primary"
+                inlineSize="fill"
+                icon="calendar-time"
+                loading={busy || undefined}
+                disabled={
+                  (busy ||
                     schedulesBlocked ||
                     !name.trim() ||
                     targets.length === 0 ||
                     !isWindowValid ||
                     weeklyBlocked ||
-                    syncBlocked
-                  }
-                  onClick={() =>
-                    void onCreate({
-                      name: name.trim(),
-                      filter,
-                      targets,
-                      explicitSelection: selectedIds.size > 0,
-                      rule,
-                      scheduleType,
-                      timezone: scheduleType === 'weekly' ? timezone : undefined,
-                      weeklyDays: scheduleType === 'weekly' ? weeklyDays : undefined,
-                      weeklyStartTime: scheduleType === 'weekly' ? weeklyStartTime : undefined,
-                      weeklyEndTime: scheduleType === 'weekly' ? weeklyEndTime : undefined,
-                      syncNewProducts,
-                      startsAt: scheduleType === 'once' && parsedStart ? parsedStart.toISOString() : '',
-                      endsAt: scheduleType === 'once' && parsedEnd ? parsedEnd.toISOString() : '',
-                      autoRevert,
-                    })
-                  }
-                >
-                  {t(`Schedule (${targets.length} variants)`, `예약 생성 (${targets.length}개 옵션)`)}
-                </Button>
-              </FormLayout>
-            </BlockStack>
+                    syncBlocked) ||
+                  undefined
+                }
+                onClick={() =>
+                  void onCreate({
+                    name: name.trim(),
+                    filter,
+                    targets,
+                    explicitSelection: selectedIds.size > 0,
+                    rule,
+                    scheduleType,
+                    timezone: scheduleType === 'weekly' ? timezone : undefined,
+                    weeklyDays: scheduleType === 'weekly' ? weeklyDays : undefined,
+                    weeklyStartTime: scheduleType === 'weekly' ? weeklyStartTime : undefined,
+                    weeklyEndTime: scheduleType === 'weekly' ? weeklyEndTime : undefined,
+                    syncNewProducts,
+                    startsAt: scheduleType === 'once' && parsedStart ? parsedStart.toISOString() : '',
+                    endsAt: scheduleType === 'once' && parsedEnd ? parsedEnd.toISOString() : '',
+                    autoRevert,
+                  })
+                }
+              >
+                {t(`Schedule (${targets.length} variants)`, `예약 생성 (${targets.length}개 옵션)`)}
+              </s-button>
+            </div>
+          </s-section>
         </div>
 
-        <div className="ink-split-main ink-split-main--padded">
-          <BlockStack gap="400">
-              <BlockStack gap="200">
-                <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                  <BlockStack gap="050">
-                    <Text as="h2" variant="headingSm">
-                      {t('Draft Sale Price Preview', '예약 가격 미리보기')}
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      <span className="tabular">
-                        {summarizePriceRule(rule, currencyCode, lang)} ·{' '}
-                        {t(`${targets.length} target variants`, `대상 옵션 ${targets.length}개`)}
-                      </span>
-                    </Text>
-                  </BlockStack>
-                  <InlineStack gap="150" wrap>
-                    {protectedCount > 0 && (
-                      <Badge tone="success" icon={ShieldCheckMarkIcon}>
-                        {t(`${protectedCount} protected`, `${protectedCount}건 보호`)}
-                      </Badge>
-                    )}
-                    {negativeMarginCount > 0 && (
-                      <Badge tone="critical" icon={AlertTriangleIcon}>
-                        {t(`${negativeMarginCount} negative margin`, `역마진 ${negativeMarginCount}건`)}
-                      </Badge>
-                    )}
-                  </InlineStack>
-                </InlineStack>
-
-                {marginFloorEnabled && missingCostCount > 0 && (
-                  <Banner tone="warning">
-                    <p>
-                      {t(
-                        `${missingCostCount} target variant(s) have no unit cost set in Shopify and cannot be protected by the margin floor.`,
-                        `대상 옵션 중 ${missingCostCount}개에 원가가 설정되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+        <div className="ink-split-main">
+          <s-stack direction="block" gap="base">
+            <s-section padding="none">
+              <s-table variant="auto">
+                <div slot="filters">
+                  <FilterBar
+                    embedded
+                    variants={variants}
+                    filtered={filtered}
+                    selectedIds={selectedIds}
+                    filter={filter}
+                    onChange={setFilter}
+                    onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
+                    onClearSelection={() => setSelectedIds(new Set())}
+                  />
+                  <div className="table-meta-bar">
+                    <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                      {summarizePriceRule(rule, currencyCode, lang)} ·{' '}
+                      {t(`${targets.length} target variants`, `대상 옵션 ${targets.length}개`)}
+                    </s-text>
+                    <s-stack direction="inline" gap="small-200">
+                      {protectedCount > 0 && (
+                        <s-badge tone="success" icon="shield-check-mark">
+                          {t(`${protectedCount} protected`, `${protectedCount}건 보호`)}
+                        </s-badge>
                       )}
-                    </p>
-                  </Banner>
-                )}
+                      {negativeMarginCount > 0 && (
+                        <s-badge tone="critical" icon="alert-triangle">
+                          {t(`${negativeMarginCount} negative margin`, `역마진 ${negativeMarginCount}건`)}
+                        </s-badge>
+                      )}
+                    </s-stack>
+                  </div>
+                  {marginFloorEnabled && missingCostCount > 0 && (
+                    <s-box padding="small">
+                      <PolarisBanner tone="warning">
+                        <s-paragraph>
+                          {t(
+                            `${missingCostCount} target variant(s) have no unit cost set in Shopify and cannot be protected by the margin floor.`,
+                            `대상 옵션 중 ${missingCostCount}개에 원가가 설정되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+                          )}
+                        </s-paragraph>
+                      </PolarisBanner>
+                    </s-box>
+                  )}
+                </div>
 
                 {previewItems.length > 0 && (
-                  <Box
-                    borderWidth="025"
-                    borderColor="border"
-                    borderRadius="200"
-                    overflowX="clip"
-                  >
-                    <IndexTable
-                      selectable={false}
-                      resourceName={{
-                        singular: t('variant', '옵션'),
-                        plural: t('variants', '옵션'),
-                      }}
-                      itemCount={Math.min(previewItems.length, 15)}
-                      headings={[
-                        { title: t('Product / Variant', '상품 / 옵션') },
-                        { title: t('Current', '현재가'), alignment: 'end' },
-                        { title: t('Sale Price', '세일가'), alignment: 'end' },
-                        { title: t('Margin %', '마진율 %'), alignment: 'end' },
-                        { title: t('Guardrail', '가드레일') },
-                      ]}
-                    >
-                      {previewItems.slice(0, 15).map(({ variant, diff, mAfter }, idx) => (
-                        <IndexTable.Row id={variant.id} key={variant.id} position={idx}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" fontWeight="semibold">
-                              {variant.productTitle}
-                            </Text>{' '}
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              ({variant.variantTitle})
-                            </Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" alignment="end" numeric>
+                  <>
+                    <s-table-header-row>
+                      <s-table-header listSlot="primary">
+                        {t('Product / Variant', '상품 / 옵션')}
+                      </s-table-header>
+                      <s-table-header format="currency">{t('Current', '현재가')}</s-table-header>
+                      <s-table-header format="currency">{t('Sale Price', '세일가')}</s-table-header>
+                      <s-table-header format="numeric">{t('Margin %', '마진율 %')}</s-table-header>
+                      <s-table-header>{t('Guardrail', '가드레일')}</s-table-header>
+                    </s-table-header-row>
+
+                    <s-table-body>
+                      {previewItems.slice(0, 15).map(({ variant, diff, mAfter }) => (
+                        <s-table-row key={variant.id}>
+                          <s-table-cell>
+                            <div className="product-cell">
+                              <ProductThumb src={variant.imageUrl} alt={variant.productTitle} />
+                              <div className="product-cell-text">
+                                <s-text type="strong">{variant.productTitle}</s-text>
+                                <s-text color="subdued">{variant.variantTitle}</s-text>
+                              </div>
+                            </div>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <s-text fontVariantNumeric="tabular-nums">
                               {formatMoney(diff.prevPrice, currencyCode)}
-                            </Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" fontWeight="semibold" alignment="end" numeric>
+                            </s-text>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <s-text type="strong" fontVariantNumeric="tabular-nums">
                               {formatMoney(diff.newPrice, currencyCode)}
-                            </Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text
-                              as="span"
-                              variant="bodySm"
-                              alignment="end"
-                              numeric
-                              tone={mAfter !== null && mAfter < 0 ? 'critical' : undefined}
+                            </s-text>
+                          </s-table-cell>
+                          <s-table-cell>
+                            <s-text
+                              tone={mAfter !== null && mAfter < 0 ? 'critical' : 'neutral'}
+                              fontVariantNumeric="tabular-nums"
                             >
                               {mAfter !== null ? `${mAfter.toFixed(1)}%` : '—'}
-                            </Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
+                            </s-text>
+                          </s-table-cell>
+                          <s-table-cell>
                             {diff.guardrail === 'clamped' ? (
-                              <Badge tone="success">{t('Clamped', '하한 보호')}</Badge>
+                              <s-badge tone="success">{t('Clamped', '하한 보호')}</s-badge>
                             ) : diff.guardrail === 'skipped' ? (
-                              <Badge tone="warning">{t('Skipped', '건너뜀')}</Badge>
+                              <s-badge tone="warning">{t('Skipped', '건너뜀')}</s-badge>
                             ) : diff.newCost === null ? (
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                {t('No cost', '원가 없음')}
-                              </Text>
+                              <s-text color="subdued">{t('No cost', '원가 없음')}</s-text>
                             ) : (
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                {t('OK', '정상')}
-                              </Text>
+                              <s-text color="subdued">{t('OK', '정상')}</s-text>
                             )}
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
+                          </s-table-cell>
+                        </s-table-row>
                       ))}
-                    </IndexTable>
-                    {previewItems.length > 15 && (
-                      <Box padding="200" borderBlockStartWidth="025" borderColor="border">
-                        <Text as="p" variant="bodyXs" tone="subdued">
-                          {t(
-                            `Showing first 15 of ${previewItems.length} target variants.`,
-                            `전체 ${previewItems.length}개 대상 옵션 중 상위 15개를 표시합니다.`,
-                          )}
-                        </Text>
-                      </Box>
-                    )}
-                  </Box>
+                    </s-table-body>
+                  </>
                 )}
-              </BlockStack>
+              </s-table>
 
-              <Divider />
+              {previewItems.length > 15 && (
+                <div className="table-footer-bar">
+                  <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                    {t(
+                      `Showing first 15 of ${previewItems.length} target variants.`,
+                      `전체 ${previewItems.length}개 대상 옵션 중 상위 15개를 표시합니다.`,
+                    )}
+                  </s-text>
+                </div>
+              )}
+            </s-section>
 
-              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                <BlockStack gap="100">
-                  <Text as="h2" variant="headingMd">
-                    {t('Scheduled & Active Flash Sales', '예약 및 진행 중 타임세일')}
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    {mode === 'sandbox'
-                      ? t(
-                          'Use Simulate Start / End & Auto-Revert to watch live price drop and rollback',
-                          '즉시 시작 / 종료 및 복원 버튼으로 가격 인하와 자동 복원을 테스트할 수 있습니다',
-                        )
-                      : t(
-                          'Background scheduler ticks every 60s on connected stores',
-                          '연결된 스토어에서 백그라운드 스케줄러가 60초마다 자동 실행됩니다',
+            <s-section>
+              <s-stack direction="block" gap="base">
+                <div className="table-toolbar-row">
+                  <s-stack direction="block" gap="small-300">
+                    <s-heading>
+                      {t('Scheduled & Active Flash Sales', '예약 및 진행 중 타임세일')}
+                    </s-heading>
+                    <s-text color="subdued">
+                      {mode === 'sandbox'
+                        ? t(
+                            'Use Simulate Start / End & Auto-Revert to watch live price drop and rollback',
+                            '즉시 시작 / 종료 및 복원 버튼으로 가격 인하와 자동 복원을 테스트할 수 있습니다',
+                          )
+                        : t(
+                            'Background scheduler ticks every 60s on connected stores',
+                            '연결된 스토어에서 백그라운드 스케줄러가 60초마다 자동 실행됩니다',
+                          )}
+                    </s-text>
+                  </s-stack>
+                  <s-badge tone="info">{t(`${schedules.length} total`, `총 ${schedules.length}개`)}</s-badge>
+                </div>
+
+                {schedules.length === 0 ? (
+                  <s-box padding="large" background="subdued" borderRadius="base">
+                    <s-stack direction="block" gap="small-200" alignItems="center">
+                      <s-heading>{t('No flash sales scheduled', '예약된 타임세일이 없습니다')}</s-heading>
+                      <s-paragraph color="subdued">
+                        {t(
+                          'Create a campaign on the left to queue automated price drops and rollbacks.',
+                          '왼쪽에서 캠페인을 만들어 자동 가격 인하와 복원을 예약하세요.',
                         )}
-                  </Text>
-                </BlockStack>
-                <Badge tone="info">{t(`${schedules.length} total`, `총 ${schedules.length}개`)}</Badge>
-              </InlineStack>
+                      </s-paragraph>
+                    </s-stack>
+                  </s-box>
+                ) : (
+                  <div className="entity-list">
+                    {schedules.map((sale) => (
+                      <div key={sale.id} className="entity-row">
+                        <div className="entity-row-head">
+                          <s-stack direction="block" gap="small-200">
+                            <s-stack direction="inline" gap="small-200" alignItems="center">
+                              <s-text type="strong">{sale.name}</s-text>
+                              {sale.status === 'scheduled' && (
+                                <s-badge tone="caution">{t('Scheduled', '예약됨')}</s-badge>
+                              )}
+                              {sale.status === 'active' && (
+                                <s-badge tone="success">{t('Active', '진행 중')}</s-badge>
+                              )}
+                              {sale.status === 'reverted' && (
+                                <s-badge tone="neutral">
+                                  {t('Completed / Reverted', '완료 / 복원됨')}
+                                </s-badge>
+                              )}
+                              {sale.scheduleType === 'weekly' && (
+                                <s-badge tone="info">{t('Weekly', '매주')}</s-badge>
+                              )}
+                              {sale.autoRevert && (
+                                <s-badge tone="neutral">{t('Auto-revert', '자동 복원')}</s-badge>
+                              )}
+                              {sale.syncNewProducts && (
+                                <s-badge tone="neutral">{t('Auto-sync new', '신규 자동 반영')}</s-badge>
+                              )}
+                            </s-stack>
 
-              <Divider />
+                            <s-text color="subdued">
+                              {sale.filterSummary || summarizeFilter(sale.filter, undefined, lang)} ·{' '}
+                              {summarizePriceRule(sale.rule, currencyCode, lang)}
+                            </s-text>
 
-              {schedules.length === 0 ? (
-                <Box padding="600">
-                  <BlockStack gap="200" inlineAlign="center">
-                    <Text as="h3" variant="headingSm">
-                      {t('No flash sales scheduled', '예약된 타임세일이 없습니다')}
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      {t(
-                        'Create a campaign on the left to queue automated price drops and rollbacks.',
-                        '왼쪽에서 캠페인을 만들어 자동 가격 인하와 복원을 예약하세요.',
-                      )}
-                    </Text>
-                  </BlockStack>
-                </Box>
-              ) : (
-                <BlockStack gap="300">
-                  {schedules.map((sale) => (
-                    <Box
-                      key={sale.id}
-                      padding="400"
-                      borderWidth="025"
-                      borderColor="border"
-                      borderRadius="200"
-                    >
-                      <InlineStack align="space-between" blockAlign="start" gap="300" wrap>
-                        <BlockStack gap="150">
-                          <InlineStack align="start" gap="200" blockAlign="center" wrap>
-                            <Text as="h3" variant="headingSm">
-                              {sale.name}
-                            </Text>
-                            {sale.status === 'scheduled' && (
-                              <Badge tone="attention">{t('Scheduled', '예약됨')}</Badge>
-                            )}
-                            {sale.status === 'active' && (
-                              <Badge tone="success">{t('Active', '진행 중')}</Badge>
-                            )}
-                            {sale.status === 'reverted' && (
-                              <Badge>{t('Completed / Reverted', '완료 / 복원됨')}</Badge>
-                            )}
-                            {sale.scheduleType === 'weekly' && (
-                              <Badge tone="info">{t('Weekly', '매주')}</Badge>
-                            )}
-                            {sale.autoRevert && <Badge>{t('Auto-revert', '자동 복원')}</Badge>}
-                            {sale.syncNewProducts && (
-                              <Badge>{t('Auto-sync new', '신규 자동 반영')}</Badge>
-                            )}
-                          </InlineStack>
-
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            {sale.filterSummary || summarizeFilter(sale.filter, undefined, lang)} ·{' '}
-                            {summarizePriceRule(sale.rule, currencyCode, lang)}
-                          </Text>
-
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            <span className="mono">
+                            <s-text color="subdued" fontVariantNumeric="tabular-nums">
                               {sale.scheduleType === 'weekly'
                                 ? `${t('Weekly', '매주')}: ${(sale.weeklyDays ?? []).map((d) => weekdayLabels[d] ?? d).join(', ')} · ${sale.weeklyStartTime ?? ''}–${sale.weeklyEndTime ?? ''} (${sale.timezone || 'UTC'})`
                                 : `${formatDateTime(sale.startsAt, lang)} → ${formatDateTime(sale.endsAt, lang)}`}
-                            </span>
-                          </Text>
-                        </BlockStack>
+                            </s-text>
+                          </s-stack>
 
-                        <ButtonGroup>
-                          {sale.status === 'scheduled' && (
-                            <Button
-                              variant="primary"
-                              size="slim"
-                              icon={PlayIcon}
-                              disabled={busy}
-                              onClick={() => setPendingAction({ sale, action: 'start' })}
-                            >
-                              {mode === 'sandbox'
-                                ? t('Simulate Start', '시작 시뮬레이션')
-                                : t('Start now', '지금 시작')}
-                            </Button>
-                          )}
-                          {sale.status === 'active' && (
-                            <Button
-                              size="slim"
-                              icon={UndoIcon}
-                              disabled={busy}
-                              onClick={() => setPendingAction({ sale, action: 'revert' })}
-                            >
-                              {mode === 'sandbox'
-                                ? t('Simulate End & Auto-Revert', '종료 및 복원 시뮬레이션')
-                                : t('End & Auto-Revert', '종료 및 자동 복원')}
-                            </Button>
-                          )}
-                          <Button
-                            size="slim"
-                            tone="critical"
-                            icon={DeleteIcon}
-                            disabled={busy}
-                            accessibilityLabel={t(`Delete ${sale.name}`, `${sale.name} 삭제`)}
-                            onClick={() => setPendingAction({ sale, action: 'delete' })}
-                          />
-                        </ButtonGroup>
-                      </InlineStack>
-                    </Box>
-                  ))}
-                </BlockStack>
-              )}
-            </BlockStack>
+                          <s-stack direction="inline" gap="small-200">
+                            {sale.status === 'scheduled' && (
+                              <s-button
+                                variant="primary"
+                                icon="play"
+                                disabled={busy || undefined}
+                                onClick={() => setPendingAction({ sale, action: 'start' })}
+                              >
+                                {mode === 'sandbox'
+                                  ? t('Simulate Start', '시작 시뮬레이션')
+                                  : t('Start now', '지금 시작')}
+                              </s-button>
+                            )}
+                            {sale.status === 'active' && (
+                              <s-button
+                                variant="secondary"
+                                icon="undo"
+                                disabled={busy || undefined}
+                                onClick={() => setPendingAction({ sale, action: 'revert' })}
+                              >
+                                {mode === 'sandbox'
+                                  ? t('Simulate End & Auto-Revert', '종료 및 복원 시뮬레이션')
+                                  : t('End & Auto-Revert', '종료 및 자동 복원')}
+                              </s-button>
+                            )}
+                            <s-button
+                              variant="secondary"
+                              tone="critical"
+                              icon="delete"
+                              disabled={busy || undefined}
+                              accessibilityLabel={t(`Delete ${sale.name}`, `${sale.name} 삭제`)}
+                              onClick={() => setPendingAction({ sale, action: 'delete' })}
+                            />
+                          </s-stack>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </s-stack>
+            </s-section>
+          </s-stack>
         </div>
       </div>
 
@@ -958,6 +896,6 @@ export function FlashSalesView({
           await onAction(sale.id, action);
         }}
       />
-    </BlockStack>
+    </s-stack>
   );
 }

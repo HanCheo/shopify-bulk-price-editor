@@ -1,27 +1,9 @@
 import { useEffect, useState } from 'react';
-import {
-  AppProvider,
-  Badge,
-  Banner,
-  BlockStack,
-  Box,
-  Button,
-  ButtonGroup,
-  Card,
-  InlineStack,
-  Layout,
-  Page,
-  SkeletonBodyText,
-  SkeletonPage,
-  Tabs,
-} from '@shopify/polaris';
-import { ResetIcon } from '@shopify/polaris-icons';
-import enTranslations from '@shopify/polaris/locales/en.json';
-import koTranslations from '@shopify/polaris/locales/ko.json';
 import { AutoDiscountsView } from './components/AutoDiscountsView';
 import { FlashSalesView } from './components/FlashSalesView';
 import { MarketPriceEditorView } from './components/MarketPriceEditorView';
 import { PlansDeployView } from './components/PlansDeployView';
+import { PolarisBanner } from './components/PolarisPrimitives';
 import { PriceEditorView } from './components/PriceEditorView';
 import { RollbackHistoryView } from './components/RollbackHistoryView';
 import { TagEditorView } from './components/TagEditorView';
@@ -33,6 +15,7 @@ import {
   fetchJobDetail,
   getBillingReturnParams,
   isEmbeddedShopify,
+  loadInitialSandboxWorkspace,
   loadWorkspace,
   resetSandboxState,
   revertHistoryJob,
@@ -44,12 +27,15 @@ import {
   triggerScheduleAction,
   type WorkspaceSnapshot,
 } from './lib/storeClient';
-import type { PlanKey } from './types';
 import type {
   ConsoleTab,
   CreateAutoDiscountInput,
   FilterSpec,
+  JobRuleConfig,
+  LoadedEditorDraft,
   MarketPriceRule,
+  PlanKey,
+  PriceJob,
   PriceRule,
   ProductVariant,
   TagRule,
@@ -84,16 +70,58 @@ function getInitialTab(): ConsoleTab {
   return TAB_PATH_MAP[path] ?? 'price';
 }
 
+function WorkspaceSkeleton() {
+  return (
+    <div className="ink-split" aria-busy="true">
+      <div className="ink-split-panel">
+        <s-section>
+          <div className="form-stack">
+            <div className="skeleton-bar" style={{ width: '55%' }} />
+            <div className="skeleton-bar" style={{ width: '100%', height: 32 }} />
+            <div className="skeleton-bar" style={{ width: '100%', height: 32 }} />
+            <div className="skeleton-bar" style={{ width: '100%', height: 32 }} />
+            <div className="skeleton-bar" style={{ width: '80%', height: 32 }} />
+            <div className="skeleton-bar" style={{ width: '100%', height: 36 }} />
+          </div>
+        </s-section>
+      </div>
+      <div className="ink-split-main">
+        <s-section padding="none">
+          <div className="table-meta-bar">
+            <div className="skeleton-bar" style={{ width: 220 }} />
+            <div className="skeleton-bar" style={{ width: 120 }} />
+          </div>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="skeleton-table-row">
+              <div className="skeleton-thumb" />
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="skeleton-bar" style={{ width: '42%' }} />
+                <div className="skeleton-bar" style={{ width: '26%', height: 10 }} />
+              </div>
+              <div className="skeleton-bar" style={{ width: 64 }} />
+              <div className="skeleton-bar" style={{ width: 64 }} />
+              <div className="skeleton-bar" style={{ width: 72 }} />
+            </div>
+          ))}
+        </s-section>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const { lang, setLocale, t } = useLocale();
   const [tab, setTab] = useState<ConsoleTab>(getInitialTab);
-  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(() =>
+    loadInitialSandboxWorkspace(),
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{
     kind: 'ok' | 'error';
     text: string;
     showPlansCta?: boolean;
   } | null>(null);
+  const [loadedDraft, setLoadedDraft] = useState<LoadedEditorDraft | null>(null);
 
   const embedded = isEmbeddedShopify();
 
@@ -109,6 +137,7 @@ export default function App() {
   useEffect(() => {
     const billingReturn = getBillingReturnParams();
     const fromBilling = Boolean(billingReturn.plan || billingReturn.chargeId);
+    if (workspace && !fromBilling) return;
     void loadWorkspace({ refreshBilling: fromBilling })
       .then((snap) => {
         setWorkspace(snap);
@@ -156,15 +185,17 @@ export default function App() {
     targets: ProductVariant[],
     rule: PriceRule,
     tagRule?: TagRule | null,
+    configFilter?: FilterSpec,
   ) {
     await withAction(async () => {
-      let next = await runBulkPriceEdit({ title, targets, rule }, workspace);
+      let next = await runBulkPriceEdit({ title, targets, rule, configFilter }, workspace);
       if (tagRule && (tagRule.tagsInput.trim() || tagRule.replaceFrom.trim())) {
         next = await runBulkTagEdit(
           {
             title: `${title} (tags)`,
             targets,
             rule: tagRule,
+            configFilter,
           },
           next,
         );
@@ -176,13 +207,42 @@ export default function App() {
     ));
   }
 
-  async function handleTagApply(title: string, targets: ProductVariant[], rule: TagRule) {
+  async function handleTagApply(
+    title: string,
+    targets: ProductVariant[],
+    rule: TagRule,
+    configFilter?: FilterSpec,
+  ) {
     await withAction(
-      () => runBulkTagEdit({ title, targets, rule }, workspace),
+      () => runBulkTagEdit({ title, targets, rule, configFilter }, workspace),
       t(
         `Updated tags across ${targets.length} variants with rollback snapshot.`,
         `${targets.length}개 옵션의 태그를 수정하고 복원 스냅샷을 저장했습니다.`,
       ),
+    );
+  }
+
+  function handleLoadJobConfig(source: {
+    kind: PriceJob['kind'];
+    title?: string;
+    config?: JobRuleConfig;
+  }) {
+    if (!source.config) return;
+    setLoadedDraft({
+      nonce: Date.now() + Math.random(),
+      kind: source.kind,
+      title: source.title,
+      config: source.config,
+    });
+    setTab(source.kind === 'tags' ? 'tags' : 'price');
+    showFeedback(
+      'ok',
+      source.title
+        ? t(
+            `Loaded "${source.title}" into editor.`,
+            `"${source.title}" 규칙을 편집기에 불러왔습니다.`,
+          )
+        : t('Loaded rule into editor.', '규칙을 편집기에 불러왔습니다.'),
     );
   }
 
@@ -214,9 +274,15 @@ export default function App() {
   async function handleScheduleAction(id: string, action: 'start' | 'revert' | 'delete') {
     const label =
       action === 'start'
-        ? t('Flash sale started and pre-sale snapshot saved.', '타임세일을 시작하고 변경 전 스냅샷을 저장했습니다.')
+        ? t(
+            'Flash sale started and pre-sale snapshot saved.',
+            '타임세일을 시작하고 변경 전 스냅샷을 저장했습니다.',
+          )
         : action === 'revert'
-          ? t('Flash sale ended and all prices auto-reverted.', '타임세일을 종료하고 모든 가격을 자동 복원했습니다.')
+          ? t(
+              'Flash sale ended and all prices auto-reverted.',
+              '타임세일을 종료하고 모든 가격을 자동 복원했습니다.',
+            )
           : t('Scheduled flash sale removed.', '예약된 타임세일을 삭제했습니다.');
     await withAction(() => triggerScheduleAction(id, action, workspace), label);
   }
@@ -287,93 +353,60 @@ export default function App() {
   }
 
   const activeSalesCount =
-    workspace?.schedules.filter((s) => s.status === 'active' || s.status === 'scheduled').length ?? 0;
+    workspace?.schedules.filter((s) => s.status === 'active' || s.status === 'scheduled').length ??
+    0;
   const activeDiscountsCount =
     workspace?.discounts.filter((d) => d.status !== 'EXPIRED').length ?? 0;
-  const appliedJobsCount =
-    workspace?.jobs.filter((j) => j.status === 'applied').length ?? 0;
+  const appliedJobsCount = workspace?.jobs.filter((j) => j.status === 'applied').length ?? 0;
 
   const navItems: Array<{
     id: ConsoleTab;
     href: string;
     label: string;
-    subtitle: string;
     badge?: string;
   }> = [
     {
       id: 'price',
       href: '/',
       label: t('Bulk Price Editor', '대량 가격 편집'),
-      subtitle: t(
-        'Bulk price rules, net-margin floor guardrail, and live before/after diff preview',
-        '대량 가격 규칙, 순마진 하한 가드레일, 변경 전/후 실시간 미리보기',
-      ),
     },
     {
       id: 'flash',
       href: '/flash-sales',
       label: t('Scheduled Flash Sales', '타임세일 예약'),
-      subtitle: t(
-        'One-time or weekly recurring price drops with automatic pre-sale snapshots and revert',
-        '1회성 또는 매주 반복 타임세일 예약 및 종료 시 자동 가격 복원',
-      ),
       badge: String(activeSalesCount),
     },
     {
       id: 'markets',
       href: '/markets',
       label: t('Markets', '마켓 가격'),
-      subtitle: t(
-        'Override or reset fixed prices per Shopify Market currency price list',
-        'Shopify 마켓별 통화 가격표의 고정 가격 지정 및 자동 환율 복원',
-      ),
       badge: String(workspace?.markets.length ?? 0),
     },
     {
       id: 'discounts',
       href: '/discounts',
       label: t('Auto Discounts', '자동 할인'),
-      subtitle: t(
-        'Checkout-level automatic product discounts without altering catalog prices',
-        '상품 카탈로그 가격 변경 없이 결제 단계 자동 상품 할인 관리',
-      ),
       badge: String(activeDiscountsCount),
     },
     {
       id: 'history',
       href: '/rollback',
       label: t('1-Click Rollback', '1-클릭 복원'),
-      subtitle: t(
-        'Inspect pre-change snapshots and restore any bulk price, flash sale, or tag job',
-        '작업 전 스냅샷 상세 확인 및 대량 가격·타임세일·태그 작업 1-클릭 복원',
-      ),
       badge: String(appliedJobsCount),
     },
     {
       id: 'tags',
       href: '/tags',
       label: t('Bulk Tag Editor', '대량 태그 편집'),
-      subtitle: t(
-        'Add, remove, or replace product tags in bulk with automatic rollback snapshots',
-        '상품 태그 일괄 추가·삭제·치환 및 자동 복원 스냅샷 저장',
-      ),
     },
     {
       id: 'plans',
       href: '/plans',
       label: t('Plans', '플랜'),
-      subtitle: t(
-        'Manage Shopify Billing plan limits, recurring schedules, and snapshot retention',
-        'Shopify 공식 결제 플랜, 작업당 옵션 한도 및 스냅샷 보관 기간 관리',
-      ),
     },
   ];
 
   const activeNav = navItems.find((item) => item.id === tab) ?? navItems[0];
-  const selectedTabIndex = Math.max(
-    0,
-    navItems.findIndex((item) => item.id === tab),
-  );
 
   const planName = workspace
     ? workspace.plan.charAt(0).toUpperCase() + workspace.plan.slice(1)
@@ -387,232 +420,225 @@ export default function App() {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('capture') === '1';
 
-  const titleMetadata =
-    workspace && !captureMode ? (
-      <InlineStack gap="200" blockAlign="center">
-        {workspace.mode === 'live' ? (
-          <Badge tone={workspace.plan === 'free' ? 'info' : 'success'}>
-            {planQuota ? `${planName} · ${planQuota}` : planName}
-          </Badge>
-        ) : (
-          <Badge tone="attention">
-            {t(
-              `Interactive Sandbox · ${workspace.variants.length} SKUs`,
-              `샌드박스 데모 · ${workspace.variants.length} SKU`,
-            )}
-          </Badge>
-        )}
-        {!embedded && (
-          <ButtonGroup variant="segmented">
-            <Button
-              size="micro"
-              variant={lang === 'en' ? 'primary' : 'secondary'}
-              pressed={lang === 'en'}
-              onClick={() => setLocale('en')}
-              accessibilityLabel="Switch language to English"
-            >
-              EN
-            </Button>
-            <Button
-              size="micro"
-              variant={lang === 'ko' ? 'primary' : 'secondary'}
-              pressed={lang === 'ko'}
-              onClick={() => setLocale('ko')}
-              accessibilityLabel="한국어로 언어 전환"
-            >
-              한국어
-            </Button>
-          </ButtonGroup>
-        )}
-      </InlineStack>
-    ) : undefined;
-
-  const secondaryActions = [];
-  if (workspace && tab !== 'plans' && !captureMode) {
-    secondaryActions.push({
-      content: t('Plans & Limits', '플랜 및 한도'),
-      onAction: () => setTab('plans'),
-    });
-  }
-  if (workspace && workspace.mode !== 'live' && !captureMode) {
-    secondaryActions.push({
-      content: t('Reset Demo Catalog', '데모 초기화'),
-      icon: ResetIcon,
-      onAction: handleResetDemo,
-    });
-  }
-
   return (
-    <AppProvider i18n={lang === 'ko' ? koTranslations : enTranslations}>
-      <div className="polaris-app-shell">
-        {embedded && (
-          <ui-nav-menu>
-            {navItems.map((item) => (
-              <a
-                key={item.id}
-                href={item.href}
-                rel={item.id === 'price' ? 'home' : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setTab(item.id);
-                }}
-              >
-                {item.label}
-              </a>
-            ))}
-          </ui-nav-menu>
+    <div className="app-shell">
+      {embedded && (
+        <ui-nav-menu>
+          {navItems.map((item) => (
+            <a
+              key={item.id}
+              href={item.href}
+              rel={item.id === 'price' ? 'home' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                setTab(item.id);
+              }}
+            >
+              {item.label}
+            </a>
+          ))}
+        </ui-nav-menu>
+      )}
+
+      <s-page heading={activeNav.label} inlineSize="large">
+        {!embedded && !captureMode && (
+          <s-link slot="breadcrumb-actions" href={`../?lang=${lang}`}>
+            {t('Inkbevel Home', 'Inkbevel 홈')}
+          </s-link>
         )}
 
-        {!workspace ? (
-          <SkeletonPage fullWidth title={embedded ? activeNav.label : 'Inkbevel Price'}>
-            <Layout>
-              <Layout.Section>
-                <Card>
-                  <SkeletonBodyText lines={6} />
-                </Card>
-              </Layout.Section>
-            </Layout>
-          </SkeletonPage>
-        ) : (
-          <Page
-            fullWidth
-            backAction={
-              !embedded && !captureMode
-                ? {
-                    content: t('Inkbevel Home', 'Inkbevel 홈'),
-                    url: `../?lang=${lang}`,
-                  }
-                : undefined
-            }
-            title={embedded ? activeNav.label : 'Inkbevel Price'}
-            subtitle={embedded ? undefined : activeNav.subtitle}
-            titleMetadata={titleMetadata}
-            secondaryActions={secondaryActions}
+        {workspace && tab !== 'plans' && !captureMode && (
+          <s-button
+            slot="secondary-actions"
+            variant="secondary"
+            onClick={() => setTab('plans')}
           >
-            <BlockStack gap="300">
-              {!embedded && (
-                <Box borderBlockEndWidth="025" borderColor="border">
-                  <Tabs
-                    tabs={navItems.map((item) => ({
-                      id: item.id,
-                      content: item.label,
-                      badge: item.badge,
-                      panelID: `panel-${item.id}`,
-                    }))}
-                    selected={selectedTabIndex}
-                    onSelect={(idx) => {
-                      const next = navItems[idx];
-                      if (next) setTab(next.id);
-                    }}
-                  />
-                </Box>
-              )}
-
-              {notice && (
-                <Banner
-                  tone={notice.kind === 'error' ? 'critical' : 'success'}
-                  onDismiss={() => setNotice(null)}
-                  action={
-                    notice.showPlansCta
-                      ? {
-                          content: t('View Plans', '플랜 보기'),
-                          onAction: () => {
-                            setNotice(null);
-                            setTab('plans');
-                          },
-                        }
-                      : undefined
-                  }
-                >
-                  <p>{notice.text}</p>
-                </Banner>
-              )}
-
-              <Box paddingBlockEnd="300">
-                {tab === 'price' && (
-                  <PriceEditorView
-                    shop={workspace.shop}
-                    mode={workspace.mode}
-                    variants={workspace.variants}
-                    currencyCode={workspace.currencyCode}
-                    limits={workspace.limits}
-                    monthlyVariantCount={workspace.monthlyVariantCount}
-                    busy={busy}
-                    onApply={handlePriceApply}
-                    onOpenPlans={() => setTab('plans')}
-                  />
-                )}
-                {tab === 'flash' && (
-                  <FlashSalesView
-                    variants={workspace.variants}
-                    schedules={workspace.schedules}
-                    currencyCode={workspace.currencyCode}
-                    limits={workspace.limits}
-                    mode={workspace.mode}
-                    busy={busy}
-                    onCreate={handleScheduleCreate}
-                    onAction={handleScheduleAction}
-                    onOpenPlans={() => setTab('plans')}
-                  />
-                )}
-                {tab === 'markets' && (
-                  <MarketPriceEditorView
-                    variants={workspace.variants}
-                    markets={workspace.markets}
-                    currencyCode={workspace.currencyCode}
-                    limits={workspace.limits}
-                    busy={busy}
-                    onApply={handleMarketPriceApply}
-                    onOpenPlans={() => setTab('plans')}
-                  />
-                )}
-                {tab === 'discounts' && (
-                  <AutoDiscountsView
-                    variants={workspace.variants}
-                    discounts={workspace.discounts}
-                    currencyCode={workspace.currencyCode}
-                    limits={workspace.limits}
-                    mode={workspace.mode}
-                    busy={busy}
-                    onCreate={handleCreateDiscount}
-                    onAction={handleDiscountAction}
-                    onOpenPlans={() => setTab('plans')}
-                  />
-                )}
-                {tab === 'history' && (
-                  <RollbackHistoryView
-                    jobs={workspace.jobs}
-                    currencyCode={workspace.currencyCode}
-                    limits={workspace.limits}
-                    monthlyRevertCount={workspace.monthlyRevertCount}
-                    busy={busy}
-                    onRevert={handleRevertJob}
-                    onLoadJobDetail={fetchJobDetail}
-                    onOpenPlans={() => setTab('plans')}
-                  />
-                )}
-                {tab === 'tags' && (
-                  <TagEditorView
-                    variants={workspace.variants}
-                    mode={workspace.mode}
-                    busy={busy}
-                    onApply={handleTagApply}
-                  />
-                )}
-                {tab === 'plans' && (
-                  <PlansDeployView
-                    mode={workspace.mode}
-                    currentPlan={workspace.plan}
-                    onSelectSandboxPlan={
-                      workspace.mode === 'sandbox' ? handleSandboxPlanSelect : undefined
-                    }
-                  />
-                )}
-              </Box>
-            </BlockStack>
-          </Page>
+            {t('Plans & Limits', '플랜 및 한도')}
+          </s-button>
         )}
-      </div>
-    </AppProvider>
+
+        {workspace && workspace.mode !== 'live' && !captureMode && (
+          <s-button
+            slot="secondary-actions"
+            variant="secondary"
+            icon="reset"
+            onClick={handleResetDemo}
+          >
+            {t('Reset Demo Catalog', '데모 초기화')}
+          </s-button>
+        )}
+
+        <s-stack direction="block" gap="base">
+          {!embedded && workspace && (
+            <nav
+              className="standalone-nav-bar"
+              aria-label={t('Console navigation', '콘솔 메뉴')}
+            >
+              <div className="standalone-nav-tabs" role="tablist">
+                {navItems.map((item) => (
+                  <s-press-button
+                    key={item.id}
+                    variant="tertiary"
+                    pressed={tab === item.id || undefined}
+                    onClick={() => setTab(item.id)}
+                  >
+                    {item.badge ? `${item.label} (${item.badge})` : item.label}
+                  </s-press-button>
+                ))}
+              </div>
+
+              {!captureMode && (
+                <div className="standalone-nav-meta">
+                  {workspace.mode === 'live' ? (
+                    <s-badge tone={workspace.plan === 'free' ? 'info' : 'success'}>
+                      {planQuota ? `${planName} · ${planQuota}` : planName}
+                    </s-badge>
+                  ) : (
+                    <s-badge tone="caution">
+                      {t(
+                        `Interactive Sandbox · ${workspace.variants.length} SKUs`,
+                        `샌드박스 데모 · ${workspace.variants.length} SKU`,
+                      )}
+                    </s-badge>
+                  )}
+
+                  <s-stack direction="inline" gap="small-200" alignItems="center">
+                    <s-press-button
+                      variant="secondary"
+                      pressed={lang === 'en' || undefined}
+                      accessibilityLabel="Switch language to English"
+                      onClick={() => setLocale('en')}
+                    >
+                      EN
+                    </s-press-button>
+                    <s-press-button
+                      variant="secondary"
+                      pressed={lang === 'ko' || undefined}
+                      accessibilityLabel="한국어로 언어 전환"
+                      onClick={() => setLocale('ko')}
+                    >
+                      한국어
+                    </s-press-button>
+                  </s-stack>
+                </div>
+              )}
+            </nav>
+          )}
+
+          {notice && (
+            <PolarisBanner
+              tone={notice.kind === 'error' ? 'critical' : 'success'}
+              onDismiss={() => setNotice(null)}
+              action={
+                notice.showPlansCta
+                  ? {
+                      content: t('View Plans', '플랜 보기'),
+                      onAction: () => {
+                        setNotice(null);
+                        setTab('plans');
+                      },
+                    }
+                  : undefined
+              }
+            >
+              <s-paragraph>{notice.text}</s-paragraph>
+            </PolarisBanner>
+          )}
+
+          {!workspace ? (
+            <WorkspaceSkeleton />
+          ) : (
+            <>
+              {tab === 'price' && (
+                <PriceEditorView
+                  shop={workspace.shop}
+                  variants={workspace.variants}
+                  jobs={workspace.jobs}
+                  currencyCode={workspace.currencyCode}
+                  limits={workspace.limits}
+                  monthlyVariantCount={workspace.monthlyVariantCount}
+                  busy={busy}
+                  loadedDraft={loadedDraft}
+                  onApply={handlePriceApply}
+                  onLoadJobConfig={handleLoadJobConfig}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'flash' && (
+                <FlashSalesView
+                  variants={workspace.variants}
+                  schedules={workspace.schedules}
+                  currencyCode={workspace.currencyCode}
+                  limits={workspace.limits}
+                  mode={workspace.mode}
+                  busy={busy}
+                  onCreate={handleScheduleCreate}
+                  onAction={handleScheduleAction}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'markets' && (
+                <MarketPriceEditorView
+                  variants={workspace.variants}
+                  markets={workspace.markets}
+                  currencyCode={workspace.currencyCode}
+                  limits={workspace.limits}
+                  busy={busy}
+                  onApply={handleMarketPriceApply}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'discounts' && (
+                <AutoDiscountsView
+                  variants={workspace.variants}
+                  discounts={workspace.discounts}
+                  currencyCode={workspace.currencyCode}
+                  limits={workspace.limits}
+                  mode={workspace.mode}
+                  busy={busy}
+                  onCreate={handleCreateDiscount}
+                  onAction={handleDiscountAction}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'history' && (
+                <RollbackHistoryView
+                  jobs={workspace.jobs}
+                  variants={workspace.variants}
+                  currencyCode={workspace.currencyCode}
+                  limits={workspace.limits}
+                  monthlyRevertCount={workspace.monthlyRevertCount}
+                  busy={busy}
+                  onRevert={handleRevertJob}
+                  onLoadJobDetail={fetchJobDetail}
+                  onLoadJobConfig={handleLoadJobConfig}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'tags' && (
+                <TagEditorView
+                  variants={workspace.variants}
+                  jobs={workspace.jobs}
+                  mode={workspace.mode}
+                  busy={busy}
+                  loadedDraft={loadedDraft}
+                  onApply={handleTagApply}
+                  onLoadJobConfig={handleLoadJobConfig}
+                />
+              )}
+              {tab === 'plans' && (
+                <PlansDeployView
+                  mode={workspace.mode}
+                  currentPlan={workspace.plan}
+                  onSelectSandboxPlan={
+                    workspace.mode === 'sandbox' ? handleSandboxPlanSelect : undefined
+                  }
+                />
+              )}
+            </>
+          )}
+        </s-stack>
+      </s-page>
+    </div>
   );
 }

@@ -1,5 +1,6 @@
-import { Banner, BlockStack, Modal, Text } from '@shopify/polaris';
+import { useEffect, useRef } from 'react';
 import { useLocale } from '../lib/i18n';
+import { PolarisBanner } from './PolarisPrimitives';
 
 interface Props {
   open: boolean;
@@ -13,6 +14,11 @@ interface Props {
   onCancel: () => void;
 }
 
+type ModalEl = HTMLElement & {
+  showOverlay?: () => void;
+  hideOverlay?: () => void;
+};
+
 export function ConfirmModal({
   open,
   title,
@@ -25,44 +31,66 @@ export function ConfirmModal({
   onCancel,
 }: Props) {
   const { t } = useLocale();
+  const modalRef = useRef<ModalEl>(null);
+  const openRef = useRef(open);
+  const onCancelRef = useRef(onCancel);
+  openRef.current = open;
+  onCancelRef.current = onCancel;
+
+  useEffect(() => {
+    const el = modalRef.current;
+    if (!el) return;
+    if (open) {
+      el.showOverlay?.();
+    } else {
+      el.hideOverlay?.();
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const el = modalRef.current;
+    if (!el) return;
+    const handleHide = () => {
+      if (openRef.current) onCancelRef.current();
+    };
+    el.addEventListener('hide', handleHide);
+    return () => el.removeEventListener('hide', handleHide);
+  }, []);
 
   return (
-    <Modal
-      open={open}
-      onClose={onCancel}
-      title={title}
-      primaryAction={{
-        content: confirmLabel,
-        onAction: () => {
+    <s-modal ref={modalRef as never} heading={title}>
+      <s-stack direction="block" gap="base">
+        {warningText && (
+          <PolarisBanner tone="warning">
+            <s-paragraph>{warningText}</s-paragraph>
+          </PolarisBanner>
+        )}
+        <s-stack direction="block" gap="small-200">
+          {summaryLines.map((line, idx) => (
+            <s-paragraph key={idx}>{line}</s-paragraph>
+          ))}
+        </s-stack>
+      </s-stack>
+
+      <s-button
+        slot="secondary-actions"
+        variant="secondary"
+        disabled={loading || undefined}
+        onClick={onCancel}
+      >
+        {t('Cancel', '취소')}
+      </s-button>
+      <s-button
+        slot="primary-action"
+        variant="primary"
+        tone={destructive ? 'critical' : 'auto'}
+        loading={loading || undefined}
+        onClick={() => {
           void onConfirm();
-        },
-        destructive,
-        loading,
-      }}
-      secondaryActions={[
-        {
-          content: t('Cancel', '취소'),
-          onAction: onCancel,
-          disabled: loading,
-        },
-      ]}
-    >
-      <Modal.Section>
-        <BlockStack gap="300">
-          {warningText && (
-            <Banner tone="warning">
-              <p>{warningText}</p>
-            </Banner>
-          )}
-          <BlockStack gap="150">
-            {summaryLines.map((line, idx) => (
-              <Text key={idx} as="p" variant="bodyMd">
-                {line}
-              </Text>
-            ))}
-          </BlockStack>
-        </BlockStack>
-      </Modal.Section>
-    </Modal>
+        }}
+      >
+        {confirmLabel}
+      </s-button>
+    </s-modal>
   );
 }

@@ -4,6 +4,7 @@ import {
   computePriceChange,
   computeTagChange,
   filterVariants,
+  getFilterCollections,
   summarizePriceRule,
   summarizeTagRule,
 } from './engine.js';
@@ -28,16 +29,52 @@ import {
   ConflictError,
   PlanLimitError,
   type FilterSpec,
+  type JobRuleConfig,
   type MarketCatalogInfo,
   type MarketPriceRule,
   type PlanLimits,
   type PriceJob,
   type PriceRule,
+  type ProductHistoryEntry,
   type ProductVariant,
   type ScheduledSale,
   type SnapshotItem,
   type TagRule,
 } from './types.js';
+
+function sanitizeFilterForConfig(filter?: FilterSpec): Partial<FilterSpec> | undefined {
+  if (!filter || typeof filter !== 'object') return undefined;
+  const out: Partial<FilterSpec> = {};
+  if (filter.search) out.search = filter.search;
+  const activeCollections = getFilterCollections(filter);
+  if (activeCollections.length > 0) {
+    out.collections = activeCollections;
+    if (activeCollections.length === 1) out.collection = activeCollections[0];
+  }
+  if (filter.vendor) out.vendor = filter.vendor;
+  if (filter.productType) out.productType = filter.productType;
+  if (filter.status) out.status = filter.status;
+  if (filter.tag) out.tag = filter.tag;
+  if (Array.isArray(filter.tags) && filter.tags.length > 0) out.tags = [...filter.tags];
+  if (filter.tagMatchMode && filter.tagMatchMode !== 'any') out.tagMatchMode = filter.tagMatchMode;
+  if (filter.excludeTag) out.excludeTag = filter.excludeTag;
+  if (filter.minPrice !== undefined && filter.minPrice !== '') out.minPrice = filter.minPrice;
+  if (filter.maxPrice !== undefined && filter.maxPrice !== '') out.maxPrice = filter.maxPrice;
+  if (filter.minInventory !== undefined && filter.minInventory !== '') {
+    out.minInventory = filter.minInventory;
+  }
+  if (filter.maxInventory !== undefined && filter.maxInventory !== '') {
+    out.maxInventory = filter.maxInventory;
+  }
+  if (filter.minMarginPct !== undefined && filter.minMarginPct !== '') {
+    out.minMarginPct = filter.minMarginPct;
+  }
+  if (filter.maxMarginPct !== undefined && filter.maxMarginPct !== '') {
+    out.maxMarginPct = filter.maxMarginPct;
+  }
+  if (filter.hasCompareAt) out.hasCompareAt = filter.hasCompareAt;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
 
 export function isPlanEnforced(): boolean {
   return Boolean(process.env.SHOPIFY_API_KEY?.trim());
@@ -238,12 +275,19 @@ export async function applyBulkPriceJob(
     title: string;
     kind: 'price' | 'flash_sale';
     filter: FilterSpec;
+    configFilter?: FilterSpec;
     rule: PriceRule;
     sessionToken?: string;
     retentionDays?: number;
     skipPrune?: boolean;
   },
 ): Promise<PriceJob> {
+  const jobConfig: JobRuleConfig = {
+    ...(sanitizeFilterForConfig(params.configFilter ?? params.filter)
+      ? { filter: sanitizeFilterForConfig(params.configFilter ?? params.filter) }
+      : {}),
+    rule: { ...params.rule },
+  };
   const limits = await getShopLimits(store, params.shop);
   if (
     isPlanEnforced() &&
@@ -309,6 +353,7 @@ export async function applyBulkPriceJob(
           snapshotCount: partialSnapshots.length,
           createdAt: new Date().toISOString(),
           revertedAt: null,
+          config: jobConfig,
           snapshots: partialSnapshots,
         };
         try {
@@ -338,6 +383,7 @@ export async function applyBulkPriceJob(
     snapshotCount: snapshots.length,
     createdAt: new Date().toISOString(),
     revertedAt: null,
+    config: jobConfig,
     snapshots,
   };
   await store.createJob(job, params.retentionDays ?? limits.snapshotRetentionDays);
@@ -524,10 +570,23 @@ export async function applyBulkTagJob(
     shop: string;
     title: string;
     filter: FilterSpec;
+    configFilter?: FilterSpec;
     rule: TagRule;
     sessionToken?: string;
   },
 ): Promise<PriceJob> {
+  const jobConfig: JobRuleConfig = {
+    ...(sanitizeFilterForConfig(params.configFilter ?? params.filter)
+      ? { filter: sanitizeFilterForConfig(params.configFilter ?? params.filter) }
+      : {}),
+    tagRule: {
+      op: params.rule.op,
+      tags: [...params.rule.tags],
+      tagsInput: params.rule.tags.join(', '),
+      replaceFrom: params.rule.replaceFrom ?? '',
+      replaceTo: params.rule.replaceTo ?? '',
+    },
+  };
   const { variants, connected } = await getCatalogForShop(store, params.shop, params.sessionToken);
   const targets = filterVariants(variants, params.filter);
   const snapshots = targets.map((v) => computeTagChange(v, params.rule));
@@ -584,6 +643,7 @@ export async function applyBulkTagJob(
           snapshotCount: partialSnapshots.length,
           createdAt: new Date().toISOString(),
           revertedAt: null,
+          config: jobConfig,
           snapshots: partialSnapshots,
         };
         try {
@@ -620,11 +680,76 @@ export async function applyBulkTagJob(
     snapshotCount: snapshots.length,
     createdAt: new Date().toISOString(),
     revertedAt: null,
+    config: jobConfig,
     snapshots,
   };
   await store.createJob(job, limits.snapshotRetentionDays);
   await pruneShopSnapshots(store, params.shop);
   return job;
+}
+
+export async function getProductHistoryForShop(
+  store: Store,
+  shop: string,
+  options: {
+    productId?: string;
+    q?: string;
+    limit?: number;
+  },
+): Promise<{ entries: ProductHistoryEntry[]; scannedJobs: number; truncated: boolean }> {
+  const maxLimit = Math.min(Math.max(1, Math.floor(options.limit ?? 60)), 100);
+  const productIdFilter = options.productId?.trim() || '';
+  const query = options.q?.trim().toLowerCase() || '';
+
+  const jobs = (await store.listJobs(shop)).filter((j) => j.hasSnapshot).slice(0, 25);
+  const entries: ProductHistoryEntry[] = [];
+  let truncated = false;
+
+  for (let i = 0; i < jobs.length; i += 5) {
+    const batch = jobs.slice(i, i + 5);
+    const fullJobs = await Promise.all(batch.map((j) => store.getJob(shop, j.id)));
+    for (const full of fullJobs) {
+      if (!full || full.snapshots.length === 0) continue;
+      for (const s of full.snapshots) {
+        if (productIdFilter && s.productId !== productIdFilter) continue;
+        if (query) {
+          const hay = `${s.productTitle} ${s.variantTitle} ${s.productId} ${s.variantId} ${full.title}`.toLowerCase();
+          if (!hay.includes(query)) continue;
+        }
+        entries.push({
+          jobId: full.id,
+          jobTitle: full.title,
+          jobKind: full.kind,
+          jobStatus: full.status,
+          ruleSummary: full.ruleSummary,
+          createdAt: full.createdAt,
+          revertedAt: full.revertedAt,
+          currencyCode: full.marketMeta?.currencyCode,
+          hasConfig: Boolean(full.config),
+          ...(full.config ? { config: full.config } : {}),
+          productId: s.productId,
+          variantId: s.variantId,
+          productTitle: s.productTitle,
+          variantTitle: s.variantTitle,
+          prevPrice: s.prevPrice,
+          newPrice: s.newPrice,
+          prevCompareAt: s.prevCompareAt,
+          newCompareAt: s.newCompareAt,
+          prevCost: s.prevCost,
+          newCost: s.newCost,
+          prevTags: s.prevTags,
+          newTags: s.newTags,
+          ...(s.guardrail ? { guardrail: s.guardrail } : {}),
+        });
+        if (entries.length >= maxLimit) {
+          truncated = true;
+          return { entries, scannedJobs: jobs.length, truncated };
+        }
+      }
+    }
+  }
+
+  return { entries, scannedJobs: jobs.length, truncated };
 }
 
 export async function revertJob(

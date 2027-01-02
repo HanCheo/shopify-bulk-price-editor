@@ -1,22 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  Badge,
-  Banner,
-  BlockStack,
-  Box,
-  Button,
-  ButtonGroup,
-  Checkbox,
-  Divider,
-  FormLayout,
-  InlineGrid,
-  InlineStack,
-  Scrollable,
-  Text,
-  TextField,
-} from '@shopify/polaris';
-import { DeleteIcon, DiscountIcon, PauseCircleIcon, PlayIcon } from '@shopify/polaris-icons';
-import {
   formatDateTime,
   parseLocalDatetime,
   toDatetimeLocalInputValue,
@@ -25,6 +8,13 @@ import {
 import { isZeroDecimalCurrency, summarizeAutoDiscount } from '../lib/priceEngine';
 import type { AutoDiscount, CreateAutoDiscountInput, PlanLimits, ProductVariant } from '../types';
 import { ConfirmModal } from './ConfirmModal';
+import {
+  PolarisBanner,
+  PolarisCheckbox,
+  PolarisNumberField,
+  PolarisSearchField,
+  PolarisTextField,
+} from './PolarisPrimitives';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
@@ -184,43 +174,39 @@ export function AutoDiscountsView({
   }
 
   return (
-    <BlockStack gap="300">
+    <s-stack direction="block" gap="base">
       {discountsBlocked && (
-        <Banner
+        <PolarisBanner
           tone="info"
           action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
         >
-          <p>
+          <s-paragraph>
             {t(
               'Automatic product discounts require Inkbevel Price Growth or higher. Upgrade your plan to create native Shopify checkout discounts.',
               '자동 상품 할인은 Growth 이상 플랜에서 사용할 수 있습니다. 네이티브 자동 할인을 생성하려면 플랜을 업그레이드하세요.',
             )}
-          </p>
-        </Banner>
+          </s-paragraph>
+        </PolarisBanner>
       )}
-    <div className="ink-split">
-      <div className="ink-split-panel">
-        <BlockStack gap="300">
-          <BlockStack gap="050">
-              <Text as="h2" variant="headingMd">
-                {t('Create Automatic Discount', '자동 할인 생성')}
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                {previewSummary}
-              </Text>
-            </BlockStack>
 
-            <FormLayout>
-              <TextField
+      <div className="ink-split">
+        <div className="ink-split-panel">
+          <s-section>
+            <div className="form-stack">
+              <s-stack direction="block" gap="small-300">
+                <s-heading>{t('Create Automatic Discount', '자동 할인 생성')}</s-heading>
+                <s-text color="subdued">{previewSummary}</s-text>
+              </s-stack>
+
+              <PolarisTextField
                 id="disc-title"
                 label={t('Discount title', '할인 이름')}
-                autoComplete="off"
                 placeholder={t('e.g. Summer Automatic 15% Off', '예: 여름 자동 15% 할인')}
                 value={title}
                 onChange={setTitle}
               />
 
-              <InlineGrid columns={2} gap="200">
+              <div className="form-grid-2">
                 <SearchableSelect
                   id="disc-type"
                   label={t('Discount type', '할인 유형')}
@@ -233,23 +219,21 @@ export function AutoDiscountsView({
                     setValueType(val as CreateAutoDiscountInput['valueType'])
                   }
                 />
-                <TextField
+                <PolarisNumberField
                   id="disc-value"
                   label={
                     valueType === 'percentage'
                       ? t('Percent off (%)', '할인율 (%)')
                       : t('Amount off', '할인 금액')
                   }
-                  type="number"
                   min={valueType === 'percentage' ? 0.01 : amountStep}
                   max={valueType === 'percentage' ? 100 : undefined}
                   step={valueType === 'percentage' ? 0.1 : amountStep}
-                  autoComplete="off"
                   error={valueError}
                   value={String(value)}
-                  onChange={(val) => setValue(Number(val))}
+                  onChange={(val) => setValue(val === '' ? 0 : Number(val))}
                 />
-              </InlineGrid>
+              </div>
 
               <SearchableSelect
                 id="disc-scope"
@@ -266,254 +250,245 @@ export function AutoDiscountsView({
               />
 
               {scope === 'products' && (
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                    <Text as="span" variant="bodySm" fontWeight="medium">
+                <s-stack direction="block" gap="small-200">
+                  <div className="table-toolbar-row">
+                    <s-text type="strong">
                       {t(
                         `Target products (${selectedProductIds.size}/${MAX_DISCOUNT_PRODUCTS})`,
                         `대상 상품 (${selectedProductIds.size}/${MAX_DISCOUNT_PRODUCTS})`,
                       )}
-                    </Text>
-                    <ButtonGroup>
-                      <Button
-                        size="micro"
+                    </s-text>
+                    <s-stack direction="inline" gap="small-200">
+                      <s-button
+                        variant="tertiary"
+                        disabled={visibleProducts.length === 0 || undefined}
                         onClick={selectVisibleProducts}
-                        disabled={visibleProducts.length === 0}
                       >
                         {t('Select visible', '표시 항목 선택')}
-                      </Button>
-                      <Button
-                        size="micro"
+                      </s-button>
+                      <s-button
+                        variant="tertiary"
+                        disabled={selectedProductIds.size === 0 || undefined}
                         onClick={() => setSelectedProductIds(new Set())}
-                        disabled={selectedProductIds.size === 0}
                       >
                         {t('Clear', '초기화')}
-                      </Button>
-                    </ButtonGroup>
-                  </InlineStack>
+                      </s-button>
+                    </s-stack>
+                  </div>
 
-                  <TextField
+                  <PolarisSearchField
                     id="disc-prod-search"
                     label={t('Filter products or vendors', '상품 또는 공급업체 검색')}
                     labelHidden
-                    autoComplete="off"
                     placeholder={t('Filter products or vendors…', '상품 또는 공급업체 검색…')}
                     value={productQuery}
                     onChange={setProductQuery}
                   />
 
-                  <Box
-                    borderWidth="025"
-                    borderColor="border"
-                    borderRadius="200"
-                    padding="200"
-                  >
-                    <Scrollable style={{ maxHeight: 160 }}>
-                      {visibleProducts.length === 0 ? (
-                        <Text as="p" variant="bodySm" tone="subdued">
-                          {t('No matching products', '일치하는 상품이 없습니다')}
-                        </Text>
-                      ) : (
-                        <BlockStack gap="150">
-                          {visibleProducts.map((p) => (
-                            <Checkbox
-                              key={p.productId}
-                              label={`${p.productTitle} (${p.vendor})`}
-                              checked={selectedProductIds.has(p.productId)}
-                              onChange={() => toggleProduct(p.productId)}
-                            />
-                          ))}
-                        </BlockStack>
-                      )}
-                    </Scrollable>
-                  </Box>
-                </BlockStack>
+                  <div className="scroll-picker">
+                    {visibleProducts.length === 0 ? (
+                      <s-text color="subdued">
+                        {t('No matching products', '일치하는 상품이 없습니다')}
+                      </s-text>
+                    ) : (
+                      <s-stack direction="block" gap="small-200">
+                        {visibleProducts.map((p) => (
+                          <PolarisCheckbox
+                            key={p.productId}
+                            label={`${p.productTitle} (${p.vendor})`}
+                            checked={selectedProductIds.has(p.productId)}
+                            onChange={() => toggleProduct(p.productId)}
+                          />
+                        ))}
+                      </s-stack>
+                    )}
+                  </div>
+                </s-stack>
               )}
 
-              <TextField
-                id="disc-start"
-                label={t('Starts at', '시작 일시')}
-                type="datetime-local"
-                autoComplete="off"
-                error={startError}
-                value={startsAt}
-                onChange={setStartsAt}
-              />
+              <div className="native-field">
+                <label htmlFor="disc-start" className="native-field-label">
+                  {t('Starts at', '시작 일시')}
+                </label>
+                <input
+                  id="disc-start"
+                  type="datetime-local"
+                  className="native-field-input"
+                  value={startsAt}
+                  onChange={(e) => setStartsAt(e.target.value)}
+                />
+                {startError && <span className="native-field-error">{startError}</span>}
+              </div>
 
-              <TextField
-                id="disc-end"
-                label={t('Ends at (optional)', '종료 일시 (선택)')}
-                type="datetime-local"
-                autoComplete="off"
-                error={endError}
-                value={endsAt}
-                onChange={setEndsAt}
-              />
+              <div className="native-field">
+                <label htmlFor="disc-end" className="native-field-label">
+                  {t('Ends at (optional)', '종료 일시 (선택)')}
+                </label>
+                <input
+                  id="disc-end"
+                  type="datetime-local"
+                  className="native-field-input"
+                  value={endsAt}
+                  onChange={(e) => setEndsAt(e.target.value)}
+                />
+                {endError && <span className="native-field-error">{endError}</span>}
+              </div>
 
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyMd">
-                  {t('Combinations', '할인 중복 적용')}
-                </Text>
-                <Checkbox
+              <s-stack direction="block" gap="small-200">
+                <s-text type="strong">{t('Combinations', '할인 중복 적용')}</s-text>
+                <PolarisCheckbox
                   label={t('Product discounts', '상품 할인')}
                   checked={combinesWith.productDiscounts}
                   onChange={(checked) =>
                     setCombinesWith({ ...combinesWith, productDiscounts: checked })
                   }
                 />
-                <Checkbox
+                <PolarisCheckbox
                   label={t('Order discounts', '주문 할인')}
                   checked={combinesWith.orderDiscounts}
                   onChange={(checked) =>
                     setCombinesWith({ ...combinesWith, orderDiscounts: checked })
                   }
                 />
-                <Checkbox
+                <PolarisCheckbox
                   label={t('Shipping discounts', '배송비 할인')}
                   checked={combinesWith.shippingDiscounts}
                   onChange={(checked) =>
                     setCombinesWith({ ...combinesWith, shippingDiscounts: checked })
                   }
                 />
-              </BlockStack>
+              </s-stack>
 
-              <Button
+              <s-button
                 variant="primary"
-                fullWidth
-                icon={DiscountIcon}
-                loading={busy}
-                disabled={!canCreate}
+                inlineSize="fill"
+                icon="discount"
+                loading={busy || undefined}
+                disabled={!canCreate || undefined}
                 onClick={handleSubmit}
               >
                 {t('Create Automatic Discount', '자동 할인 생성')}
-              </Button>
-            </FormLayout>
-          </BlockStack>
-      </div>
+              </s-button>
+            </div>
+          </s-section>
+        </div>
 
-      <div className="ink-split-main ink-split-main--padded">
-        <BlockStack gap="300">
-            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-              <BlockStack gap="100">
-                <Text as="h2" variant="headingMd">
-                  {t('Automatic Product Discounts', '자동 상품 할인')}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  {t(
-                    'Checkout-level discounts without modifying catalog product prices',
-                    '상품 카탈로그 가격을 바꾸지 않고 결제 단계에서 자동 할인을 적용합니다',
-                  )}
-                </Text>
-              </BlockStack>
-              <Badge tone="info">{t(`${discounts.length} total`, `총 ${discounts.length}개`)}</Badge>
-            </InlineStack>
-
-            <Divider />
-
-            {discounts.length === 0 ? (
-              <Box padding="600">
-                <BlockStack gap="200" inlineAlign="center">
-                  <Text as="h3" variant="headingSm">
-                    {t('No automatic discounts configured', '설정된 자동 할인이 없습니다')}
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
+        <div className="ink-split-main">
+          <s-section>
+            <s-stack direction="block" gap="base">
+              <div className="table-toolbar-row">
+                <s-stack direction="block" gap="small-300">
+                  <s-heading>{t('Automatic Product Discounts', '자동 상품 할인')}</s-heading>
+                  <s-text color="subdued">
                     {t(
-                      'Create a percentage or fixed-amount automatic discount on the left.',
-                      '왼쪽에서 정률 또는 정액 자동 할인을 만들어 보세요.',
+                      'Checkout-level discounts without modifying catalog product prices',
+                      '상품 카탈로그 가격을 바꾸지 않고 결제 단계에서 자동 할인을 적용합니다',
                     )}
-                  </Text>
-                </BlockStack>
-              </Box>
-            ) : (
-              <BlockStack gap="300">
-                {discounts.map((d) => {
-                  const comboLabels = [
-                    d.combinesWith.productDiscounts ? t('Product', '상품') : null,
-                    d.combinesWith.orderDiscounts ? t('Order', '주문') : null,
-                    d.combinesWith.shippingDiscounts ? t('Shipping', '배송비') : null,
-                  ].filter((x): x is string => x !== null);
+                  </s-text>
+                </s-stack>
+                <s-badge tone="info">
+                  {t(`${discounts.length} total`, `총 ${discounts.length}개`)}
+                </s-badge>
+              </div>
 
-                  return (
-                    <Box
-                      key={d.id}
-                      padding="400"
-                      borderWidth="025"
-                      borderColor="border"
-                      borderRadius="200"
-                    >
-                      <InlineStack align="space-between" blockAlign="start" gap="300" wrap>
-                        <BlockStack gap="150">
-                          <InlineStack align="start" gap="200" blockAlign="center" wrap>
-                            <Text as="h3" variant="headingSm">
-                              {d.title}
-                            </Text>
-                            {d.status === 'ACTIVE' && (
-                              <Badge tone="success">{t('Active', '활성')}</Badge>
-                            )}
-                            {d.status === 'SCHEDULED' && (
-                              <Badge tone="attention">{t('Scheduled', '예약됨')}</Badge>
-                            )}
-                            {d.status === 'EXPIRED' && (
-                              <Badge>{t('Inactive', '비활성')}</Badge>
-                            )}
-                            <Badge>
-                              {comboLabels.length > 0
-                                ? t(`Combines: ${comboLabels.join(', ')}`, `중복: ${comboLabels.join(', ')}`)
-                                : t('No combinations', '중복 불가')}
-                            </Badge>
-                          </InlineStack>
+              <s-divider />
 
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            {d.summary}
-                          </Text>
+              {discounts.length === 0 ? (
+                <s-box padding="large" background="subdued" borderRadius="base">
+                  <s-stack direction="block" gap="small-200" alignItems="center">
+                    <s-heading>
+                      {t('No automatic discounts configured', '설정된 자동 할인이 없습니다')}
+                    </s-heading>
+                    <s-paragraph color="subdued">
+                      {t(
+                        'Create a percentage or fixed-amount automatic discount on the left.',
+                        '왼쪽에서 정률 또는 정액 자동 할인을 만들어 보세요.',
+                      )}
+                    </s-paragraph>
+                  </s-stack>
+                </s-box>
+              ) : (
+                <div className="entity-list">
+                  {discounts.map((d) => {
+                    const comboLabels = [
+                      d.combinesWith.productDiscounts ? t('Product', '상품') : null,
+                      d.combinesWith.orderDiscounts ? t('Order', '주문') : null,
+                      d.combinesWith.shippingDiscounts ? t('Shipping', '배송비') : null,
+                    ].filter((x): x is string => x !== null);
 
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            <span className="mono">
+                    return (
+                      <div key={d.id} className="entity-row">
+                        <div className="entity-row-head">
+                          <s-stack direction="block" gap="small-200">
+                            <s-stack direction="inline" gap="small-200" alignItems="center">
+                              <s-text type="strong">{d.title}</s-text>
+                              {d.status === 'ACTIVE' && (
+                                <s-badge tone="success">{t('Active', '활성')}</s-badge>
+                              )}
+                              {d.status === 'SCHEDULED' && (
+                                <s-badge tone="caution">{t('Scheduled', '예약됨')}</s-badge>
+                              )}
+                              {d.status === 'EXPIRED' && (
+                                <s-badge tone="neutral">{t('Inactive', '비활성')}</s-badge>
+                              )}
+                              <s-badge tone="neutral">
+                                {comboLabels.length > 0
+                                  ? t(
+                                      `Combines: ${comboLabels.join(', ')}`,
+                                      `중복: ${comboLabels.join(', ')}`,
+                                    )
+                                  : t('No combinations', '중복 불가')}
+                              </s-badge>
+                            </s-stack>
+
+                            <s-text color="subdued">{d.summary}</s-text>
+
+                            <s-text color="subdued" fontVariantNumeric="tabular-nums">
                               {formatDateTime(d.startsAt, lang)}
                               {d.endsAt
                                 ? ` → ${formatDateTime(d.endsAt, lang)}`
                                 : t(' · No end date', ' · 종료일 없음')}
-                            </span>
-                          </Text>
-                        </BlockStack>
+                            </s-text>
+                          </s-stack>
 
-                        <ButtonGroup>
-                          {d.status !== 'ACTIVE' ? (
-                            <Button
-                              variant="primary"
-                              size="slim"
-                              icon={PlayIcon}
-                              disabled={busy}
-                              onClick={() => void onAction(d.id, 'activate')}
-                            >
-                              {t('Activate', '활성화')}
-                            </Button>
-                          ) : (
-                            <Button
-                              size="slim"
-                              icon={PauseCircleIcon}
-                              disabled={busy}
-                              onClick={() => void onAction(d.id, 'deactivate')}
-                            >
-                              {t('Deactivate', '비활성화')}
-                            </Button>
-                          )}
-                          <Button
-                            size="slim"
-                            tone="critical"
-                            icon={DeleteIcon}
-                            disabled={busy}
-                            accessibilityLabel={t(`Delete ${d.title}`, `${d.title} 삭제`)}
-                            onClick={() => setPendingDelete(d)}
-                          />
-                        </ButtonGroup>
-                      </InlineStack>
-                    </Box>
-                  );
-                })}
-              </BlockStack>
-            )}
-          </BlockStack>
+                          <s-stack direction="inline" gap="small-200">
+                            {d.status !== 'ACTIVE' ? (
+                              <s-button
+                                variant="primary"
+                                icon="play"
+                                disabled={busy || undefined}
+                                onClick={() => void onAction(d.id, 'activate')}
+                              >
+                                {t('Activate', '활성화')}
+                              </s-button>
+                            ) : (
+                              <s-button
+                                variant="secondary"
+                                icon="pause-circle"
+                                disabled={busy || undefined}
+                                onClick={() => void onAction(d.id, 'deactivate')}
+                              >
+                                {t('Deactivate', '비활성화')}
+                              </s-button>
+                            )}
+                            <s-button
+                              variant="secondary"
+                              tone="critical"
+                              icon="delete"
+                              disabled={busy || undefined}
+                              accessibilityLabel={t(`Delete ${d.title}`, `${d.title} 삭제`)}
+                              onClick={() => setPendingDelete(d)}
+                            />
+                          </s-stack>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </s-stack>
+          </s-section>
+        </div>
       </div>
 
       <ConfirmModal
@@ -542,7 +517,6 @@ export function AutoDiscountsView({
           await onAction(id, 'delete');
         }}
       />
-    </div>
-    </BlockStack>
+    </s-stack>
   );
 }

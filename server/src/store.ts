@@ -4,7 +4,7 @@ import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { Firestore, Timestamp, type DocumentReference } from '@google-cloud/firestore';
 import { Pool, type PoolClient } from 'pg';
-import { createDemoCatalog, createDemoDiscounts, createDemoMarkets } from './demoCatalog.js';
+import { createDemoCatalog, createDemoDiscounts, createDemoJobs, createDemoMarkets } from './demoCatalog.js';
 import { normalizePlan } from './shopify.js';
 import type {
   AutoDiscount,
@@ -166,11 +166,12 @@ function createJsonStore(filePath: string): Store {
       cache = JSON.parse(raw) as JsonDb;
       return cache;
     } catch {
+      const demoCatalog = createDemoCatalog();
       cache = {
         shops: {},
-        jobs: [],
+        jobs: createDemoJobs('demo-sandbox.myshopify.com', demoCatalog),
         schedules: [],
-        demoCatalog: createDemoCatalog(),
+        demoCatalog,
         demoMarkets: createDemoMarkets(),
         demoDiscounts: createDemoDiscounts(),
       };
@@ -642,6 +643,7 @@ function createFirestoreStore(): Store {
       createdAt: String(d.createdAt ?? ''),
       revertedAt: d.revertedAt ? String(d.revertedAt) : null,
       ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
+      ...(d.config ? { config: d.config as PriceJob['config'] } : {}),
       snapshots: [],
     };
   }
@@ -957,6 +959,7 @@ function createFirestoreStore(): Store {
           createdAt: String(d.createdAt ?? ''),
           revertedAt: d.revertedAt ? String(d.revertedAt) : null,
           ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
+          ...(d.config ? { config: d.config as PriceJob['config'] } : {}),
           snapshots: [],
         };
       });
@@ -978,6 +981,7 @@ function createFirestoreStore(): Store {
         createdAt: String(d.createdAt ?? ''),
         revertedAt: d.revertedAt ? String(d.revertedAt) : null,
         ...(d.marketMeta ? { marketMeta: d.marketMeta as PriceJob['marketMeta'] } : {}),
+        ...(d.config ? { config: d.config as PriceJob['config'] } : {}),
         snapshots: [],
       };
       if (!base.hasSnapshot) return base;
@@ -1001,6 +1005,7 @@ function createFirestoreStore(): Store {
         hasSnapshot,
         snapshotCount,
         ...(job.marketMeta ? { marketMeta: job.marketMeta } : {}),
+        ...(job.config ? { config: job.config } : {}),
         createdAt: job.createdAt,
         revertedAt: job.revertedAt,
       });
@@ -1537,6 +1542,7 @@ function createPgStore(connectionString: string): Store {
         createdAt: new Date(r.created_at).toISOString(),
         revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
         ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
+        ...(r.config_json ? { config: r.config_json } : {}),
         snapshots: [],
       }));
     },
@@ -1559,6 +1565,7 @@ function createPgStore(connectionString: string): Store {
         createdAt: new Date(r.created_at).toISOString(),
         revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
         ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
+        ...(r.config_json ? { config: r.config_json } : {}),
         snapshots,
       };
     },
@@ -1571,8 +1578,8 @@ function createPgStore(connectionString: string): Store {
         await client.query(
           `INSERT INTO price_jobs (
              id, shop, kind, title, rule_summary, status, affected_count,
-             has_snapshot, snapshot_count, market_meta, created_at, reverted_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+             has_snapshot, snapshot_count, market_meta, config_json, created_at, reverted_at
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
           [
             job.id,
             job.shop,
@@ -1584,6 +1591,7 @@ function createPgStore(connectionString: string): Store {
             hasSnapshot,
             snapshotCount,
             job.marketMeta ? JSON.stringify(job.marketMeta) : null,
+            job.config ? JSON.stringify(job.config) : null,
             job.createdAt,
             job.revertedAt,
           ],
@@ -1669,6 +1677,7 @@ function createPgStore(connectionString: string): Store {
             createdAt: new Date(r.created_at).toISOString(),
             revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
             ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
+            ...(r.config_json ? { config: r.config_json } : {}),
             snapshots,
           },
         };
@@ -1694,6 +1703,7 @@ function createPgStore(connectionString: string): Store {
           createdAt: new Date(r.created_at).toISOString(),
           revertedAt: r.reverted_at ? new Date(r.reverted_at).toISOString() : null,
           ...(r.market_meta ? { marketMeta: r.market_meta } : {}),
+          ...(r.config_json ? { config: r.config_json } : {}),
           snapshots: [],
         },
       };

@@ -86,11 +86,13 @@ export interface ProductVariant {
   inventoryItemId?: string;
   status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
   inventoryQuantity?: number;
+  imageUrl?: string | null;
 }
 
 export interface FilterSpec {
   search?: string;
   collection?: string;
+  collections?: string[];
   vendor?: string;
   productType?: string;
   status?: '' | 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
@@ -214,6 +216,44 @@ export interface SnapshotItem {
   fxUnavailable?: boolean;
 }
 
+export interface JobRuleConfig {
+  filter?: Partial<FilterSpec>;
+  rule?: Partial<PriceRule>;
+  tagRule?: {
+    op: TagOp;
+    tags?: string[];
+    tagsInput?: string;
+    replaceFrom?: string;
+    replaceTo?: string;
+  } | null;
+}
+
+export interface ProductHistoryEntry {
+  jobId: string;
+  jobTitle: string;
+  jobKind: PriceJob['kind'];
+  jobStatus: PriceJob['status'];
+  ruleSummary: string;
+  createdAt: string;
+  revertedAt: string | null;
+  currencyCode?: string;
+  hasConfig: boolean;
+  config?: JobRuleConfig;
+  productId: string;
+  variantId: string;
+  productTitle: string;
+  variantTitle: string;
+  prevPrice: number;
+  newPrice: number;
+  prevCompareAt: number | null;
+  newCompareAt: number | null;
+  prevCost: number | null;
+  newCost: number | null;
+  prevTags: string[];
+  newTags: string[];
+  guardrail?: SnapshotItem['guardrail'];
+}
+
 export interface PriceJob {
   id: string;
   shop: string;
@@ -231,6 +271,7 @@ export interface PriceJob {
     marketTitle: string;
     currencyCode: string;
   };
+  config?: JobRuleConfig;
   snapshots: SnapshotItem[];
 }
 

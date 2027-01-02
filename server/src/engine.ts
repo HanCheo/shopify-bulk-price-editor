@@ -154,6 +154,27 @@ function parseOptNum(value: number | string | undefined): number | null {
   return Number.isFinite(num) ? num : null;
 }
 
+export function getFilterCollections(filter?: Partial<FilterSpec>): string[] {
+  if (!filter) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(filter.collections)) {
+    for (const raw of filter.collections) {
+      const val = typeof raw === 'string' ? raw.trim() : '';
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        out.push(val);
+      }
+    }
+  }
+  const single = typeof filter.collection === 'string' ? filter.collection.trim() : '';
+  if (single && !seen.has(single)) {
+    seen.add(single);
+    out.push(single);
+  }
+  return out;
+}
+
 export function filterVariants(variants: ProductVariant[], filter: FilterSpec): ProductVariant[] {
   const q = filter.search?.trim().toLowerCase();
   const minPrice = parseOptNum(filter.minPrice);
@@ -162,6 +183,7 @@ export function filterVariants(variants: ProductVariant[], filter: FilterSpec): 
   const maxInv = parseOptNum(filter.maxInventory);
   const minMargin = parseOptNum(filter.minMarginPct);
   const maxMargin = parseOptNum(filter.maxMarginPct);
+  const activeCollections = getFilterCollections(filter);
   const multiTags = (filter.tags ?? []).map((t) => t.trim()).filter(Boolean);
   const excludeTag = filter.excludeTag?.trim();
   const variantIdSet =
@@ -193,7 +215,12 @@ export function filterVariants(variants: ProductVariant[], filter: FilterSpec): 
       if (minMargin !== null && marginPct < minMargin) return false;
       if (maxMargin !== null && marginPct > maxMargin) return false;
     }
-    if (filter.collection && !v.collections.includes(filter.collection)) return false;
+    if (
+      activeCollections.length > 0 &&
+      !activeCollections.some((c) => v.collections.includes(c))
+    ) {
+      return false;
+    }
     if (filter.tag && !v.tags.includes(filter.tag)) return false;
     if (multiTags.length > 0) {
       const match =

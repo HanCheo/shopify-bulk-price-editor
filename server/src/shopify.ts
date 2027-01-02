@@ -508,6 +508,13 @@ export async function fetchShopifyProducts(
           productType
           status
           tags
+          featuredMedia {
+            preview {
+              image {
+                url(transform: { maxWidth: 96, maxHeight: 96 })
+              }
+            }
+          }
           collections(first: 25) {
             pageInfo { hasNextPage endCursor }
             nodes { title }
@@ -521,6 +528,9 @@ export async function fetchShopifyProducts(
               price
               compareAtPrice
               inventoryQuantity
+              image {
+                url(transform: { maxWidth: 96, maxHeight: 96 })
+              }
               inventoryItem {
                 id
                 unitCost { amount }
@@ -565,6 +575,9 @@ export async function fetchShopifyProducts(
             price
             compareAtPrice
             inventoryQuantity
+            image {
+              url(transform: { maxWidth: 96, maxHeight: 96 })
+            }
             inventoryItem {
               id
               unitCost { amount }
@@ -582,6 +595,7 @@ export async function fetchShopifyProducts(
     price: string;
     compareAtPrice: string | null;
     inventoryQuantity: number | null;
+    image: { url: string } | null;
     inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
   }
 
@@ -592,6 +606,7 @@ export async function fetchShopifyProducts(
     productType: string;
     status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
     tags: string[];
+    featuredMedia: { preview: { image: { url: string } | null } | null } | null;
     collections: {
       pageInfo: { hasNextPage: boolean; endCursor: string | null };
       nodes: Array<{ title: string }>;
@@ -646,6 +661,7 @@ export async function fetchShopifyProducts(
       inventoryItemId: v.inventoryItem?.id,
       status: p.status,
       inventoryQuantity: v.inventoryQuantity ?? 0,
+      imageUrl: v.image?.url ?? p.featuredMedia?.preview?.image?.url ?? null,
     });
   };
 
