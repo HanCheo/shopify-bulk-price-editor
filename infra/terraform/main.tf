@@ -143,6 +143,20 @@ resource "google_firestore_field" "snapshot_chunk_ttl" {
   ttl_config {}
 }
 
+resource "google_firestore_field" "snapshot_chunk_shop_index" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "chunks"
+  field      = "shop"
+
+  index_config {
+    indexes {
+      order       = "ASCENDING"
+      query_scope = "COLLECTION_GROUP"
+    }
+  }
+}
+
 resource "google_project_iam_member" "runtime_firestore" {
   project = var.project_id
   role    = "roles/datastore.user"
