@@ -9,6 +9,11 @@ import { createDemoOmnibusLedger, normalizeOmnibusCurrency, omnibusRecordKey } f
 import { normalizePlan } from './shopify.js';
 import type {
   AutoDiscount,
+  MarginDriftAlert,
+  MarginDriftCadenceHours,
+  MarginDriftConfig,
+  MarginDriftRiskItem,
+  MarginDriftWebhookStatus,
   MarketCatalogInfo,
   OmnibusLedgerRecord,
   PlanKey,
@@ -44,6 +49,8 @@ interface JsonDb {
   demoMarkets?: MarketCatalogInfo[];
   demoDiscounts?: AutoDiscount[];
   omnibusLedger?: OmnibusLedgerRecord[];
+  marginDriftConfigs?: Record<string, MarginDriftConfig>;
+  marginDriftAlerts?: Record<string, MarginDriftAlert[]>;
 }
 
 export interface Store {
@@ -101,6 +108,14 @@ export interface Store {
   deleteSchedule(id: string): Promise<void>;
   listOmnibusLedger(shop: string): Promise<OmnibusLedgerRecord[]>;
   upsertOmnibusLedgerRecords(shop: string, records: OmnibusLedgerRecord[]): Promise<void>;
+  getMarginDriftConfig(shop: string): Promise<MarginDriftConfig | null>;
+  saveMarginDriftConfig(shop: string, config: MarginDriftConfig): Promise<void>;
+  listEnabledMarginDriftShops(
+    limit?: number,
+  ): Promise<Array<{ shop: string; config: MarginDriftConfig }>>;
+  listMarginDriftAlerts(shop: string, limit?: number): Promise<MarginDriftAlert[]>;
+  saveMarginDriftAlert(shop: string, alert: MarginDriftAlert): Promise<void>;
+  acknowledgeMarginDriftAlert(shop: string, alertId: string): Promise<MarginDriftAlert | null>;
 }
 
 interface PruneCandidate {
@@ -297,6 +312,8 @@ function createJsonStore(filePath: string): Store {
       db.jobs = db.jobs.filter((j) => j.shop !== shop);
       db.schedules = db.schedules.filter((s) => s.shop !== shop);
       db.omnibusLedger = (db.omnibusLedger ?? []).filter((r) => r.shop !== shop);
+      if (db.marginDriftConfigs) delete db.marginDriftConfigs[shop];
+      if (db.marginDriftAlerts) delete db.marginDriftAlerts[shop];
       await save(db);
     },
     async getDemoCatalog() {
@@ -527,6 +544,51 @@ function createJsonStore(filePath: string): Store {
       }
       db.omnibusLedger = current;
       await save(db);
+    },
+    async getMarginDriftConfig(shop) {
+      const db = await load();
+      const cfg = db.marginDriftConfigs?.[shop];
+      return cfg ? { ...cfg } : null;
+    },
+    async saveMarginDriftConfig(shop, config) {
+      const db = await load();
+      if (!db.marginDriftConfigs) db.marginDriftConfigs = {};
+      db.marginDriftConfigs[shop] = { ...config };
+      await save(db);
+    },
+    async listEnabledMarginDriftShops(limit = 30) {
+      const db = await load();
+      const out: Array<{ shop: string; config: MarginDriftConfig }> = [];
+      for (const [shop, cfg] of Object.entries(db.marginDriftConfigs ?? {})) {
+        if (cfg.enabled) out.push({ shop, config: { ...cfg } });
+      }
+      out.sort((a, b) => (a.config.lastCheckedAt ?? '').localeCompare(b.config.lastCheckedAt ?? ''));
+      return out.slice(0, limit);
+    },
+    async listMarginDriftAlerts(shop, limit = 30) {
+      const db = await load();
+      const list = db.marginDriftAlerts?.[shop] ?? [];
+      return list
+        .slice()
+        .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt))
+        .slice(0, limit);
+    },
+    async saveMarginDriftAlert(shop, alert) {
+      const db = await load();
+      if (!db.marginDriftAlerts) db.marginDriftAlerts = {};
+      const list = db.marginDriftAlerts[shop] ?? [];
+      db.marginDriftAlerts[shop] = [alert, ...list.filter((a) => a.id !== alert.id)].slice(0, 100);
+      await save(db);
+    },
+    async acknowledgeMarginDriftAlert(shop, alertId) {
+      const db = await load();
+      const list = db.marginDriftAlerts?.[shop];
+      if (!list) return null;
+      const item = list.find((a) => a.id === alertId);
+      if (!item) return null;
+      item.acknowledged = true;
+      await save(db);
+      return { ...item };
     },
   };
 }
@@ -961,6 +1023,12 @@ function createFirestoreStore(): Store {
       const ledgerRefs = await shopRef.collection('omnibus_ledger').listDocuments();
       if (ledgerRefs.length > 0) await commitDeletes(ledgerRefs);
 
+      const driftAlertRefs = await shopRef.collection('margin_drift_alerts').listDocuments();
+      if (driftAlertRefs.length > 0) {
+        await commitDeletes(driftAlertRefs);
+      }
+      await db.collection('margin_drift_configs').doc(shop).delete().catch(() => {});
+
       await shopRef.delete();
     },
     async getDemoCatalog() {
@@ -1291,6 +1359,112 @@ function createFirestoreStore(): Store {
         await batch.commit();
       }
     },
+    async getMarginDriftConfig(shop) {
+      const doc = await db.collection('margin_drift_configs').doc(shop).get();
+      if (!doc.exists) return null;
+      const d = doc.data()!;
+      const cadence = Number(d.cadenceHours);
+      return {
+        enabled: Boolean(d.enabled),
+        minMarginPct: Number(d.minMarginPct ?? 20),
+        feePct: Number(d.feePct ?? 2.9),
+        fixedFee: Number(d.fixedFee ?? 0.3),
+        shippingCost: Number(d.shippingCost ?? 0),
+        cadenceHours: (cadence === 6 || cadence === 12 || cadence === 24
+          ? cadence
+          : 24) as MarginDriftCadenceHours,
+        webhookUrl: typeof d.webhookUrl === 'string' && d.webhookUrl ? d.webhookUrl : null,
+        lastCheckedAt: d.lastCheckedAt ? String(d.lastCheckedAt) : null,
+        lastAlertAt: d.lastAlertAt ? String(d.lastAlertAt) : null,
+      };
+    },
+    async saveMarginDriftConfig(shop, config) {
+      await db.collection('margin_drift_configs').doc(shop).set({
+        shop,
+        ...config,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    async listEnabledMarginDriftShops(limit = 30) {
+      // Single-field filter avoids requiring a Firestore composite index
+      const snap = await db
+        .collection('margin_drift_configs')
+        .where('enabled', '==', true)
+        .get();
+      const out = snap.docs.map((doc) => {
+        const d = doc.data();
+        const cadence = Number(d.cadenceHours);
+        const config: MarginDriftConfig = {
+          enabled: true,
+          minMarginPct: Number(d.minMarginPct ?? 20),
+          feePct: Number(d.feePct ?? 2.9),
+          fixedFee: Number(d.fixedFee ?? 0.3),
+          shippingCost: Number(d.shippingCost ?? 0),
+          cadenceHours: (cadence === 6 || cadence === 12 || cadence === 24
+            ? cadence
+            : 24) as MarginDriftCadenceHours,
+          webhookUrl: typeof d.webhookUrl === 'string' && d.webhookUrl ? d.webhookUrl : null,
+          lastCheckedAt: d.lastCheckedAt ? String(d.lastCheckedAt) : null,
+          lastAlertAt: d.lastAlertAt ? String(d.lastAlertAt) : null,
+        };
+        return { shop: String(d.shop ?? doc.id), config };
+      });
+      out.sort((a, b) => (a.config.lastCheckedAt ?? '').localeCompare(b.config.lastCheckedAt ?? ''));
+      return out.slice(0, limit);
+    },
+    async listMarginDriftAlerts(shop, limit = 30) {
+      const snap = await db
+        .collection('shops')
+        .doc(shop)
+        .collection('margin_drift_alerts')
+        .orderBy('checkedAt', 'desc')
+        .limit(limit)
+        .get();
+      return snap.docs.map((doc) => {
+        const d = doc.data();
+        return {
+          id: String(d.id ?? doc.id),
+          checkedAt: String(d.checkedAt ?? ''),
+          lossCount: Number(d.lossCount ?? 0),
+          belowFloorCount: Number(d.belowFloorCount ?? 0),
+          missingCostCount: Number(d.missingCostCount ?? 0),
+          worstUnitLoss: Number(d.worstUnitLoss ?? 0),
+          topRisks: Array.isArray(d.topRisks) ? (d.topRisks as MarginDriftRiskItem[]) : [],
+          webhookStatus: (d.webhookStatus ?? 'none') as MarginDriftWebhookStatus,
+          acknowledged: Boolean(d.acknowledged),
+        };
+      });
+    },
+    async saveMarginDriftAlert(shop, alert) {
+      await db
+        .collection('shops')
+        .doc(shop)
+        .collection('margin_drift_alerts')
+        .doc(alert.id)
+        .set(alert);
+    },
+    async acknowledgeMarginDriftAlert(shop, alertId) {
+      const ref = db
+        .collection('shops')
+        .doc(shop)
+        .collection('margin_drift_alerts')
+        .doc(alertId);
+      const doc = await ref.get();
+      if (!doc.exists) return null;
+      await ref.update({ acknowledged: true });
+      const d = doc.data()!;
+      return {
+        id: String(d.id ?? doc.id),
+        checkedAt: String(d.checkedAt ?? ''),
+        lossCount: Number(d.lossCount ?? 0),
+        belowFloorCount: Number(d.belowFloorCount ?? 0),
+        missingCostCount: Number(d.missingCostCount ?? 0),
+        worstUnitLoss: Number(d.worstUnitLoss ?? 0),
+        topRisks: Array.isArray(d.topRisks) ? (d.topRisks as MarginDriftRiskItem[]) : [],
+        webhookStatus: (d.webhookStatus ?? 'none') as MarginDriftWebhookStatus,
+        acknowledged: true,
+      };
+    },
   };
 }
 
@@ -1599,6 +1773,8 @@ function createPgStore(connectionString: string): Store {
       await pool.query('DELETE FROM omnibus_price_ledger WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM price_jobs WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM scheduled_sales WHERE shop = $1', [shop]);
+      await pool.query('DELETE FROM margin_drift_alerts WHERE shop = $1', [shop]);
+      await pool.query('DELETE FROM margin_drift_configs WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM shops WHERE shop = $1', [shop]);
     },
     async getDemoCatalog() {
@@ -2044,6 +2220,150 @@ function createPgStore(connectionString: string): Store {
       } finally {
         client.release();
       }
+    },
+    async getMarginDriftConfig(shop) {
+      const res = await pool.query('SELECT * FROM margin_drift_configs WHERE shop = $1', [shop]);
+      const r = res.rows[0];
+      if (!r) return null;
+      const cadence = Number(r.cadence_hours);
+      return {
+        enabled: Boolean(r.enabled),
+        minMarginPct: Number(r.min_margin_pct),
+        feePct: Number(r.fee_pct),
+        fixedFee: Number(r.fixed_fee),
+        shippingCost: Number(r.shipping_cost),
+        cadenceHours: (cadence === 6 || cadence === 12 || cadence === 24
+          ? cadence
+          : 24) as MarginDriftCadenceHours,
+        webhookUrl: r.webhook_url ? String(r.webhook_url) : null,
+        lastCheckedAt: r.last_checked_at ? new Date(String(r.last_checked_at)).toISOString() : null,
+        lastAlertAt: r.last_alert_at ? new Date(String(r.last_alert_at)).toISOString() : null,
+      };
+    },
+    async saveMarginDriftConfig(shop, config) {
+      await pool.query(
+        `INSERT INTO margin_drift_configs (
+           shop, enabled, min_margin_pct, fee_pct, fixed_fee, shipping_cost,
+           cadence_hours, webhook_url, last_checked_at, last_alert_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (shop) DO UPDATE SET
+           enabled = EXCLUDED.enabled,
+           min_margin_pct = EXCLUDED.min_margin_pct,
+           fee_pct = EXCLUDED.fee_pct,
+           fixed_fee = EXCLUDED.fixed_fee,
+           shipping_cost = EXCLUDED.shipping_cost,
+           cadence_hours = EXCLUDED.cadence_hours,
+           webhook_url = EXCLUDED.webhook_url,
+           last_checked_at = EXCLUDED.last_checked_at,
+           last_alert_at = EXCLUDED.last_alert_at,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          shop,
+          config.enabled,
+          config.minMarginPct,
+          config.feePct,
+          config.fixedFee,
+          config.shippingCost,
+          config.cadenceHours,
+          config.webhookUrl,
+          config.lastCheckedAt,
+          config.lastAlertAt,
+          new Date().toISOString(),
+        ],
+      );
+    },
+    async listEnabledMarginDriftShops(limit = 30) {
+      const res = await pool.query(
+        `SELECT * FROM margin_drift_configs
+         WHERE enabled = TRUE
+         ORDER BY last_checked_at ASC NULLS FIRST
+         LIMIT $1`,
+        [limit],
+      );
+      return res.rows.map((r) => {
+        const cadence = Number(r.cadence_hours);
+        return {
+          shop: String(r.shop),
+          config: {
+            enabled: true,
+            minMarginPct: Number(r.min_margin_pct),
+            feePct: Number(r.fee_pct),
+            fixedFee: Number(r.fixed_fee),
+            shippingCost: Number(r.shipping_cost),
+            cadenceHours: (cadence === 6 || cadence === 12 || cadence === 24
+              ? cadence
+              : 24) as MarginDriftCadenceHours,
+            webhookUrl: r.webhook_url ? String(r.webhook_url) : null,
+            lastCheckedAt: r.last_checked_at ? new Date(String(r.last_checked_at)).toISOString() : null,
+            lastAlertAt: r.last_alert_at ? new Date(String(r.last_alert_at)).toISOString() : null,
+          },
+        };
+      });
+    },
+    async listMarginDriftAlerts(shop, limit = 30) {
+      const res = await pool.query(
+        `SELECT * FROM margin_drift_alerts
+         WHERE shop = $1
+         ORDER BY checked_at DESC
+         LIMIT $2`,
+        [shop, limit],
+      );
+      return res.rows.map((r) => ({
+        id: String(r.id),
+        checkedAt: new Date(String(r.checked_at)).toISOString(),
+        lossCount: Number(r.loss_count),
+        belowFloorCount: Number(r.below_floor_count),
+        missingCostCount: Number(r.missing_cost_count),
+        worstUnitLoss: Number(r.worst_unit_loss),
+        topRisks: Array.isArray(r.top_risks_json) ? (r.top_risks_json as MarginDriftRiskItem[]) : [],
+        webhookStatus: (r.webhook_status ?? 'none') as MarginDriftWebhookStatus,
+        acknowledged: Boolean(r.acknowledged),
+      }));
+    },
+    async saveMarginDriftAlert(shop, alert) {
+      await pool.query(
+        `INSERT INTO margin_drift_alerts (
+           id, shop, checked_at, loss_count, below_floor_count,
+           missing_cost_count, worst_unit_loss, top_risks_json, webhook_status, acknowledged
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (id) DO UPDATE SET
+           acknowledged = EXCLUDED.acknowledged,
+           webhook_status = EXCLUDED.webhook_status`,
+        [
+          alert.id,
+          shop,
+          alert.checkedAt,
+          alert.lossCount,
+          alert.belowFloorCount,
+          alert.missingCostCount,
+          alert.worstUnitLoss,
+          JSON.stringify(alert.topRisks),
+          alert.webhookStatus,
+          alert.acknowledged,
+        ],
+      );
+    },
+    async acknowledgeMarginDriftAlert(shop, alertId) {
+      const res = await pool.query(
+        `UPDATE margin_drift_alerts
+         SET acknowledged = TRUE
+         WHERE id = $1 AND shop = $2
+         RETURNING *`,
+        [alertId, shop],
+      );
+      const r = res.rows[0];
+      if (!r) return null;
+      return {
+        id: String(r.id),
+        checkedAt: new Date(String(r.checked_at)).toISOString(),
+        lossCount: Number(r.loss_count),
+        belowFloorCount: Number(r.below_floor_count),
+        missingCostCount: Number(r.missing_cost_count),
+        worstUnitLoss: Number(r.worst_unit_loss),
+        topRisks: Array.isArray(r.top_risks_json) ? (r.top_risks_json as MarginDriftRiskItem[]) : [],
+        webhookStatus: (r.webhook_status ?? 'none') as MarginDriftWebhookStatus,
+        acknowledged: Boolean(r.acknowledged),
+      };
     },
   };
 }

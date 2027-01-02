@@ -5,6 +5,8 @@ import {
 } from '../lib/omnibus';
 import type {
   AutoDiscount,
+  MarginDriftAlert,
+  MarginDriftConfig,
   MarketCatalogInfo,
   OmnibusLedgerRecord,
   OmnibusPriceEntry,
@@ -558,4 +560,59 @@ export function createSeedOmnibusLedger(
       updatedAt: new Date(nowMs).toISOString(),
     };
   });
+}
+
+export function createSeedMarginDriftConfig(): MarginDriftConfig {
+  const checkedAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  return {
+    enabled: true,
+    minMarginPct: 45,
+    feePct: 2.9,
+    fixedFee: 0.3,
+    shippingCost: 8,
+    cadenceHours: 12,
+    webhookUrl: null,
+    lastCheckedAt: checkedAt,
+    lastAlertAt: checkedAt,
+  };
+}
+
+export function createSeedMarginDriftAlerts(variants: ProductVariant[]): MarginDriftAlert[] {
+  const checkedAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const sampleRisks = variants
+    .filter((v) => v.unitCost !== null)
+    .map((v) => {
+      const fee = v.price * 0.029 + 0.3;
+      const netProfit = v.price - (v.unitCost ?? 0) - fee - 8;
+      const netMarginPct = v.price > 0 ? (netProfit / v.price) * 100 : 0;
+      return {
+        variantId: v.id,
+        title: `${v.productTitle} — ${v.variantTitle}`,
+        price: Number(v.price.toFixed(2)),
+        netMarginPct: Number(netMarginPct.toFixed(2)),
+        netProfit: Number(netProfit.toFixed(2)),
+      };
+    })
+    .filter((r) => r.netMarginPct < 45)
+    .sort((a, b) => a.netMarginPct - b.netMarginPct);
+
+  if (sampleRisks.length === 0) return [];
+  const lossCount = sampleRisks.filter((r) => r.netProfit < 0).length;
+  const worstUnitLoss = sampleRisks.reduce(
+    (worst, r) => (r.netProfit < 0 ? Math.max(worst, Math.abs(r.netProfit)) : worst),
+    0,
+  );
+  return [
+    {
+      id: 'drift_seed_initial',
+      checkedAt,
+      lossCount,
+      belowFloorCount: sampleRisks.length,
+      missingCostCount: variants.filter((v) => v.unitCost === null).length,
+      worstUnitLoss: Number(worstUnitLoss.toFixed(2)),
+      topRisks: sampleRisks.slice(0, 6),
+      webhookStatus: 'none',
+      acknowledged: false,
+    },
+  ];
 }

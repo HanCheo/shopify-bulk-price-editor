@@ -12,6 +12,16 @@ import {
   summarizeAutoDiscount,
 } from './discounts.js';
 import {
+  buildMarginDriftSummary,
+  getMarginDriftStatusForShop,
+  runMarginDriftCheckForShop,
+  validateAndNormalizeMarginDriftConfig,
+} from './marginDriftMonitor.js';
+import {
+  applyMarketsMarginLockJob,
+  previewMarketsMarginLockForShop,
+} from './marketsMarginLock.js';
+import {
   OMNIBUS_METAFIELD_BATCH_SIZE,
   buildOmnibusLedgerResponse,
   buildOmnibusMetafieldsSetInputs,
@@ -68,7 +78,9 @@ import {
   type BillingTier,
   type CreateAutoDiscountInput,
   type FilterSpec,
+  type MarginDriftConfig,
   type MarketPriceRule,
+  type MarketsMarginLockInput,
   type OmnibusCheckItemInput,
   type PlanKey,
   type PriceRule,
@@ -589,7 +601,7 @@ app.use((req, res, next) => {
       res.setHeader('Vary', 'Origin');
     }
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
   res.setHeader('Access-Control-Expose-Headers', 'X-Shopify-Retry-Invalid-Session-Request');
   if (req.method === 'OPTIONS') {
@@ -1454,6 +1466,102 @@ app.post('/api/omnibus/sync-metafields', requireEmbeddedSession, asyncHandler(as
   }
 }));
 
+app.post('/api/markets/margin-lock/preview', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const input = (req.body ?? {}) as MarketsMarginLockInput;
+  if (!input.priceListId && !input.marketId) {
+    res.status(400).json({ error: 'priceListId or marketId is required' });
+    return;
+  }
+  try {
+    const result = await previewMarketsMarginLockForShop(store, shop, input, sessionToken);
+    res.json(result);
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/markets/margin-lock/apply', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const input = (req.body ?? {}) as MarketsMarginLockInput;
+  if (!input.priceListId && !input.marketId) {
+    res.status(400).json({ error: 'priceListId or marketId is required' });
+    return;
+  }
+  try {
+    const result = await applyMarketsMarginLockJob(store, {
+      shop,
+      input,
+      sessionToken,
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.get('/api/margin-drift/status', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  try {
+    const status = await getMarginDriftStatusForShop(store, shop);
+    res.json(status);
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.put('/api/margin-drift/config', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  try {
+    const existing = await store.getMarginDriftConfig(shop);
+    const config = await validateAndNormalizeMarginDriftConfig(
+      req.body as Partial<MarginDriftConfig>,
+      existing,
+    );
+    await store.saveMarginDriftConfig(shop, config);
+    const alerts = await store.listMarginDriftAlerts(shop, 30);
+    res.json({
+      config,
+      alerts,
+      summary: buildMarginDriftSummary(config, alerts),
+    });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/margin-drift/run', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const result = await runMarginDriftCheckForShop(store, shop, { sessionToken });
+    res.json(result);
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/margin-drift/alerts/:id/ack', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const alertId = String(req.params.id ?? '').trim();
+  if (!alertId) {
+    res.status(400).json({ error: 'Alert id is required' });
+    return;
+  }
+  try {
+    const updated = await store.acknowledgeMarginDriftAlert(shop, alertId);
+    if (!updated) {
+      res.status(404).json({ error: 'Margin drift alert not found' });
+      return;
+    }
+    const status = await getMarginDriftStatusForShop(store, shop);
+    res.json({ alert: updated, ...status });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
 app.get('/api/discounts', requireEmbeddedSession, asyncHandler(async (_req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;

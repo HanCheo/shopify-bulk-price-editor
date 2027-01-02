@@ -501,3 +501,100 @@ export interface OmnibusMetafieldSyncResult {
   batchCount: number;
   userErrors: Array<{ field?: string[]; message: string }>;
 }
+
+export type MarketRoundingMode =
+  | 'none'
+  | 'dot99'
+  | 'dot95'
+  | 'dot00'
+  | 'krw900'
+  | 'jpy980';
+
+export interface MarketsMarginLockInput {
+  marketId?: string;
+  priceListId?: string;
+  currency?: string;
+  fxRate: number;
+  vatPct: number;
+  taxInclusive: boolean;
+  intlShippingCost: number;
+  intlShippingInBase?: boolean;
+  paymentFeePct?: number;
+  fixedFeeLocal?: number;
+  targetNetMarginPct: number;
+  rounding: MarketRoundingMode;
+  filter?: FilterSpec;
+  title?: string;
+}
+
+export interface MarketsMarginLockItem {
+  variantId: string;
+  productId: string;
+  productTitle: string;
+  variantTitle: string;
+  sku: string;
+  basePrice: number;
+  unitCostBase: number | null;
+  unitCostLocal: number | null;
+  currentMarketPrice: number | null;
+  prevMarketFixed: boolean;
+  rawMinPrice: number | null;
+  lockedPrice: number | null;
+  netRevenueLocal: number | null;
+  vatAmountLocal: number | null;
+  paymentFeeLocal: number | null;
+  intlShippingLocal: number;
+  netProfitLocal: number | null;
+  netMarginPct: number | null;
+  meetsTarget: boolean;
+  missingCost: boolean;
+}
+
+export interface MarketsMarginLockSummary {
+  totalVariants: number;
+  lockableCount: number;
+  missingCostCount: number;
+  avgNetMarginPct: number | null;
+  minNetMarginPct: number | null;
+  currency: string;
+  fxRate: number;
+  vatPct: number;
+  taxInclusive: boolean;
+  rounding: MarketRoundingMode;
+}
+
+export type MarginDriftCadenceHours = 6 | 12 | 24;
+
+export interface MarginDriftConfig {
+  enabled: boolean;
+  minMarginPct: number;
+  feePct: number;
+  fixedFee: number;
+  shippingCost: number;
+  cadenceHours: MarginDriftCadenceHours;
+  webhookUrl: string | null;
+  lastCheckedAt: string | null;
+  lastAlertAt: string | null;
+}
+
+export interface MarginDriftRiskItem {
+  variantId: string;
+  title: string;
+  price: number;
+  netMarginPct: number;
+  netProfit: number;
+}
+
+export type MarginDriftWebhookStatus = 'none' | 'sent' | 'failed' | 'blocked';
+
+export interface MarginDriftAlert {
+  id: string;
+  checkedAt: string;
+  lossCount: number;
+  belowFloorCount: number;
+  missingCostCount: number;
+  worstUnitLoss: number;
+  topRisks: MarginDriftRiskItem[];
+  webhookStatus: MarginDriftWebhookStatus;
+  acknowledged: boolean;
+}
