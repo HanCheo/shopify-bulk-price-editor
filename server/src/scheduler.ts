@@ -28,6 +28,7 @@ import type { Store } from './store.js';
 import {
   ConflictError,
   PlanLimitError,
+  ValidationError,
   type FilterSpec,
   type JobRuleConfig,
   type MarketCatalogInfo,
@@ -304,10 +305,28 @@ export async function applyBulkPriceJob(
     params.sessionToken,
   );
   const targets = filterVariants(variants, params.filter);
-  const snapshots = targets.map((v) => computePriceChange(v, params.rule, currencyCode));
-  const quota = await reserveJobQuota(store, params.shop, snapshots.length, targets.length);
+  if (targets.length === 0) {
+    throw new ValidationError('No matching variants found for this rule.');
+  }
 
-  if (snapshots.length > 0) {
+  // When retrying a deterministic job ID after partial failure, preserve already-mutated
+  // variants' original pre-change snapshots and only mutate the remaining unapplied variants.
+  const existingJob = params.id ? await store.getJob(params.shop, params.id) : null;
+  const priorSnapshots =
+    existingJob && existingJob.status === 'applied' && existingJob.snapshots.length > 0
+      ? existingJob.snapshots
+      : [];
+  const alreadyAppliedIds = new Set(priorSnapshots.map((s) => s.variantId));
+  const pendingTargets =
+    alreadyAppliedIds.size > 0
+      ? targets.filter((v) => !alreadyAppliedIds.has(v.id))
+      : targets;
+  const pendingSnapshots = pendingTargets.map((v) =>
+    computePriceChange(v, params.rule, currencyCode),
+  );
+  const quota = await reserveJobQuota(store, params.shop, pendingSnapshots.length, targets.length);
+
+  if (pendingSnapshots.length > 0) {
     const mutatedPrices = new Set<string>();
     const mutatedCosts = new Set<string>();
     try {
@@ -318,7 +337,7 @@ export async function applyBulkPriceJob(
         params.shop,
         accessToken,
         variants,
-        snapshots,
+        pendingSnapshots,
         'apply',
         connected
           ? {
@@ -336,25 +355,27 @@ export async function applyBulkPriceJob(
         await store.saveDemoCatalog(nextCatalog);
       }
     } catch (err) {
-      const partialSnapshots = connected
-        ? buildPartialPriceSnapshots(snapshots, mutatedPrices, mutatedCosts)
+      const newlyMutated = connected
+        ? buildPartialPriceSnapshots(pendingSnapshots, mutatedPrices, mutatedCosts)
         : [];
-      await releaseJobQuota(store, params.shop, quota, partialSnapshots.length);
-      if (partialSnapshots.length > 0) {
+      await releaseJobQuota(store, params.shop, quota, newlyMutated.length);
+      if (newlyMutated.length > 0) {
+        const mergedPartial = [...priorSnapshots, ...newlyMutated];
+        const totalExpected = priorSnapshots.length + pendingSnapshots.length;
         const partialJob: PriceJob = {
-          id: `job_${crypto.randomBytes(6).toString('hex')}`,
+          id: params.id ?? `job_${crypto.randomBytes(6).toString('hex')}`,
           shop: params.shop,
           kind: params.kind,
           title: `${params.title} (Partial)`,
-          ruleSummary: `${summarizePriceRule(params.rule, currencyCode)} · Partial failure (${partialSnapshots.length}/${snapshots.length} applied): ${(err as Error).message}`,
+          ruleSummary: `${summarizePriceRule(params.rule, currencyCode)} · Partial failure (${mergedPartial.length}/${totalExpected} applied): ${(err as Error).message}`,
           status: 'applied',
-          affectedCount: partialSnapshots.length,
+          affectedCount: mergedPartial.length,
           hasSnapshot: true,
-          snapshotCount: partialSnapshots.length,
-          createdAt: new Date().toISOString(),
+          snapshotCount: mergedPartial.length,
+          createdAt: existingJob?.createdAt ?? new Date().toISOString(),
           revertedAt: null,
           config: jobConfig,
-          snapshots: partialSnapshots,
+          snapshots: mergedPartial,
         };
         try {
           await store.createJob(partialJob, params.retentionDays ?? limits.snapshotRetentionDays);
@@ -365,12 +386,13 @@ export async function applyBulkPriceJob(
           console.error(`[jobs] failed to persist partial rollback job ${partialJob.id}:`, saveErr);
         }
         throw new Error(
-          `${(err as Error).message} (partial rollback snapshot ${partialJob.id} saved for ${partialSnapshots.length}/${snapshots.length} variants)`,
+          `${(err as Error).message} (partial rollback snapshot ${partialJob.id} saved for ${mergedPartial.length}/${totalExpected} variants)`,
         );
       }
       throw err;
     }
   }
+  const finalSnapshots = [...priorSnapshots, ...pendingSnapshots];
   const job: PriceJob = {
     id: params.id ?? `job_${crypto.randomBytes(6).toString('hex')}`,
     shop: params.shop,
@@ -378,13 +400,13 @@ export async function applyBulkPriceJob(
     title: params.title,
     ruleSummary: summarizePriceRule(params.rule, currencyCode),
     status: 'applied',
-    affectedCount: snapshots.length,
-    hasSnapshot: snapshots.length > 0,
-    snapshotCount: snapshots.length,
-    createdAt: new Date().toISOString(),
+    affectedCount: finalSnapshots.length,
+    hasSnapshot: finalSnapshots.length > 0,
+    snapshotCount: finalSnapshots.length,
+    createdAt: existingJob?.createdAt ?? new Date().toISOString(),
     revertedAt: null,
     config: jobConfig,
-    snapshots,
+    snapshots: finalSnapshots,
   };
   await store.createJob(job, params.retentionDays ?? limits.snapshotRetentionDays);
   if (!params.skipPrune) {
@@ -440,6 +462,9 @@ export async function applyMarketPriceJob(
   }
 
   const targets = filterVariants(variants, params.filter);
+  if (targets.length === 0) {
+    throw new ValidationError('No matching variants found for this rule.');
+  }
   const rawSnapshots = targets.map((v) =>
     computeMarketPriceSnapshot(v, market, params.rule, storeCurrencyCode),
   );
@@ -589,6 +614,9 @@ export async function applyBulkTagJob(
   };
   const { variants, connected } = await getCatalogForShop(store, params.shop, params.sessionToken);
   const targets = filterVariants(variants, params.filter);
+  if (targets.length === 0) {
+    throw new ValidationError('No matching variants found for this rule.');
+  }
   const snapshots = targets.map((v) => computeTagChange(v, params.rule));
   const quota = await reserveJobQuota(store, params.shop, snapshots.length, targets.length);
 
@@ -598,12 +626,12 @@ export async function applyBulkTagJob(
     for (const s of snapshots) {
       if (seenProduct.has(s.productId)) continue;
       seenProduct.add(s.productId);
-      const prevSet = new Set(s.prevTags);
-      const nextSet = new Set(s.newTags);
+      const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
+      const nextLower = new Set(s.newTags.map((t) => t.toLowerCase()));
       productChanges.push({
         productId: s.productId,
-        add: s.newTags.filter((t) => !prevSet.has(t)),
-        remove: s.prevTags.filter((t) => !nextSet.has(t)),
+        add: s.newTags.filter((t) => !prevLower.has(t.toLowerCase())),
+        remove: s.prevTags.filter((t) => !nextLower.has(t.toLowerCase())),
       });
     }
     const productMutations = new Map<string, { added: Set<string>; removed: Set<string> }>();
@@ -621,9 +649,14 @@ export async function applyBulkTagJob(
         for (const s of snapshots) {
           const entry = productMutations.get(s.productId);
           if (!entry) continue;
-          const actualTags = s.prevTags.filter((t) => !entry.removed.has(t));
+          const removedLower = new Set(Array.from(entry.removed).map((t) => t.toLowerCase()));
+          const actualTags = s.prevTags.filter((t) => !removedLower.has(t.toLowerCase()));
+          const actualLower = new Set(actualTags.map((t) => t.toLowerCase()));
           for (const t of entry.added) {
-            if (!actualTags.includes(t)) actualTags.push(t);
+            if (!actualLower.has(t.toLowerCase())) {
+              actualTags.push(t);
+              actualLower.add(t.toLowerCase());
+            }
           }
           partialSnapshots.push({ ...s, newTags: actualTags });
         }
@@ -792,9 +825,12 @@ export async function revertJob(
     if (job.kind === 'market_price' && job.marketMeta && job.snapshots.length > 0) {
       const isLive = job.shop !== 'demo-sandbox.myshopify.com' && Boolean(await store.getShop(job.shop));
       if (isLive) {
+        const { variants } = await getCatalogForShop(store, job.shop, sessionToken);
+        const liveVariantIds = new Set(variants.map((v) => v.id));
+        const liveSnapshots = job.snapshots.filter((s) => liveVariantIds.has(s.variantId));
         const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
-        const toRestore = job.snapshots.filter((s) => s.prevMarketFixed);
-        const toDelete = job.snapshots.filter((s) => !s.prevMarketFixed).map((s) => s.variantId);
+        const toRestore = liveSnapshots.filter((s) => s.prevMarketFixed);
+        const toDelete = liveSnapshots.filter((s) => !s.prevMarketFixed).map((s) => s.variantId);
         const restoredIds = new Set<string>();
         const deletedIds = new Set<string>();
         try {
@@ -812,6 +848,7 @@ export async function revertJob(
               (ids) => {
                 for (const id of ids) restoredIds.add(id);
               },
+              { ignoreNotFound: true },
             );
           }
           if (toDelete.length > 0) {
@@ -823,11 +860,12 @@ export async function revertJob(
               (ids) => {
                 for (const id of ids) deletedIds.add(id);
               },
+              { ignoreNotFound: true },
             );
           }
         } catch (revertErr) {
           if (restoredIds.size > 0 || deletedIds.size > 0) {
-            const remainingSnapshots = job.snapshots.filter((s) =>
+            const remainingSnapshots = liveSnapshots.filter((s) =>
               s.prevMarketFixed ? !restoredIds.has(s.variantId) : !deletedIds.has(s.variantId),
             );
             if (remainingSnapshots.length > 0) {
@@ -873,48 +911,57 @@ export async function revertJob(
       if (connected && job.snapshots.length > 0) {
         const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
         if (job.kind === 'tags') {
+          const liveProductIds = new Set(variants.map((v) => v.productId));
+          const liveSnapshots = job.snapshots.filter((s) => liveProductIds.has(s.productId));
           const seen = new Set<string>();
           const changes: Array<{ productId: string; add: string[]; remove: string[] }> = [];
-          for (const s of job.snapshots) {
+          for (const s of liveSnapshots) {
             if (seen.has(s.productId)) continue;
             seen.add(s.productId);
-            const prevSet = new Set(s.prevTags);
-            const newSet = new Set(s.newTags);
+            const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
+            const newLower = new Set(s.newTags.map((t) => t.toLowerCase()));
             changes.push({
               productId: s.productId,
-              add: s.prevTags.filter((t) => !newSet.has(t)),
-              remove: s.newTags.filter((t) => !prevSet.has(t)),
+              add: s.prevTags.filter((t) => !newLower.has(t.toLowerCase())),
+              remove: s.newTags.filter((t) => !prevLower.has(t.toLowerCase())),
             });
           }
           const productMutations = new Map<string, { added: Set<string>; removed: Set<string> }>();
           try {
-            await pushShopifyProductTags(job.shop, accessToken, changes, (m) => {
-              const entry = productMutations.get(m.productId) ?? {
-                added: new Set(),
-                removed: new Set(),
-              };
-              for (const t of m.added) entry.added.add(t);
-              for (const t of m.removed) entry.removed.add(t);
-              productMutations.set(m.productId, entry);
-            });
+            if (changes.length > 0) {
+              await pushShopifyProductTags(job.shop, accessToken, changes, (m) => {
+                const entry = productMutations.get(m.productId) ?? {
+                  added: new Set(),
+                  removed: new Set(),
+                };
+                for (const t of m.added) entry.added.add(t);
+                for (const t of m.removed) entry.removed.add(t);
+                productMutations.set(m.productId, entry);
+              });
+            }
           } catch (revertErr) {
             if (productMutations.size > 0) {
-              const remainingSnapshots = job.snapshots
+              const remainingSnapshots = liveSnapshots
                 .map((s) => {
                   const entry = productMutations.get(s.productId);
                   if (!entry) return s;
-                  const currentTags = s.newTags.filter((t) => !entry.removed.has(t));
+                  const removedLower = new Set(Array.from(entry.removed).map((t) => t.toLowerCase()));
+                  const currentTags = s.newTags.filter((t) => !removedLower.has(t.toLowerCase()));
+                  const currentLower = new Set(currentTags.map((t) => t.toLowerCase()));
                   for (const t of entry.added) {
-                    if (!currentTags.includes(t)) currentTags.push(t);
+                    if (!currentLower.has(t.toLowerCase())) {
+                      currentTags.push(t);
+                      currentLower.add(t.toLowerCase());
+                    }
                   }
                   return { ...s, newTags: currentTags };
                 })
                 .filter((s) => {
-                  const prevSet = new Set(s.prevTags);
-                  const curSet = new Set(s.newTags);
+                  const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
+                  const curLower = new Set(s.newTags.map((t) => t.toLowerCase()));
                   return (
-                    s.prevTags.some((t) => !curSet.has(t)) ||
-                    s.newTags.some((t) => !prevSet.has(t))
+                    s.prevTags.some((t) => !curLower.has(t.toLowerCase())) ||
+                    s.newTags.some((t) => !prevLower.has(t.toLowerCase()))
                   );
                 });
               if (remainingSnapshots.length > 0) {
@@ -934,28 +981,41 @@ export async function revertJob(
             throw revertErr;
           }
         } else {
+          const liveVariantIds = new Set(variants.map((v) => v.id));
+          const liveInventoryItemIds = new Set(
+            variants.map((v) => v.inventoryItemId).filter((id): id is string => Boolean(id)),
+          );
+          const liveSnapshots = job.snapshots
+            .filter((s) => liveVariantIds.has(s.variantId))
+            .map((s) =>
+              s.inventoryItemId && !liveInventoryItemIds.has(s.inventoryItemId)
+                ? { ...s, inventoryItemId: undefined }
+                : s,
+            );
           const revertedPrices = new Set<string>();
           const revertedCosts = new Set<string>();
           try {
-            await applyPriceSnapshotsToTarget(
-              job.shop,
-              accessToken,
-              variants,
-              job.snapshots,
-              'revert',
-              {
-                onPriceBatch: (ids) => {
-                  for (const id of ids) revertedPrices.add(id);
+            if (liveSnapshots.length > 0) {
+              await applyPriceSnapshotsToTarget(
+                job.shop,
+                accessToken,
+                variants,
+                liveSnapshots,
+                'revert',
+                {
+                  onPriceBatch: (ids) => {
+                    for (const id of ids) revertedPrices.add(id);
+                  },
+                  onCostItem: (id) => {
+                    revertedCosts.add(id);
+                  },
                 },
-                onCostItem: (id) => {
-                  revertedCosts.add(id);
-                },
-              },
-              currencyCode,
-            );
+                currencyCode,
+              );
+            }
           } catch (revertErr) {
             if (revertedPrices.size > 0 || revertedCosts.size > 0) {
-              const remainingSnapshots = job.snapshots
+              const remainingSnapshots = liveSnapshots
                 .map((s) => {
                   const priceDone = revertedPrices.has(s.variantId);
                   const costDone = Boolean(s.inventoryItemId && revertedCosts.has(s.inventoryItemId));
@@ -1165,7 +1225,7 @@ export async function activateScheduledSale(
       ? await store.getJob(activeSale.shop, deterministicJobId)
       : null;
 
-    if (!job || job.status !== 'applied') {
+    if (!job || job.status !== 'applied' || job.title.endsWith(' (Partial)')) {
       const targetJobId =
         deterministicJobId && job?.status === 'reverted'
           ? `${deterministicJobId}_${crypto.randomBytes(3).toString('hex')}`
@@ -1410,21 +1470,58 @@ export async function runSchedulerTick(store: Store): Promise<{
           }
         }
       } else if (sale.status === 'scheduled' && sale.startsAt && new Date(sale.startsAt).getTime() <= now) {
-        const updated = await activateScheduledSale(store, sale);
-        if (updated.status === 'active' && updated.jobId !== sale.jobId) {
-          started += 1;
-          becameActive = true;
+        const endsAtMs = sale.endsAt ? new Date(sale.endsAt).getTime() : NaN;
+        if (Number.isFinite(endsAtMs) && endsAtMs <= now) {
+          // Missed one-time window: close cleanly without flickering prices.
+          const leaseToken = crypto.randomBytes(12).toString('hex');
+          const { claimed, current } = await store.claimScheduleTransition(
+            sale.id,
+            'scheduled',
+            leaseToken,
+          );
+          if (claimed && current) {
+            try {
+              await store.upsertSchedule({ ...current, status: 'reverted' });
+              becameReverted = true;
+            } catch (expireErr) {
+              await store.releaseScheduleLease(sale.id, leaseToken).catch(() => {});
+              throw expireErr;
+            }
+          }
+        } else {
+          const updated = await activateScheduledSale(store, sale);
+          if (updated.status === 'active' && updated.jobId !== sale.jobId) {
+            started += 1;
+            becameActive = true;
+          }
         }
       } else if (
         sale.status === 'active' &&
-        sale.autoRevert &&
         sale.endsAt &&
         new Date(sale.endsAt).getTime() <= now
       ) {
-        const updated = await revertScheduledSale(store, sale);
-        if (updated.status !== 'active') {
-          reverted += 1;
-          becameReverted = true;
+        if (sale.autoRevert) {
+          const updated = await revertScheduledSale(store, sale);
+          if (updated.status !== 'active') {
+            reverted += 1;
+            becameReverted = true;
+          }
+        } else {
+          const leaseToken = crypto.randomBytes(12).toString('hex');
+          const { claimed, current } = await store.claimScheduleTransition(
+            sale.id,
+            'active',
+            leaseToken,
+          );
+          if (claimed && current) {
+            try {
+              await store.upsertSchedule({ ...current, status: 'reverted' });
+              becameReverted = true;
+            } catch (completeErr) {
+              await store.releaseScheduleLease(sale.id, leaseToken).catch(() => {});
+              throw completeErr;
+            }
+          }
         }
       }
     } catch (err) {

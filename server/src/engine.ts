@@ -124,6 +124,23 @@ function clampToCharmFloor(
   return roundMoney(clamped + 1, currencyCode);
 }
 
+export function normalizeCompareAt(
+  compareAt: number | null,
+  newPrice: number,
+  mode: PriceRule['compareAtMode'],
+  rounding: CharmRounding,
+  currencyCode = 'USD',
+): number | null {
+  if (compareAt === null || !Number.isFinite(compareAt)) return null;
+  if (compareAt > newPrice) return compareAt;
+  if (mode === 'add_pct') {
+    const minStep = 1 / 10 ** getCurrencyDecimals(currencyCode);
+    const bumped = clampToCharmFloor(newPrice + minStep, rounding, currencyCode);
+    return bumped > newPrice ? bumped : roundMoney(newPrice + minStep, currencyCode);
+  }
+  return null;
+}
+
 export function applyCharmRounding(
   price: number,
   rounding: CharmRounding,
@@ -403,6 +420,14 @@ export function computePriceChange(
     );
   }
 
+  newCompareAt = normalizeCompareAt(
+    newCompareAt,
+    newPrice,
+    rule.compareAtMode,
+    rule.rounding,
+    currencyCode,
+  );
+
   return {
     productId: variant.productId,
     variantId: variant.id,
@@ -429,17 +454,32 @@ export function computeTagChange(variant: ProductVariant, rule: TagRule): Snapsh
   let next = [...variant.tags];
 
   if (rule.op === 'add') {
+    const seenLower = new Set(next.map((t) => t.toLowerCase()));
     for (const t of cleanTags) {
-      if (!next.includes(t)) next.push(t);
+      const lower = t.toLowerCase();
+      if (!seenLower.has(lower)) {
+        next.push(t);
+        seenLower.add(lower);
+      }
     }
   } else if (rule.op === 'remove') {
-    const removeSet = new Set(cleanTags);
-    next = next.filter((t) => !removeSet.has(t));
+    const removeLower = new Set(cleanTags.map((t) => t.toLowerCase()));
+    next = next.filter((t) => !removeLower.has(t.toLowerCase()));
   } else if (rule.op === 'replace' && rule.replaceFrom?.trim()) {
-    const from = rule.replaceFrom.trim();
+    const fromLower = rule.replaceFrom.trim().toLowerCase();
     const to = rule.replaceTo?.trim() ?? '';
-    next = next.flatMap((t) => (t === from ? (to ? [to] : []) : [t]));
-    next = Array.from(new Set(next));
+    const replaced = next.flatMap((t) =>
+      t.toLowerCase() === fromLower ? (to ? [to] : []) : [t],
+    );
+    const seenLower = new Set<string>();
+    next = [];
+    for (const t of replaced) {
+      const lower = t.toLowerCase();
+      if (!seenLower.has(lower)) {
+        seenLower.add(lower);
+        next.push(t);
+      }
+    }
   }
 
   return {

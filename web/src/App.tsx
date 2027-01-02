@@ -184,6 +184,18 @@ export default function App() {
     }
   }
 
+function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
+  if (!tagRule) return false;
+  if (tagRule.op === 'replace') {
+    return (
+      tagRule.replaceFrom.trim().length > 0 &&
+      !tagRule.replaceFrom.includes(',') &&
+      !tagRule.replaceTo.includes(',')
+    );
+  }
+  return tagRule.tagsInput.split(',').some((t) => t.trim().length > 0);
+}
+
   async function handlePriceApply(
     title: string,
     targets: ProductVariant[],
@@ -193,7 +205,9 @@ export default function App() {
   ) {
     await withAction(async () => {
       let next = await runBulkPriceEdit({ title, targets, rule, configFilter }, workspace);
-      if (tagRule && (tagRule.tagsInput.trim() || tagRule.replaceFrom.trim())) {
+      setWorkspace(next);
+      const canRunCompanionTags = (next.limits.maxSnapshotJobs ?? 1) > 1;
+      if (canRunCompanionTags && isValidCompanionTagRule(tagRule)) {
         next = await runBulkTagEdit(
           {
             title: `${title} (tags)`,
@@ -626,11 +640,14 @@ export default function App() {
                 <TagEditorView
                   variants={workspace.variants}
                   jobs={workspace.jobs}
+                  limits={workspace.limits}
+                  monthlyVariantCount={workspace.monthlyVariantCount}
                   mode={workspace.mode}
                   busy={busy}
                   loadedDraft={loadedDraft}
                   onApply={handleTagApply}
                   onLoadJobConfig={handleLoadJobConfig}
+                  onOpenPlans={() => setTab('plans')}
                 />
               )}
               {tab === 'plans' && (

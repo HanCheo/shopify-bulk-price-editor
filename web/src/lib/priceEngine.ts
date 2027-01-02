@@ -128,6 +128,23 @@ function clampToCharmFloor(
   return roundMoney(clamped + 1, currencyCode);
 }
 
+function normalizeCompareAt(
+  compareAt: number | null,
+  newPrice: number,
+  mode: PriceRule['compareAtMode'],
+  rounding: CharmRounding,
+  currencyCode = 'USD',
+): number | null {
+  if (compareAt === null || !Number.isFinite(compareAt)) return null;
+  if (compareAt > newPrice) return compareAt;
+  if (mode === 'add_pct') {
+    const minStep = 1 / 10 ** getCurrencyDecimals(currencyCode);
+    const bumped = clampToCharmFloor(newPrice + minStep, rounding, currencyCode);
+    return bumped > newPrice ? bumped : roundMoney(newPrice + minStep, currencyCode);
+  }
+  return null;
+}
+
 export function applyCharmRounding(
   price: number,
   rounding: CharmRounding,
@@ -421,6 +438,14 @@ export function computePriceChange(
     newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding, currencyCode);
   }
 
+  newCompareAt = normalizeCompareAt(
+    newCompareAt,
+    newPrice,
+    rule.compareAtMode,
+    rule.rounding,
+    currencyCode,
+  );
+
   return {
     productId: variant.productId,
     variantId: variant.id,
@@ -447,16 +472,32 @@ export function computeTagChange(variant: ProductVariant, rule: TagRule): Snapsh
 
   let next = [...variant.tags];
   if (rule.op === 'add') {
+    const seenLower = new Set(next.map((t) => t.toLowerCase()));
     for (const t of tags) {
-      if (!next.includes(t)) next.push(t);
+      const lower = t.toLowerCase();
+      if (!seenLower.has(lower)) {
+        next.push(t);
+        seenLower.add(lower);
+      }
     }
   } else if (rule.op === 'remove') {
-    const rm = new Set(tags);
-    next = next.filter((t) => !rm.has(t));
+    const rmLower = new Set(tags.map((t) => t.toLowerCase()));
+    next = next.filter((t) => !rmLower.has(t.toLowerCase()));
   } else if (rule.op === 'replace' && rule.replaceFrom.trim()) {
-    const from = rule.replaceFrom.trim();
+    const fromLower = rule.replaceFrom.trim().toLowerCase();
     const to = rule.replaceTo.trim();
-    next = Array.from(new Set(next.flatMap((t) => (t === from ? (to ? [to] : []) : [t]))));
+    const replaced = next.flatMap((t) =>
+      t.toLowerCase() === fromLower ? (to ? [to] : []) : [t],
+    );
+    const seenLower = new Set<string>();
+    next = [];
+    for (const t of replaced) {
+      const lower = t.toLowerCase();
+      if (!seenLower.has(lower)) {
+        seenLower.add(lower);
+        next.push(t);
+      }
+    }
   }
 
   return {
@@ -610,6 +651,13 @@ export function computeMarketPriceSnapshot(
     const pct = Number.isFinite(rule.compareAtPct) ? rule.compareAtPct! : 25;
     newCompareAt = applyCharmRounding(newPrice * (1 + pct / 100), rule.rounding, marketCurrency);
   }
+  newCompareAt = normalizeCompareAt(
+    newCompareAt,
+    newPrice,
+    rule.compareAtMode,
+    rule.rounding,
+    marketCurrency,
+  );
 
   return {
     productId: variant.productId,

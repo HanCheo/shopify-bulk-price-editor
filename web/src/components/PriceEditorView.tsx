@@ -790,59 +790,70 @@ export function PriceEditorView({
               <s-stack direction="block" gap="small-200">
                 <PolarisCheckbox
                   label={t('Also update product tags', '상품 태그도 함께 수정')}
-                  checked={companionTagRule !== null}
-                  onChange={(checked) =>
-                    setCompanionTagRule(checked ? { ...DEFAULT_COMPANION_TAG_RULE } : null)
-                  }
+                  checked={limits.maxSnapshotJobs > 1 && companionTagRule !== null}
+                  disabled={limits.maxSnapshotJobs <= 1}
+                  onChange={(checked) => {
+                    if (limits.maxSnapshotJobs <= 1) return;
+                    setCompanionTagRule(checked ? { ...DEFAULT_COMPANION_TAG_RULE } : null);
+                  }}
                 />
-                {companionTagRule && (
-                  <div className="form-stack">
-                    <SearchableSelect
-                      id="companion-tag-op"
-                      label={t('Companion tag op', '동시 태그 작업')}
-                      labelHidden
-                      value={companionTagRule.op}
-                      options={[
-                        { value: 'add', label: t('Add tags', '태그 추가') },
-                        { value: 'remove', label: t('Remove tags', '태그 삭제') },
-                        { value: 'replace', label: t('Replace tag', '태그 치환') },
-                      ]}
-                      onChange={(op) =>
-                        setCompanionTagRule({ ...companionTagRule, op: op as TagRule['op'] })
-                      }
-                    />
-                    {companionTagRule.op === 'replace' ? (
-                      <div className="form-grid-2">
-                        <PolarisTextField
-                          id="companion-tag-from"
-                          label={t('From', '기존 태그')}
-                          value={companionTagRule.replaceFrom}
-                          onChange={(replaceFrom) =>
-                            setCompanionTagRule({ ...companionTagRule, replaceFrom })
-                          }
-                        />
-                        <PolarisTextField
-                          id="companion-tag-to"
-                          label={t('To', '새 태그')}
-                          value={companionTagRule.replaceTo}
-                          onChange={(replaceTo) =>
-                            setCompanionTagRule({ ...companionTagRule, replaceTo })
-                          }
-                        />
-                      </div>
-                    ) : (
-                      <PolarisTextField
-                        id="companion-tag-input"
-                        label={t('Tags (comma-separated)', '태그 (쉼표 구분)')}
+                {limits.maxSnapshotJobs <= 1 ? (
+                  <s-text color="subdued">
+                    {t(
+                      'Combined price + tag edits require Growth or higher (Free keeps 1 snapshot; use Bulk Tag Editor separately).',
+                      '가격·태그 동시 수정은 Growth 이상 플랜에서 지원됩니다 (무료 플랜은 스냅샷 1개 보관 — 대량 태그 편집 탭을 별도로 이용하세요).',
+                    )}
+                  </s-text>
+                ) : (
+                  companionTagRule && (
+                    <div className="form-stack">
+                      <SearchableSelect
+                        id="companion-tag-op"
+                        label={t('Companion tag op', '동시 태그 작업')}
                         labelHidden
-                        placeholder="winter-sale, promo"
-                        value={companionTagRule.tagsInput}
-                        onChange={(tagsInput) =>
-                          setCompanionTagRule({ ...companionTagRule, tagsInput })
+                        value={companionTagRule.op}
+                        options={[
+                          { value: 'add', label: t('Add tags', '태그 추가') },
+                          { value: 'remove', label: t('Remove tags', '태그 삭제') },
+                          { value: 'replace', label: t('Replace tag', '태그 치환') },
+                        ]}
+                        onChange={(op) =>
+                          setCompanionTagRule({ ...companionTagRule, op: op as TagRule['op'] })
                         }
                       />
-                    )}
-                  </div>
+                      {companionTagRule.op === 'replace' ? (
+                        <div className="form-grid-2">
+                          <PolarisTextField
+                            id="companion-tag-from"
+                            label={t('From', '기존 태그')}
+                            value={companionTagRule.replaceFrom}
+                            onChange={(replaceFrom) =>
+                              setCompanionTagRule({ ...companionTagRule, replaceFrom })
+                            }
+                          />
+                          <PolarisTextField
+                            id="companion-tag-to"
+                            label={t('To', '새 태그')}
+                            value={companionTagRule.replaceTo}
+                            onChange={(replaceTo) =>
+                              setCompanionTagRule({ ...companionTagRule, replaceTo })
+                            }
+                          />
+                        </div>
+                      ) : (
+                        <PolarisTextField
+                          id="companion-tag-input"
+                          label={t('Tags (comma-separated)', '태그 (쉼표 구분)')}
+                          labelHidden
+                          placeholder="winter-sale, promo"
+                          value={companionTagRule.tagsInput}
+                          onChange={(tagsInput) =>
+                            setCompanionTagRule({ ...companionTagRule, tagsInput })
+                          }
+                        />
+                      )}
+                    </div>
+                  )
                 )}
               </s-stack>
 
@@ -1224,8 +1235,13 @@ export function PriceEditorView({
                 ),
               ]
             : []),
-          ...(companionTagRule &&
-          (companionTagRule.tagsInput.trim() || companionTagRule.replaceFrom.trim())
+          ...(limits.maxSnapshotJobs > 1 &&
+          companionTagRule &&
+          (companionTagRule.op === 'replace'
+            ? companionTagRule.replaceFrom.trim().length > 0 &&
+              !companionTagRule.replaceFrom.includes(',') &&
+              !companionTagRule.replaceTo.includes(',')
+            : companionTagRule.tagsInput.split(',').some((tag) => tag.trim().length > 0))
             ? [`${t('Companion tags', '함께 적용할 태그')}: ${summarizeTagRule(companionTagRule, lang)}`]
             : []),
           t(
@@ -1236,11 +1252,21 @@ export function PriceEditorView({
         onCancel={() => setConfirmOpen(false)}
         onConfirm={async () => {
           setConfirmOpen(false);
+          const validCompanionTagRule =
+            limits.maxSnapshotJobs > 1 &&
+            companionTagRule &&
+            (companionTagRule.op === 'replace'
+              ? companionTagRule.replaceFrom.trim().length > 0 &&
+                !companionTagRule.replaceFrom.includes(',') &&
+                !companionTagRule.replaceTo.includes(',')
+              : companionTagRule.tagsInput.split(',').some((tag) => tag.trim().length > 0))
+              ? companionTagRule
+              : null;
           await onApply(
             jobTitle.trim() || summarizePriceRule(rule, currencyCode, lang),
             activeTargets,
             rule,
-            companionTagRule,
+            validCompanionTagRule,
             filter,
           );
         }}

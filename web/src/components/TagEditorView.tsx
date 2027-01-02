@@ -10,18 +10,21 @@ import type {
   FilterSpec,
   JobRuleConfig,
   LoadedEditorDraft,
+  PlanLimits,
   PriceJob,
   ProductVariant,
   TagRule,
 } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
-import { PolarisCheckbox, PolarisTextField, ProductThumb } from './PolarisPrimitives';
+import { PolarisBanner, PolarisCheckbox, PolarisTextField, ProductThumb } from './PolarisPrimitives';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   variants: ProductVariant[];
   jobs?: PriceJob[];
+  limits: PlanLimits;
+  monthlyVariantCount: number;
   mode: 'live' | 'sandbox';
   busy: boolean;
   loadedDraft?: LoadedEditorDraft | null;
@@ -36,6 +39,7 @@ interface Props {
     title?: string;
     config?: JobRuleConfig;
   }) => void;
+  onOpenPlans: () => void;
 }
 
 const PREVIEW_PAGE_SIZE = 100;
@@ -43,11 +47,14 @@ const PREVIEW_PAGE_SIZE = 100;
 export function TagEditorView({
   variants,
   jobs = [],
+  limits,
+  monthlyVariantCount,
   mode,
   busy,
   loadedDraft,
   onApply,
   onLoadJobConfig,
+  onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
   const [filter, setFilter] = useState<FilterSpec>(EMPTY_FILTER);
@@ -107,8 +114,20 @@ export function TagEditorView({
     [jobs],
   );
 
+  const parsedTags = useMemo(
+    () =>
+      rule.tagsInput
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    [rule.tagsInput],
+  );
+  const hasCommaInReplace =
+    rule.op === 'replace' && (rule.replaceFrom.includes(',') || rule.replaceTo.includes(','));
   const hasValidInput =
-    rule.op === 'replace' ? rule.replaceFrom.trim().length > 0 : rule.tagsInput.trim().length > 0;
+    rule.op === 'replace'
+      ? rule.replaceFrom.trim().length > 0 && !hasCommaInReplace
+      : parsedTags.length > 0;
   const ruleSummary = summarizeTagRule(rule, lang);
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
@@ -116,6 +135,10 @@ export function TagEditorView({
     () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
     [filtered, selectedIds],
   );
+
+  const exceedsJobCap = limits.maxVariantsPerJob > 0 && targets.length > limits.maxVariantsPerJob;
+  const exceedsMonthlyCap =
+    limits.monthlyVariantLimit !== null && monthlyVariantCount >= limits.monthlyVariantLimit;
 
   const { filteredProducts, variantIdsByProduct } = useMemo(() => {
     const products: ProductVariant[] = [];
@@ -238,6 +261,14 @@ export function TagEditorView({
                   value={rule.replaceTo}
                   onChange={(replaceTo) => setRule({ ...rule, replaceTo })}
                 />
+                {hasCommaInReplace && (
+                  <s-text tone="critical">
+                    {t(
+                      'Individual tags cannot contain commas.',
+                      '개별 태그에는 쉼표(,)를 포함할 수 없습니다.',
+                    )}
+                  </s-text>
+                )}
               </>
             ) : (
               <PolarisTextField
@@ -249,12 +280,38 @@ export function TagEditorView({
               />
             )}
 
+            {(exceedsJobCap || exceedsMonthlyCap) && (
+              <PolarisBanner
+                tone="warning"
+                action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
+              >
+                <s-paragraph>
+                  {exceedsJobCap
+                    ? t(
+                        `Your ${limits.name} plan allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per job (${targets.length.toLocaleString()} selected).`,
+                        `현재 ${limits.name} 플랜은 작업당 최대 ${limits.maxVariantsPerJob.toLocaleString()}개 옵션까지 적용할 수 있습니다 (현재 ${targets.length.toLocaleString()}개 선택됨).`,
+                      )
+                    : t(
+                        `Monthly edit limit reached (${monthlyVariantCount}/${limits.monthlyVariantLimit}). Upgrade for unlimited monthly edits.`,
+                        `월간 수정 한도에 도달했습니다 (${monthlyVariantCount}/${limits.monthlyVariantLimit}). 업그레이드하여 무제한으로 수정하세요.`,
+                      )}
+                </s-paragraph>
+              </PolarisBanner>
+            )}
+
             <s-button
               variant="primary"
               inlineSize="fill"
               icon="check"
               loading={busy || undefined}
-              disabled={(busy || targets.length === 0 || !hasValidInput) || undefined}
+              disabled={
+                (busy ||
+                  targets.length === 0 ||
+                  !hasValidInput ||
+                  exceedsJobCap ||
+                  exceedsMonthlyCap) ||
+                undefined
+              }
               onClick={() => setConfirmOpen(true)}
             >
               {t(`Apply to ${targetProductCount} products`, `${targetProductCount}개 상품에 적용`)}
@@ -335,8 +392,8 @@ export function TagEditorView({
                 <s-table-body>
                   {visibleProducts.map((p) => {
                     const diff = computeTagChange(p, rule);
-                    const prevSet = new Set(diff.prevTags);
-                    const nextSet = new Set(diff.newTags);
+                    const prevLower = new Set(diff.prevTags.map((tag) => tag.toLowerCase()));
+                    const nextLower = new Set(diff.newTags.map((tag) => tag.toLowerCase()));
                     const prodVariantIds = variantIdsByProduct.get(p.productId) ?? [];
                     const isChecked =
                       prodVariantIds.length > 0 &&
@@ -374,7 +431,7 @@ export function TagEditorView({
                           <s-stack direction="inline" gap="small-300">
                             {diff.prevTags.length > 0 ? (
                               diff.prevTags.map((tag) => (
-                                <s-badge key={tag} tone={!nextSet.has(tag) ? 'critical' : 'neutral'}>
+                                <s-badge key={tag} tone={!nextLower.has(tag.toLowerCase()) ? 'critical' : 'neutral'}>
                                   {tag}
                                 </s-badge>
                               ))
@@ -388,7 +445,7 @@ export function TagEditorView({
                           <s-stack direction="inline" gap="small-300">
                             {diff.newTags.length > 0 ? (
                               diff.newTags.map((tag) => (
-                                <s-badge key={tag} tone={!prevSet.has(tag) ? 'success' : 'neutral'}>
+                                <s-badge key={tag} tone={!prevLower.has(tag.toLowerCase()) ? 'success' : 'neutral'}>
                                   {tag}
                                 </s-badge>
                               ))
