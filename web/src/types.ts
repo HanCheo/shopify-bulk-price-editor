@@ -24,6 +24,14 @@ export type PlanKey = 'free' | BillingTier;
 
 export type BillingInterval = 'EVERY_30_DAYS' | 'ANNUAL';
 
+export interface ActiveSubscriptionInfo {
+  id: string;
+  name: string;
+  status: string;
+  interval: BillingInterval | null;
+  currentPeriodEnd: string | null;
+}
+
 export interface PlanLimits {
   name: string;
   monthlyPrice: number;

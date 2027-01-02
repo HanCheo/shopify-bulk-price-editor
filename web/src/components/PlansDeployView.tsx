@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { useLocale } from '../lib/i18n';
 import { isEmbeddedShopify, subscribeToPlan } from '../lib/storeClient';
 import type { BillingInterval, BillingTier, PlanKey } from '../types';
+import { ConfirmModal } from './ConfirmModal';
 import { PolarisBanner } from './PolarisPrimitives';
 
 interface Props {
   mode: 'live' | 'sandbox';
   currentPlan?: PlanKey;
-  onSelectSandboxPlan?: (plan: PlanKey) => void;
+  activeInterval?: BillingInterval | null;
+  onSelectSandboxPlan?: (plan: PlanKey, interval?: BillingInterval) => void;
+  onCancelSubscription?: () => Promise<void>;
 }
 
 const TIER_RANK: Record<PlanKey, number> = {
@@ -107,16 +110,28 @@ const TIERS: TierSpec[] = [
   },
 ];
 
-export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Props) {
+export function PlansDeployView({
+  mode,
+  currentPlan,
+  activeInterval = null,
+  onSelectSandboxPlan,
+  onCancelSubscription,
+}: Props) {
   const { t } = useLocale();
-  const [interval, setInterval] = useState<BillingInterval>('ANNUAL');
+  const [interval, setInterval] = useState<BillingInterval>(() => activeInterval ?? 'ANNUAL');
   const [upgradingTier, setUpgradingTier] = useState<BillingTier | null>(null);
+  const [downgradeModalOpen, setDowngradeModalOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [downgradeError, setDowngradeError] = useState<string | null>(null);
   const [billingStatus, setBillingStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
     null,
   );
   const canUpgrade = mode === 'live' || isEmbeddedShopify();
+  const resolvedCurrentPlan: PlanKey = currentPlan ?? 'free';
+  const currentRank = TIER_RANK[resolvedCurrentPlan];
+  const isBusy = upgradingTier !== null || cancelling;
 
-  async function handleUpgrade(tier: BillingTier) {
+  async function handleSubscribe(tier: BillingTier) {
     setUpgradingTier(tier);
     setBillingStatus(null);
     try {
@@ -138,6 +153,32 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
         ),
       });
       setUpgradingTier(null);
+    }
+  }
+
+  async function handleConfirmDowngradeToFree() {
+    if (!onCancelSubscription) return;
+    setCancelling(true);
+    setDowngradeError(null);
+    try {
+      await onCancelSubscription();
+      setDowngradeModalOpen(false);
+      setBillingStatus({
+        kind: 'ok',
+        text: t(
+          'Your paid subscription has been cancelled. You are now on Inkbevel Bulk Editor Free.',
+          '유료 구독이 취소되었습니다. 이제 Inkbevel Bulk Editor Free 플랜을 사용 중입니다.',
+        ),
+      });
+    } catch (err) {
+      setDowngradeError(
+        t(
+          `Unable to cancel subscription: ${(err as Error).message}`,
+          `구독을 취소할 수 없습니다: ${(err as Error).message}`,
+        ),
+      );
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -211,15 +252,37 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
       <div className="plans-tier-grid">
         {TIERS.map((tier) => {
           const isAnnual = interval === 'ANNUAL';
-          const isCurrent = currentPlan === tier.key;
+          const isSameTier = resolvedCurrentPlan === tier.key;
+          const isExactCurrent =
+            tier.key === 'free'
+              ? isSameTier
+              : isSameTier && activeInterval === interval;
+          const tierRank = TIER_RANK[tier.key];
           const displayPrice = isAnnual ? tier.annualMonthlyEq : tier.monthlyPrice;
           const displayPeriod = t('/mo', '/월');
           const shortName = tier.name.replace('Inkbevel Bulk Editor ', '');
           const sandboxInteractive = !canUpgrade && Boolean(onSelectSandboxPlan);
           const isPrimaryCta =
-            tier.recommended &&
-            !isCurrent &&
-            (!currentPlan || TIER_RANK[tier.key] > TIER_RANK[currentPlan]);
+            tier.recommended && !isSameTier && tierRank > currentRank;
+          const currentBadgeLabel =
+            tier.key !== 'free' && activeInterval === 'ANNUAL'
+              ? t('Current · Annual', '현재 · 연간')
+              : tier.key !== 'free' && activeInterval === 'EVERY_30_DAYS'
+                ? t('Current · Monthly', '현재 · 월간')
+                : t('Current', '현재 플랜');
+
+          let paidActionLabel = t(`Upgrade to ${shortName}`, `${shortName} 플랜으로 업그레이드`);
+          if (isExactCurrent) {
+            paidActionLabel = t('Current plan', '현재 사용 중');
+          } else if (upgradingTier === tier.key) {
+            paidActionLabel = t('Redirecting to Shopify…', 'Shopify 결제로 이동 중…');
+          } else if (isSameTier) {
+            paidActionLabel = isAnnual
+              ? t('Switch to Annual', '연간 결제로 전환')
+              : t('Switch to Monthly', '월간 결제로 전환');
+          } else if (tierRank < currentRank) {
+            paidActionLabel = t(`Downgrade to ${shortName}`, `${shortName} 플랜으로 다운그레이드`);
+          }
 
           return (
             <div
@@ -231,7 +294,7 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
                 <s-stack direction="inline" justifyContent="space-between" alignItems="center" gap="small-200">
                   <s-heading>{tier.name}</s-heading>
                   <s-stack direction="inline" gap="small-200">
-                    {isCurrent && <s-badge tone="success">{t('Current', '현재 플랜')}</s-badge>}
+                    {isSameTier && <s-badge tone="success">{currentBadgeLabel}</s-badge>}
                     {tier.recommended && <s-badge tone="info">{t('Recommended', '추천')}</s-badge>}
                   </s-stack>
                 </s-stack>
@@ -270,61 +333,70 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
                   <s-button
                     variant="secondary"
                     inlineSize="fill"
-                    disabled={(isCurrent || !sandboxInteractive) || undefined}
+                    disabled={
+                      (isExactCurrent ||
+                        isBusy ||
+                        (!canUpgrade && !sandboxInteractive)) ||
+                      undefined
+                    }
                     onClick={() => {
-                      if (!sandboxInteractive || isCurrent) return;
-                      onSelectSandboxPlan?.('free');
-                      setBillingStatus({
-                        kind: 'ok',
-                        text: t(
-                          'Switched sandbox preview to Free (1 rollback/mo · 7-day retention).',
-                          '샌드박스 미리보기를 Free 플랜(월 1회 복원 · 7일 보관)으로 전환했습니다.',
-                        ),
-                      });
+                      if (isExactCurrent || isBusy) return;
+                      if (canUpgrade) {
+                        setDowngradeError(null);
+                        setBillingStatus(null);
+                        setDowngradeModalOpen(true);
+                      } else if (sandboxInteractive) {
+                        onSelectSandboxPlan?.('free');
+                        setBillingStatus({
+                          kind: 'ok',
+                          text: t(
+                            'Switched sandbox preview to Free (50 variants/job · 3 monthly edits · 1 rollback/mo).',
+                            '샌드박스 미리보기를 Free 플랜(작업당 50개 · 월 3회 수정 · 월 1회 복원)으로 전환했습니다.',
+                          ),
+                        });
+                      }
                     }}
                   >
-                    {isCurrent
+                    {isExactCurrent
                       ? t('Current plan', '현재 사용 중')
-                      : sandboxInteractive
-                        ? t('Preview Free', 'Free 플랜 체험')
-                        : t('Included free tier', '기본 무료 플랜')}
+                      : t('Downgrade to Free', 'Free 플랜으로 다운그레이드')}
                   </s-button>
                 ) : (
                   <s-button
                     variant={isPrimaryCta ? 'primary' : 'secondary'}
                     inlineSize="fill"
                     icon={
-                      canUpgrade && !isCurrent && upgradingTier !== tier.key
+                      canUpgrade && !isExactCurrent && upgradingTier !== tier.key
                         ? 'arrow-up-right'
                         : undefined
                     }
                     loading={upgradingTier === tier.key || undefined}
                     disabled={
-                      (isCurrent ||
-                        upgradingTier !== null ||
+                      (isExactCurrent ||
+                        isBusy ||
                         (!canUpgrade && !sandboxInteractive)) ||
                       undefined
                     }
                     onClick={() => {
+                      if (isExactCurrent || isBusy) return;
                       if (canUpgrade) {
-                        void handleUpgrade(tier.key as BillingTier);
+                        void handleSubscribe(tier.key as BillingTier);
                       } else if (sandboxInteractive) {
-                        onSelectSandboxPlan?.(tier.key);
+                        onSelectSandboxPlan?.(tier.key, interval);
+                        const intervalLabel = isAnnual
+                          ? t('Annual', '연간')
+                          : t('Monthly', '월간');
                         setBillingStatus({
                           kind: 'ok',
                           text: t(
-                            `Switched sandbox preview to ${shortName} — unlimited rollbacks unlocked.`,
-                            `샌드박스 미리보기를 ${shortName} 플랜으로 전환했습니다 — 무제한 복원이 활성화되었습니다.`,
+                            `Switched sandbox preview to ${shortName} (${intervalLabel}).`,
+                            `샌드박스 미리보기를 ${shortName} (${intervalLabel}) 플랜으로 전환했습니다.`,
                           ),
                         });
                       }
                     }}
                   >
-                    {isCurrent
-                      ? t('Current plan', '현재 사용 중')
-                      : upgradingTier === tier.key
-                        ? t('Redirecting to Shopify…', 'Shopify 결제로 이동 중…')
-                        : t(`Choose ${shortName}`, `${shortName} 플랜 선택`)}
+                    {paidActionLabel}
                   </s-button>
                 )}
               </div>
@@ -332,6 +404,35 @@ export function PlansDeployView({ mode, currentPlan, onSelectSandboxPlan }: Prop
           );
         })}
       </div>
+
+      <ConfirmModal
+        open={downgradeModalOpen}
+        title={t('Downgrade to Free plan?', 'Free 플랜으로 다운그레이드할까요?')}
+        warningText={t(
+          'Your active paid subscription will be cancelled immediately with no further recurring charges, and the cancellation will be recorded in Shopify Admin Billing (Application charge history).',
+          '현재 유료 구독이 즉시 취소되어 추가 정기 결제가 발생하지 않으며, 취소 내역은 Shopify 관리자 결제 내역(앱 요금 내역)에 기록됩니다.',
+        )}
+        errorText={downgradeError ?? undefined}
+        summaryLines={[
+          t(
+            'The following Free tier limits will apply immediately:',
+            '다음 Free 플랜 한도가 즉시 적용됩니다:',
+          ),
+        ]}
+        bulletItems={[
+          t('Up to 50 variants per job · 3 monthly edits', '작업당 최대 50개 옵션 · 월 3회 수정'),
+          t('1 rollback per month · 1 snapshot (7-day retention)', '월 1회 복원 · 스냅샷 1개 (7일 보관)'),
+          t('0 scheduled flash sales · 0 automatic product discounts', '예약 타임세일 0개 · 자동 상품 할인 0개'),
+        ]}
+        confirmLabel={t('Downgrade to Free', 'Free 플랜으로 다운그레이드')}
+        destructive
+        loading={cancelling}
+        onConfirm={handleConfirmDowngradeToFree}
+        onCancel={() => {
+          setDowngradeModalOpen(false);
+          setDowngradeError(null);
+        }}
+      />
     </s-stack>
   );
 }

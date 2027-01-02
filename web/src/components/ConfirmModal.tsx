@@ -6,7 +6,9 @@ interface Props {
   open: boolean;
   title: string;
   summaryLines: string[];
+  bulletItems?: string[];
   warningText?: string;
+  errorText?: string;
   confirmLabel: string;
   destructive?: boolean;
   loading?: boolean;
@@ -23,7 +25,9 @@ export function ConfirmModal({
   open,
   title,
   summaryLines,
+  bulletItems,
   warningText,
+  errorText,
   confirmLabel,
   destructive = false,
   loading = false,
@@ -60,6 +64,11 @@ export function ConfirmModal({
   return (
     <s-modal ref={modalRef as never} heading={title}>
       <s-stack direction="block" gap="base">
+        {errorText && (
+          <PolarisBanner tone="critical">
+            <s-paragraph>{errorText}</s-paragraph>
+          </PolarisBanner>
+        )}
         {warningText && (
           <PolarisBanner tone="warning">
             <s-paragraph>{warningText}</s-paragraph>
@@ -70,6 +79,13 @@ export function ConfirmModal({
             <s-paragraph key={idx}>{line}</s-paragraph>
           ))}
         </s-stack>
+        {bulletItems && bulletItems.length > 0 && (
+          <s-unordered-list>
+            {bulletItems.map((item, idx) => (
+              <s-list-item key={idx}>{item}</s-list-item>
+            ))}
+          </s-unordered-list>
+        )}
       </s-stack>
 
       <s-button

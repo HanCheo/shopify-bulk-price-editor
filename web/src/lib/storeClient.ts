@@ -19,6 +19,7 @@ import {
   summarizeTagRule,
 } from './priceEngine';
 import type {
+  ActiveSubscriptionInfo,
   AutoDiscount,
   BillingInterval,
   BillingTier,
@@ -105,6 +106,7 @@ interface SandboxState {
   markets?: MarketCatalogInfo[];
   discounts?: AutoDiscount[];
   plan?: PlanKey;
+  billingInterval?: BillingInterval | null;
   monthlyRevertCount?: number;
   revertUsageMonth?: string | null;
 }
@@ -129,6 +131,7 @@ export interface WorkspaceSnapshot {
   markets: MarketCatalogInfo[];
   discounts: AutoDiscount[];
   plan: PlanKey;
+  subscription: ActiveSubscriptionInfo | null;
   limits: PlanLimits;
   monthlyVariantCount: number;
   monthlyRevertCount: number;
@@ -328,11 +331,13 @@ async function refreshWorkspace(
         if (!res.ok) throw await readApiError(res);
         const data = (await res.json()) as {
           plan: PlanKey;
+          subscription?: ActiveSubscriptionInfo | null;
           limits: PlanLimits;
           monthlyVariantCount: number;
           monthlyRevertCount?: number;
         };
         next.plan = data.plan;
+        next.subscription = data.subscription ?? null;
         next.limits = data.limits;
         next.monthlyVariantCount = data.monthlyVariantCount;
         next.monthlyRevertCount = data.monthlyRevertCount ?? 0;
@@ -342,6 +347,20 @@ async function refreshWorkspace(
 
   await Promise.all(tasks);
   return next;
+}
+
+function buildSandboxSubscription(
+  plan: PlanKey,
+  interval?: BillingInterval | null,
+): ActiveSubscriptionInfo | null {
+  if (plan === 'free') return null;
+  return {
+    id: `sandbox_${plan}`,
+    name: sandboxLimitsForPlan(plan).name,
+    status: 'ACTIVE',
+    interval: interval ?? 'ANNUAL',
+    currentPeriodEnd: null,
+  };
 }
 
 function buildSandboxWorkspace(shop: string): WorkspaceSnapshot {
@@ -360,6 +379,7 @@ function buildSandboxWorkspace(shop: string): WorkspaceSnapshot {
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
     plan,
+    subscription: buildSandboxSubscription(plan, sb.billingInterval),
     limits: sandboxLimitsForPlan(plan),
     monthlyVariantCount: 0,
     monthlyRevertCount,
@@ -419,12 +439,14 @@ export async function loadWorkspace(options?: {
         const billingData = billingRes.ok
           ? ((await billingRes.json()) as {
               plan: PlanKey;
+              subscription?: ActiveSubscriptionInfo | null;
               limits: PlanLimits;
               monthlyVariantCount: number;
               monthlyRevertCount?: number;
             })
           : {
               plan: 'free' as const,
+              subscription: null,
               limits: DEFAULT_FREE_LIMITS,
               monthlyVariantCount: 0,
               monthlyRevertCount: 0,
@@ -440,6 +462,7 @@ export async function loadWorkspace(options?: {
           markets: marketsData.markets,
           discounts: discountsData.discounts,
           plan: billingData.plan,
+          subscription: billingData.subscription ?? null,
           limits: billingData.limits,
           monthlyVariantCount: billingData.monthlyVariantCount,
           monthlyRevertCount: billingData.monthlyRevertCount ?? 0,
@@ -484,9 +507,13 @@ export async function fetchJobDetail(
   return all ? normalized : { ...normalized, snapshots: normalized.snapshots.slice(0, limit) };
 }
 
-export function switchSandboxPlan(plan: PlanKey): WorkspaceSnapshot {
+export function switchSandboxPlan(
+  plan: PlanKey,
+  interval?: BillingInterval,
+): WorkspaceSnapshot {
   const sb = loadSandbox();
   sb.plan = plan;
+  sb.billingInterval = plan === 'free' ? null : (interval ?? sb.billingInterval ?? 'ANNUAL');
   saveSandbox(sb);
   const month = currentUsageMonth();
   const monthlyRevertCount =
@@ -501,6 +528,7 @@ export function switchSandboxPlan(plan: PlanKey): WorkspaceSnapshot {
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
     plan,
+    subscription: buildSandboxSubscription(plan, sb.billingInterval),
     limits: sandboxLimitsForPlan(plan),
     monthlyVariantCount: 0,
     monthlyRevertCount,
@@ -516,6 +544,7 @@ export function resetSandboxState(): WorkspaceSnapshot {
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
     plan: 'free',
+    billingInterval: null,
     monthlyRevertCount: 0,
     revertUsageMonth: null,
   };
@@ -530,6 +559,7 @@ export function resetSandboxState(): WorkspaceSnapshot {
     markets: fresh.markets ?? [],
     discounts: fresh.discounts ?? [],
     plan: 'free',
+    subscription: null,
     limits: sandboxLimitsForPlan('free'),
     monthlyVariantCount: 0,
     monthlyRevertCount: 0,
@@ -1200,4 +1230,63 @@ export async function subscribeToPlan(
     throw new Error(data.error || `Billing API error (${res.status})`);
   }
   return { confirmationUrl: data.confirmationUrl, subscriptionId: data.subscriptionId };
+}
+
+export interface CancelSubscriptionResult {
+  ok: boolean;
+  plan: PlanKey;
+  subscription: ActiveSubscriptionInfo | null;
+  cancelledIds: string[];
+  alreadyFree: boolean;
+  workspace: WorkspaceSnapshot;
+}
+
+export async function cancelSubscription(
+  current?: WorkspaceSnapshot | null,
+): Promise<CancelSubscriptionResult> {
+  const res = await apiFetch('/api/billing/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shop: getShopParam() }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    plan?: PlanKey;
+    subscription?: ActiveSubscriptionInfo | null;
+    cancelledIds?: string[];
+    alreadyFree?: boolean;
+    billing?: {
+      plan: PlanKey;
+      subscription?: ActiveSubscriptionInfo | null;
+      limits: PlanLimits;
+      monthlyVariantCount: number;
+      monthlyRevertCount?: number;
+    };
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new ApiError(data.error || `Billing cancellation error (${res.status})`, res.status);
+  }
+  const plan = data.billing?.plan ?? data.plan ?? 'free';
+  const subscription = data.billing?.subscription ?? data.subscription ?? null;
+  const workspace: WorkspaceSnapshot =
+    current && data.billing
+      ? {
+          ...current,
+          plan,
+          subscription,
+          limits: data.billing.limits,
+          monthlyVariantCount: data.billing.monthlyVariantCount,
+          monthlyRevertCount: data.billing.monthlyRevertCount ?? current.monthlyRevertCount,
+        }
+      : await loadWorkspace({ refreshBilling: true });
+
+  return {
+    ok: true,
+    plan,
+    subscription,
+    cancelledIds: data.cancelledIds ?? [],
+    alreadyFree: Boolean(data.alreadyFree),
+    workspace,
+  };
 }
