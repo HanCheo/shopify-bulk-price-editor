@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Oszczędź {{ percent }}%",
+    "save_amount": "Oszczędź {{ amount }}",
+    "save_both": "Oszczędź {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Tylko podgląd — wyświetla się automatycznie, gdy produkt jest w promocji."
+  },
+  "countdown_timer": {
+    "default_headline": "Koniec promocji za",
+    "default_expired_message": "Ta oferta już wygasła",
+    "days": "Dni",
+    "hours": "Godz",
+    "minutes": "Min",
+    "seconds": "Sek",
+    "days_short": "d",
+    "hours_short": "g",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Ustaw datę zakończenia promocji w ustawieniach bloku (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Nieprawidłowy format daty. Użyj YYYY-MM-DD HH:MM (na przykład 2027-12-31 23:59).",
+    "editor_expired_note": "Ta data zakończenia już minęła. Zaktualizuj ją, aby wyświetlić licznik w sklepie.",
+    "editor_only_on_sale_note": "Tylko podgląd — wyświetla się automatycznie przy produktach objętych zniżką."
+  }
+}

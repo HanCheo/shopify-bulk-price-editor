@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Tilbudsmærke og besparelse",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Valgfrit. Bruger automatisk det aktuelle produkt på produktsider."
+        },
+        "style": {
+          "label": "Mærkestil",
+          "options": {
+            "pill": "Pille",
+            "tag": "Minimalistisk mærke",
+            "outline": "Kontur"
+          }
+        },
+        "format": {
+          "label": "Besparelsesformat",
+          "options": {
+            "percent": "Rabatprocent (f.eks. Spar 20%)",
+            "amount": "Sparet beløb (f.eks. Spar 100 kr.)",
+            "both": "Begge (f.eks. Spar 20% (100 kr.))"
+          }
+        },
+        "label_prefix": {
+          "label": "Præfiks til mærke",
+          "info": "Valgfri kort tekst før besparelsen (f.eks. Tilbud, Begrænset tilbud)."
+        },
+        "bg_color": {
+          "label": "Baggrundsfarve",
+          "info": "Bruges også til kant og tekst i stilen Kontur."
+        },
+        "text_color": {
+          "label": "Tekstfarve",
+          "info": "Bruges i stilene Pille og Minimalistisk mærke."
+        },
+        "corner_radius": {
+          "label": "Hjørneradius",
+          "info": "Gælder for stilene Minimalistisk mærke og Kontur."
+        },
+        "alignment": {
+          "label": "Justering",
+          "options": {
+            "left": "Venstre",
+            "center": "Centreret",
+            "right": "Højre"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Nedtællingstimer til tilbud",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Valgfrit. Bruges når 'Vis kun på nedsatte produkter' er aktiveret uden for produktsider."
+        },
+        "headline": {
+          "label": "Overskrift",
+          "info": "Lad feltet stå tomt for at bruge butikkens standardsprog (f.eks. Tilbuddet slutter om)."
+        },
+        "end_datetime": {
+          "label": "Slutdato og -tidspunkt for tilbud",
+          "info": "Indtast YYYY-MM-DD HH:MM i butikkens 24-timers tid (f.eks. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Vis kun på nedsatte produkter",
+          "info": "Vises kun, når produktet har en højere førpris."
+        },
+        "show_expired_message": {
+          "label": "Vis besked når tilbuddet er slut",
+          "info": "Hvis ikke markeret, skjules timeren automatisk, når nedtællingen slutter."
+        },
+        "expired_message": {
+          "label": "Besked ved udløb",
+          "info": "Lad feltet stå tomt for at bruge butikkens standardsprog (f.eks. Dette tilbud er udløbet)."
+        },
+        "size": {
+          "label": "Størrelse",
+          "options": {
+            "standard": "Standard",
+            "compact": "Kompakt"
+          }
+        },
+        "bg_color": {
+          "label": "Baggrundsfarve"
+        },
+        "border_color": {
+          "label": "Kantfarve"
+        },
+        "text_color": {
+          "label": "Tekstfarve"
+        },
+        "accent_color": {
+          "label": "Accentfarve",
+          "info": "Farve til nedtællingens cifre."
+        },
+        "corner_radius": {
+          "label": "Hjørneradius"
+        },
+        "alignment": {
+          "label": "Justering",
+          "options": {
+            "left": "Venstre",
+            "center": "Centreret",
+            "right": "Højre"
+          }
+        }
+      }
+    }
+  }
+}

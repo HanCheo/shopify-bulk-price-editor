@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Säästä {{ percent }}%",
+    "save_amount": "Säästä {{ amount }}",
+    "save_both": "Säästä {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Vain esikatselu — näytetään automaattisesti, kun tuote on alennuksessa."
+  },
+  "countdown_timer": {
+    "default_headline": "Tarjous päättyy",
+    "default_expired_message": "Tämä tarjous on päättynyt",
+    "days": "Päivää",
+    "hours": "Tuntia",
+    "minutes": "Min",
+    "seconds": "Sek",
+    "days_short": "pv",
+    "hours_short": "t",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Aseta päättymispäivä lohkon asetuksissa (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Virheellinen päivämäärämuoto. Käytä muotoa YYYY-MM-DD HH:MM (esimerkiksi 2027-12-31 23:59).",
+    "editor_expired_note": "Tämä päättymispäivä on mennyt. Päivitä se, jotta ajastin näkyy kaupassasi.",
+    "editor_only_on_sale_note": "Vain esikatselu — näytetään automaattisesti alennetuissa tuotteissa."
+  }
+}

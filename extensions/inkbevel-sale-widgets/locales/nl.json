@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Bespaar {{ percent }}%",
+    "save_amount": "Bespaar {{ amount }}",
+    "save_both": "Bespaar {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Alleen voorbeeld — wordt automatisch weergegeven wanneer een product in de aanbieding is."
+  },
+  "countdown_timer": {
+    "default_headline": "Aanbieding eindigt over",
+    "default_expired_message": "Deze aanbieding is afgelopen",
+    "days": "Dagen",
+    "hours": "Uur",
+    "minutes": "Min",
+    "seconds": "Sec",
+    "days_short": "d",
+    "hours_short": "u",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Stel een einddatum in via de blokinstellingen (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Ongeldige datumnotatie. Gebruik YYYY-MM-DD HH:MM (bijvoorbeeld 2027-12-31 23:59).",
+    "editor_expired_note": "Deze einddatum is verstreken. Werk de datum bij om de timer in je winkel te tonen.",
+    "editor_only_on_sale_note": "Alleen voorbeeld — wordt automatisch weergegeven bij afgeprijsde producten."
+  }
+}

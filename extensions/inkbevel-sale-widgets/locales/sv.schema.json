@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Reamärke och besparing",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Valfritt. Använder automatiskt aktuell produkt på produktsidor."
+        },
+        "style": {
+          "label": "Märkesstil",
+          "options": {
+            "pill": "Piller",
+            "tag": "Minimal etikett",
+            "outline": "Kontur"
+          }
+        },
+        "format": {
+          "label": "Besparingsformat",
+          "options": {
+            "percent": "Rabattprocent (t.ex. Spara 20%)",
+            "amount": "Sparat belopp (t.ex. Spara 100 kr)",
+            "both": "Båda (t.ex. Spara 20% (100 kr))"
+          }
+        },
+        "label_prefix": {
+          "label": "Etikettprefix",
+          "info": "Valfri kort text som visas före besparingen (t.ex. Rea, Begränsat erbjudande)."
+        },
+        "bg_color": {
+          "label": "Bakgrundsfärg",
+          "info": "Används även för ram och text i stilen Kontur."
+        },
+        "text_color": {
+          "label": "Textfärg",
+          "info": "Används för stilarna Piller och Minimal etikett."
+        },
+        "corner_radius": {
+          "label": "Hörnradie",
+          "info": "Gäller stilarna Minimal etikett och Kontur."
+        },
+        "alignment": {
+          "label": "Justering",
+          "options": {
+            "left": "Vänster",
+            "center": "Centrerad",
+            "right": "Höger"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Nedräkningstimer för rea",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Valfritt. Används när 'Visa endast på rabatterade produkter' är aktiverat utanför produktsidor."
+        },
+        "headline": {
+          "label": "Rubrik",
+          "info": "Lämna tomt för att använda butiksspråkets standardtext (t.ex. Erbjudandet slutar om)."
+        },
+        "end_datetime": {
+          "label": "Slutdatum och tid för rea",
+          "info": "Ange YYYY-MM-DD HH:MM i butikens 24-timmarstid (t.ex. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Visa endast på rabatterade produkter",
+          "info": "Visas bara när produkten har ett högre jämförpris."
+        },
+        "show_expired_message": {
+          "label": "Visa meddelande när rean avslutats",
+          "info": "Om avmarkerat döljs timern automatiskt när nedräkningen är slut."
+        },
+        "expired_message": {
+          "label": "Meddelande efter avslut",
+          "info": "Lämna tomt för att använda butiksspråkets standardtext (t.ex. Detta erbjudande har avslutats)."
+        },
+        "size": {
+          "label": "Storlek",
+          "options": {
+            "standard": "Standard",
+            "compact": "Kompakt"
+          }
+        },
+        "bg_color": {
+          "label": "Bakgrundsfärg"
+        },
+        "border_color": {
+          "label": "Ramfärg"
+        },
+        "text_color": {
+          "label": "Textfärg"
+        },
+        "accent_color": {
+          "label": "Accentfärg",
+          "info": "Färg på nedräkningssiffrorna."
+        },
+        "corner_radius": {
+          "label": "Hörnradie"
+        },
+        "alignment": {
+          "label": "Justering",
+          "options": {
+            "left": "Vänster",
+            "center": "Centrerad",
+            "right": "Höger"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Ušetříte {{ percent }}%",
+    "save_amount": "Ušetříte {{ amount }}",
+    "save_both": "Ušetříte {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Pouze náhled — zobrazí se automaticky, když je produkt ve slevě."
+  },
+  "countdown_timer": {
+    "default_headline": "Akce končí za",
+    "default_expired_message": "Tato nabídka již skončila",
+    "days": "Dny",
+    "hours": "Hod",
+    "minutes": "Min",
+    "seconds": "Sek",
+    "days_short": "d",
+    "hours_short": "h",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Nastavte datum konce akce v nastavení bloku (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Neplatný formát data. Použijte YYYY-MM-DD HH:MM (například 2027-12-31 23:59).",
+    "editor_expired_note": "Toto datum konce již uplynulo. Aktualizujte jej pro zobrazení v obchodě.",
+    "editor_only_on_sale_note": "Pouze náhled — zobrazí se automaticky u zlevněných produktů."
+  }
+}

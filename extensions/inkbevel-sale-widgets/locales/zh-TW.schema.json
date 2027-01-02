@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "特價徽章與省下金額",
+      "settings": {
+        "product": {
+          "label": "商品",
+          "info": "選填。在商品頁面會自動使用目前商品。"
+        },
+        "style": {
+          "label": "徽章樣式",
+          "options": {
+            "pill": "膠囊樣式",
+            "tag": "簡約標籤",
+            "outline": "外框樣式"
+          }
+        },
+        "format": {
+          "label": "折扣顯示格式",
+          "options": {
+            "percent": "折扣百分比（例如：現省 20%）",
+            "amount": "省下金額（例如：現省 NT$100）",
+            "both": "同時顯示（例如：現省 20%（NT$100））"
+          }
+        },
+        "label_prefix": {
+          "label": "前置標籤文字",
+          "info": "顯示在折扣資訊前的簡短文字（選填，例如：特價、限時優惠）。"
+        },
+        "bg_color": {
+          "label": "背景顏色",
+          "info": "在外框樣式中也會作為邊框與文字顏色。"
+        },
+        "text_color": {
+          "label": "文字顏色",
+          "info": "適用於膠囊樣式與簡約標籤樣式。"
+        },
+        "corner_radius": {
+          "label": "圓角半徑",
+          "info": "適用於簡約標籤與外框樣式。"
+        },
+        "alignment": {
+          "label": "對齊方式",
+          "options": {
+            "left": "靠左",
+            "center": "置中",
+            "right": "靠右"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "特價倒數計時器",
+      "settings": {
+        "product": {
+          "label": "商品",
+          "info": "選填。在非商品頁面啟用「僅在折扣商品上顯示」時使用。"
+        },
+        "headline": {
+          "label": "標題文字",
+          "info": "留空則使用商店語言預設文字（例如：優惠倒數）。"
+        },
+        "end_datetime": {
+          "label": "優惠結束日期與時間",
+          "info": "請以商店 24 小時制輸入 YYYY-MM-DD HH:MM（例如：2027-12-31 23:59）。"
+        },
+        "only_on_sale": {
+          "label": "僅在折扣商品上顯示",
+          "info": "僅當商品的原價高於售價時顯示。"
+        },
+        "show_expired_message": {
+          "label": "優惠結束後顯示訊息",
+          "info": "取消勾選時，倒數結束後將自動隱藏計時器。"
+        },
+        "expired_message": {
+          "label": "結束訊息",
+          "info": "留空則使用商店語言預設文字（例如：此優惠已結束）。"
+        },
+        "size": {
+          "label": "尺寸",
+          "options": {
+            "standard": "標準",
+            "compact": "精簡"
+          }
+        },
+        "bg_color": {
+          "label": "背景顏色"
+        },
+        "border_color": {
+          "label": "邊框顏色"
+        },
+        "text_color": {
+          "label": "文字顏色"
+        },
+        "accent_color": {
+          "label": "強調顏色",
+          "info": "用於倒數數字的顏色。"
+        },
+        "corner_radius": {
+          "label": "圓角半徑"
+        },
+        "alignment": {
+          "label": "對齊方式",
+          "options": {
+            "left": "靠左",
+            "center": "置中",
+            "right": "靠右"
+          }
+        }
+      }
+    }
+  }
+}

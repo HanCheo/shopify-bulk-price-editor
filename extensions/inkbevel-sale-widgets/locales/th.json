@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "ประหยัด {{ percent }}%",
+    "save_amount": "ประหยัด {{ amount }}",
+    "save_both": "ประหยัด {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "ตัวอย่างเท่านั้น — จะแสดงโดยอัตโนมัติเมื่อสินค้าลดราคา"
+  },
+  "countdown_timer": {
+    "default_headline": "โปรโมชันสิ้นสุดใน",
+    "default_expired_message": "ข้อเสนอนี้สิ้นสุดแล้ว",
+    "days": "วัน",
+    "hours": "ชม.",
+    "minutes": "นาที",
+    "seconds": "วินาที",
+    "days_short": "วัน",
+    "hours_short": "ชม.",
+    "minutes_short": "น.",
+    "seconds_short": "วิ.",
+    "editor_no_date": "กำหนดวันที่สิ้นสุดโปรโมชันในการตั้งค่าบล็อก (YYYY-MM-DD HH:MM)",
+    "editor_invalid_date": "รูปแบบวันที่ไม่ถูกต้อง โปรดใช้ YYYY-MM-DD HH:MM (เช่น 2027-12-31 23:59)",
+    "editor_expired_note": "วันที่สิ้นสุดนี้ผ่านไปแล้ว โปรดอัปเดตเพื่อแสดงบนหน้าร้านของคุณ",
+    "editor_only_on_sale_note": "ตัวอย่างเท่านั้น — จะแสดงโดยอัตโนมัติกับสินค้าที่ลดราคา"
+  }
+}

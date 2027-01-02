@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "İndirim Rozeti ve Tasarruf",
+      "settings": {
+        "product": {
+          "label": "Ürün",
+          "info": "İsteğe bağlı. Ürün sayfalarında mevcut ürünü otomatik olarak kullanır."
+        },
+        "style": {
+          "label": "Rozet stili",
+          "options": {
+            "pill": "Kapsül",
+            "tag": "Minimal etiket",
+            "outline": "Çerçeveli"
+          }
+        },
+        "format": {
+          "label": "Tasarruf biçimi",
+          "options": {
+            "percent": "İndirim yüzdesi (ör. %20 indirim)",
+            "amount": "Tasarruf tutarı (ör. ₺100 tasarruf)",
+            "both": "Her ikisi (ör. %20 indirim (₺100))"
+          }
+        },
+        "label_prefix": {
+          "label": "Etiket ön eki",
+          "info": "Tasarruftan önce gösterilen isteğe bağlı kısa metin (ör. İndirim, Sınırlı Fırsat)."
+        },
+        "bg_color": {
+          "label": "Arka plan rengi",
+          "info": "Çerçeveli stilde kenarlık ve metin rengi olarak da kullanılır."
+        },
+        "text_color": {
+          "label": "Metin rengi",
+          "info": "Kapsül ve Minimal etiket stillerinde kullanılır."
+        },
+        "corner_radius": {
+          "label": "Köşe yuvarlaklığı",
+          "info": "Minimal etiket ve Çerçeveli stiller için geçerlidir."
+        },
+        "alignment": {
+          "label": "Hizalama",
+          "options": {
+            "left": "Sol",
+            "center": "Orta",
+            "right": "Sağ"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "İndirim Geri Sayım Sayacı",
+      "settings": {
+        "product": {
+          "label": "Ürün",
+          "info": "İsteğe bağlı. Ürün sayfaları dışında 'Yalnızca indirimli ürünlerde göster' etkinken kullanılır."
+        },
+        "headline": {
+          "label": "Başlık",
+          "info": "Mağaza dilinizin varsayılan metnini kullanmak için boş bırakın (ör. İndirimin bitmesine)."
+        },
+        "end_datetime": {
+          "label": "İndirim bitiş tarihi ve saati",
+          "info": "Mağaza 24 saat biçiminde YYYY-MM-DD HH:MM girin (ör. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Yalnızca indirimli ürünlerde göster",
+          "info": "Yalnızca ürünün karşılaştırma fiyatı satış fiyatından yüksek olduğunda gösterilir."
+        },
+        "show_expired_message": {
+          "label": "İndirim bittikten sonra mesaj göster",
+          "info": "İşaretli değilse geri sayım bittiğinde sayaç otomatik olarak gizlenir."
+        },
+        "expired_message": {
+          "label": "Bitiş mesajı",
+          "info": "Mağaza dilinizin varsayılan metnini kullanmak için boş bırakın (ör. Bu kampanya sona erdi)."
+        },
+        "size": {
+          "label": "Boyut",
+          "options": {
+            "standard": "Standart",
+            "compact": "Kompakt"
+          }
+        },
+        "bg_color": {
+          "label": "Arka plan rengi"
+        },
+        "border_color": {
+          "label": "Kenarlık rengi"
+        },
+        "text_color": {
+          "label": "Metin rengi"
+        },
+        "accent_color": {
+          "label": "Vurgu rengi",
+          "info": "Geri sayım rakamlarının rengi."
+        },
+        "corner_radius": {
+          "label": "Köşe yuvarlaklığı"
+        },
+        "alignment": {
+          "label": "Hizalama",
+          "options": {
+            "left": "Sol",
+            "center": "Orta",
+            "right": "Sağ"
+          }
+        }
+      }
+    }
+  }
+}

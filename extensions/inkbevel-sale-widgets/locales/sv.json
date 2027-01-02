@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Spara {{ percent }}%",
+    "save_amount": "Spara {{ amount }}",
+    "save_both": "Spara {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Endast förhandsgranskning — visas automatiskt när en produkt är på rea."
+  },
+  "countdown_timer": {
+    "default_headline": "Erbjudandet slutar om",
+    "default_expired_message": "Detta erbjudande har avslutats",
+    "days": "Dagar",
+    "hours": "Tim",
+    "minutes": "Min",
+    "seconds": "Sek",
+    "days_short": "d",
+    "hours_short": "h",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Ange ett slutdatum i blockinställningarna (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Ogiltigt datumformat. Använd YYYY-MM-DD HH:MM (till exempel 2027-12-31 23:59).",
+    "editor_expired_note": "Detta slutdatum har passerat. Uppdatera det för att visa timern i butiken.",
+    "editor_only_on_sale_note": "Endast förhandsgranskning — visas automatiskt på rabatterade produkter."
+  }
+}

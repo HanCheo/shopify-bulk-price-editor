@@ -31,12 +31,33 @@
 {%- endif -%}
 
 {%- if should_render -%}
+  {%- assign ibw_map = app.metafields.inkbevel_widgets.translations.value -%}
+  {%- assign ibw_custom = nil -%}
+  {%- if ibw_map != blank -%}
+    {%- assign ibw_locale_exact = request.locale.iso_code -%}
+    {%- assign ibw_locale_lower = ibw_locale_exact | downcase -%}
+    {%- assign ibw_locale_base = ibw_locale_exact | split: '-' | first | downcase -%}
+    {%- assign ibw_custom = ibw_map[ibw_locale_exact] -%}
+    {%- if ibw_custom == blank -%}
+      {%- assign ibw_custom = ibw_map[ibw_locale_lower] -%}
+    {%- endif -%}
+    {%- if ibw_custom == blank -%}
+      {%- assign ibw_custom = ibw_map[ibw_locale_base] -%}
+    {%- endif -%}
+  {%- endif -%}
+
   {%- assign headline_text = block.settings.headline | strip -%}
+  {%- if headline_text == blank -%}
+    {%- assign headline_text = ibw_custom.headline | strip -%}
+  {%- endif -%}
   {%- if headline_text == blank -%}
     {%- assign headline_text = 'countdown_timer.default_headline' | t -%}
   {%- endif -%}
 
   {%- assign expired_text = block.settings.expired_message | strip -%}
+  {%- if expired_text == blank -%}
+    {%- assign expired_text = ibw_custom.expiredMessage | strip -%}
+  {%- endif -%}
   {%- if expired_text == blank -%}
     {%- assign expired_text = 'countdown_timer.default_expired_message' | t -%}
   {%- endif -%}
@@ -44,6 +65,26 @@
   {%- assign is_compact = false -%}
   {%- if block.settings.size == 'compact' -%}
     {%- assign is_compact = true -%}
+  {%- endif -%}
+
+  {%- if is_compact -%}
+    {%- assign days_label = ibw_custom.daysShort | strip -%}
+    {%- if days_label == blank -%}{%- assign days_label = 'countdown_timer.days_short' | t -%}{%- endif -%}
+    {%- assign hours_label = ibw_custom.hoursShort | strip -%}
+    {%- if hours_label == blank -%}{%- assign hours_label = 'countdown_timer.hours_short' | t -%}{%- endif -%}
+    {%- assign minutes_label = ibw_custom.minutesShort | strip -%}
+    {%- if minutes_label == blank -%}{%- assign minutes_label = 'countdown_timer.minutes_short' | t -%}{%- endif -%}
+    {%- assign seconds_label = ibw_custom.secondsShort | strip -%}
+    {%- if seconds_label == blank -%}{%- assign seconds_label = 'countdown_timer.seconds_short' | t -%}{%- endif -%}
+  {%- else -%}
+    {%- assign days_label = ibw_custom.days | strip -%}
+    {%- if days_label == blank -%}{%- assign days_label = 'countdown_timer.days' | t -%}{%- endif -%}
+    {%- assign hours_label = ibw_custom.hours | strip -%}
+    {%- if hours_label == blank -%}{%- assign hours_label = 'countdown_timer.hours' | t -%}{%- endif -%}
+    {%- assign minutes_label = ibw_custom.minutes | strip -%}
+    {%- if minutes_label == blank -%}{%- assign minutes_label = 'countdown_timer.minutes' | t -%}{%- endif -%}
+    {%- assign seconds_label = ibw_custom.seconds | strip -%}
+    {%- if seconds_label == blank -%}{%- assign seconds_label = 'countdown_timer.seconds' | t -%}{%- endif -%}
   {%- endif -%}
 
   {%- assign editor_note = '' -%}
@@ -78,30 +119,22 @@
       <div class="ibw-timer__grid" data-ibw-grid>
         <div class="ibw-timer__unit">
           <span class="ibw-timer__value" data-ibw-unit="days">{%- if request.design_mode and end_datetime == blank -%}02{%- else -%}--{%- endif -%}</span>
-          <span class="ibw-timer__label">
-            {%- if is_compact -%}{{ 'countdown_timer.days_short' | t }}{%- else -%}{{ 'countdown_timer.days' | t }}{%- endif -%}
-          </span>
+          <span class="ibw-timer__label">{{ days_label | escape }}</span>
         </div>
         <span class="ibw-timer__sep" aria-hidden="true">:</span>
         <div class="ibw-timer__unit">
           <span class="ibw-timer__value" data-ibw-unit="hours">{%- if request.design_mode and end_datetime == blank -%}14{%- else -%}--{%- endif -%}</span>
-          <span class="ibw-timer__label">
-            {%- if is_compact -%}{{ 'countdown_timer.hours_short' | t }}{%- else -%}{{ 'countdown_timer.hours' | t }}{%- endif -%}
-          </span>
+          <span class="ibw-timer__label">{{ hours_label | escape }}</span>
         </div>
         <span class="ibw-timer__sep" aria-hidden="true">:</span>
         <div class="ibw-timer__unit">
           <span class="ibw-timer__value" data-ibw-unit="minutes">{%- if request.design_mode and end_datetime == blank -%}36{%- else -%}--{%- endif -%}</span>
-          <span class="ibw-timer__label">
-            {%- if is_compact -%}{{ 'countdown_timer.minutes_short' | t }}{%- else -%}{{ 'countdown_timer.minutes' | t }}{%- endif -%}
-          </span>
+          <span class="ibw-timer__label">{{ minutes_label | escape }}</span>
         </div>
         <span class="ibw-timer__sep" aria-hidden="true">:</span>
         <div class="ibw-timer__unit">
           <span class="ibw-timer__value" data-ibw-unit="seconds">{%- if request.design_mode and end_datetime == blank -%}00{%- else -%}--{%- endif -%}</span>
-          <span class="ibw-timer__label">
-            {%- if is_compact -%}{{ 'countdown_timer.seconds_short' | t }}{%- else -%}{{ 'countdown_timer.seconds' | t }}{%- endif -%}
-          </span>
+          <span class="ibw-timer__label">{{ seconds_label | escape }}</span>
         </div>
       </div>
 
