@@ -403,9 +403,13 @@ export async function applyMarketsMarginLockJob(
   const plan = normalizePlan(session?.plan);
   const limits = PLAN_LIMITS[plan];
 
-  if (isPlanEnforced() && plan === 'free') {
+  if (
+    isPlanEnforced() &&
+    params.shop !== 'demo-sandbox.myshopify.com' &&
+    !limits.allowMarketPrices
+  ) {
     throw new PlanLimitError(
-      `${limits.name} allows Markets Margin Lock previews only. Upgrade to a paid plan to apply locked market prices.`,
+      'Shopify Markets Margin-Lock requires Inkbevel Bulk Editor Scale.',
     );
   }
 
@@ -434,7 +438,11 @@ export async function applyMarketsMarginLockJob(
     );
   }
 
-  if (isPlanEnforced() && lockableItems.length > limits.maxVariantsPerJob) {
+  if (
+    isPlanEnforced() &&
+    params.shop !== 'demo-sandbox.myshopify.com' &&
+    lockableItems.length > limits.maxVariantsPerJob
+  ) {
     throw new PlanLimitError(
       `${limits.name} allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per job (${lockableItems.length.toLocaleString()} matched). Upgrade your plan to run larger jobs.`,
     );
