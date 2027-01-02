@@ -6,6 +6,7 @@ import type {
   NetCostAssumptions,
   OmnibusObservationInput,
   OmnibusObservationSource,
+  PriceJob,
   PriceRule,
   ProductVariant,
   SnapshotItem,
@@ -573,15 +574,21 @@ export function extractOmnibusObservations(
     currency?: string | null;
     recordedAt?: string;
     skuByVariantId?: ReadonlyMap<string, string>;
+    jobKind?: PriceJob['kind'];
   },
 ): OmnibusObservationInput[] {
   const recordedAt = options.recordedAt ?? new Date().toISOString();
   const out: OmnibusObservationInput[] = [];
   for (const s of snapshots) {
-    if (options.direction === 'apply' && s.guardrail === 'skipped') continue;
+    if (s.guardrail === 'skipped') continue;
+    if (options.direction === 'revert') {
+      if (s.fxUnavailable) continue;
+      if (options.jobKind === 'market_price' && !s.prevMarketFixed) continue;
+      if (s.prevPrice === s.newPrice && s.prevCompareAt === s.newCompareAt) continue;
+    }
     const price = options.direction === 'apply' ? s.newPrice : s.prevPrice;
     const compareAtPrice = options.direction === 'apply' ? s.newCompareAt : s.prevCompareAt;
-    if (!Number.isFinite(price) || price < 0) continue;
+    if (!Number.isFinite(price) || price <= 0) continue;
     out.push({
       variantId: s.variantId,
       productId: s.productId,

@@ -8,6 +8,7 @@ import { createDemoCatalog, createDemoDiscounts, createDemoJobs, createDemoMarke
 import { createDemoOmnibusLedger, normalizeOmnibusCurrency, omnibusRecordKey } from './omnibusLedger.js';
 import { normalizePlan } from './shopify.js';
 import {
+  ValidationError,
   normalizeLocalePreference,
   type AutoDiscount,
   type MarginDriftAlert,
@@ -34,6 +35,7 @@ const JOB_LIST_LIMIT = 50;
 const REVERTED_GRACE_MS = 24 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const DEFAULT_LEASE_TTL_MS = 15 * 60 * 1000;
+export const MAX_SCHEDULE_VARIANT_IDS = 15_000;
 
 export interface ShopTokenPatch {
   accessToken: string;
@@ -802,7 +804,24 @@ function createFirestoreStore(): Store {
 
   // Short-TTL in-memory cache avoids 3-5 redundant Firestore reads per API request
   const SHOP_CACHE_TTL_MS = 30_000;
+  const SHOP_CACHE_MAX_SIZE = 5_000;
   const shopCache = new Map<string, { value: ShopSession | null; expiresAt: number }>();
+
+  function setShopCache(shop: string, value: ShopSession | null): void {
+    const now = Date.now();
+    shopCache.delete(shop);
+    if (shopCache.size >= SHOP_CACHE_MAX_SIZE) {
+      for (const [k, entry] of shopCache) {
+        if (entry.expiresAt <= now) shopCache.delete(k);
+      }
+      while (shopCache.size >= SHOP_CACHE_MAX_SIZE) {
+        const oldest = shopCache.keys().next().value;
+        if (oldest === undefined) break;
+        shopCache.delete(oldest);
+      }
+    }
+    shopCache.set(shop, { value, expiresAt: now + SHOP_CACHE_TTL_MS });
+  }
 
   return {
     mode: 'firestore',
@@ -814,13 +833,18 @@ function createFirestoreStore(): Store {
     async getShop(shop, options) {
       if (!options?.bypassCache) {
         const cached = shopCache.get(shop);
-        if (cached && cached.expiresAt > Date.now()) {
-          return cached.value ? { ...cached.value } : null;
+        if (cached) {
+          if (cached.expiresAt > Date.now()) {
+            shopCache.delete(shop);
+            shopCache.set(shop, cached);
+            return cached.value ? { ...cached.value } : null;
+          }
+          shopCache.delete(shop);
         }
       }
       const doc = await db.collection('shops').doc(shop).get();
       if (!doc.exists) {
-        shopCache.set(shop, { value: null, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+        setShopCache(shop, null);
         return null;
       }
       const d = doc.data() as ShopSession;
@@ -840,7 +864,7 @@ function createFirestoreStore(): Store {
         revertUsageMonth: d.revertUsageMonth ?? null,
         localePreference: normalizeLocalePreference(d.localePreference),
       };
-      shopCache.set(shop, { value: session, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      setShopCache(shop, session);
       return { ...session };
     },
     async upsertShop(session) {
@@ -948,7 +972,7 @@ function createFirestoreStore(): Store {
         };
       });
       if (res.updated) {
-        shopCache.set(shop, { value: res.updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+        setShopCache(shop, res.updated);
       }
       return { allowed: res.allowed, used: res.used };
     },
@@ -982,7 +1006,7 @@ function createFirestoreStore(): Store {
         } satisfies ShopSession;
       });
       if (updated) {
-        shopCache.set(shop, { value: updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+        setShopCache(shop, updated);
       }
     },
     async reserveMonthlyRevert(shop, month, limit) {
@@ -1020,7 +1044,7 @@ function createFirestoreStore(): Store {
         };
       });
       if (res.updated) {
-        shopCache.set(shop, { value: res.updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+        setShopCache(shop, res.updated);
       }
       return { allowed: res.allowed, used: res.used };
     },
@@ -1053,7 +1077,7 @@ function createFirestoreStore(): Store {
         } satisfies ShopSession;
       });
       if (updated) {
-        shopCache.set(shop, { value: updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+        setShopCache(shop, updated);
       }
     },
     async deleteShop(shop) {
@@ -1246,9 +1270,14 @@ function createFirestoreStore(): Store {
       if (!res.base) return { claimed: false, job: null };
       if (!res.claimed) return { claimed: false, job: res.base };
       if (!res.base.hasSnapshot) return { claimed: true, job: res.base };
-      const { snapshots } = await readFirestoreSnapshots(id);
-      if (!snapshots) return { claimed: true, job: { ...res.base, hasSnapshot: false } };
-      return { claimed: true, job: { ...res.base, snapshots } };
+      try {
+        const { snapshots } = await readFirestoreSnapshots(id);
+        if (!snapshots) return { claimed: true, job: { ...res.base, hasSnapshot: false } };
+        return { claimed: true, job: { ...res.base, snapshots } };
+      } catch (err) {
+        await this.releaseJobRevertLease(shop, id, leaseToken).catch(() => {});
+        throw err;
+      }
     },
     async releaseJobRevertLease(shop, id, leaseToken) {
       const jobRef = db.collection('shops').doc(shop).collection('jobs').doc(id);
@@ -1370,6 +1399,14 @@ function createFirestoreStore(): Store {
       });
     },
     async upsertSchedule(sale) {
+      if (
+        Array.isArray(sale.filter?.variantIds) &&
+        sale.filter.variantIds.length > MAX_SCHEDULE_VARIANT_IDS
+      ) {
+        throw new ValidationError(
+          `Scheduled sale filter.variantIds exceeds the maximum of ${MAX_SCHEDULE_VARIANT_IDS.toLocaleString()} variants.`,
+        );
+      }
       await db.collection('schedules').doc(sale.id).set(sale);
     },
     async deleteSchedule(id) {
@@ -2087,7 +2124,13 @@ function createPgStore(connectionString: string): Store {
       if (claimRes.rows[0]) {
         const r = claimRes.rows[0];
         const hasSnapshot = Boolean(r.has_snapshot ?? true);
-        const snapshots = hasSnapshot ? (await loadSnapshots([r.id])).get(r.id) ?? [] : [];
+        let snapshots: SnapshotItem[];
+        try {
+          snapshots = hasSnapshot ? (await loadSnapshots([r.id])).get(r.id) ?? [] : [];
+        } catch (err) {
+          await this.releaseJobRevertLease(shop, id, leaseToken).catch(() => {});
+          throw err;
+        }
         return {
           claimed: true,
           job: {

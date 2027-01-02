@@ -33,6 +33,7 @@ import {
   buildOmnibusMetafieldsSetInputs,
   checkOmnibusItems,
   chunkArray,
+  normalizeOmnibusCurrency,
   recordOmnibusObservations,
   syncOmnibusMetafieldsToShopify,
 } from './omnibusLedger.js';
@@ -80,7 +81,7 @@ import {
   verifySessionToken,
   verifyWebhookHmac,
 } from './shopify.js';
-import { createStore } from './store.js';
+import { MAX_SCHEDULE_VARIANT_IDS, createStore } from './store.js';
 import {
   fetchWidgetTranslationsFromShopify,
   getDemoWidgetTranslationsResponse,
@@ -110,6 +111,7 @@ import {
   type MarketsMarginLockInput,
   type OmnibusCheckItemInput,
   type PlanKey,
+  type PriceJob,
   type PriceRule,
   type ScheduledSale,
   type TagRule,
@@ -1232,6 +1234,14 @@ app.get('/api/jobs/product-history', requireEmbeddedSession, asyncHandler(async 
   }
 }));
 
+function capJobSnapshots(job: PriceJob, limit = 25, offset = 0): PriceJob {
+  return {
+    ...job,
+    snapshotCount: job.snapshotCount ?? job.snapshots.length,
+    snapshots: job.snapshots.slice(offset, offset + limit),
+  };
+}
+
 app.get('/api/jobs/:id', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const jobId = String(req.params.id ?? '');
@@ -1245,9 +1255,11 @@ app.get('/api/jobs/:id', requireEmbeddedSession, asyncHandler(async (req, res) =
     res.json({ job });
     return;
   }
+  const rawOffset = Number(req.query.offset);
+  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
   const rawLimit = Number(req.query.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 25;
-  res.json({ job: { ...job, snapshots: job.snapshots.slice(0, limit) } });
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 500) : 25;
+  res.json({ job: capJobSnapshots(job, limit, offset) });
 }));
 
 app.post('/api/jobs/price', requireEmbeddedSession, asyncHandler(async (req, res) => {
@@ -1274,7 +1286,7 @@ app.post('/api/jobs/price', requireEmbeddedSession, asyncHandler(async (req, res
       rule,
       sessionToken,
     });
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -1303,7 +1315,7 @@ app.post('/api/jobs/tags', requireEmbeddedSession, asyncHandler(async (req, res)
       rule: normalizedRule,
       sessionToken,
     });
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -1319,7 +1331,7 @@ app.post('/api/jobs/:id/revert', requireEmbeddedSession, asyncHandler(async (req
       res.status(404).json({ error: 'Job not found' });
       return;
     }
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     if (err instanceof PlanLimitError) {
       res.status(402).json({ error: err.message, code: 'upgrade_required' });
@@ -1379,7 +1391,7 @@ app.post('/api/csv/apply', requireEmbeddedSession, asyncHandler(async (req, res)
       guardrail,
       sessionToken,
     });
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -1406,7 +1418,7 @@ app.post('/api/catalog/apply', requireEmbeddedSession, asyncHandler(async (req, 
       rule,
       sessionToken,
     });
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -1468,7 +1480,7 @@ app.post('/api/inventory/apply', requireEmbeddedSession, asyncHandler(async (req
       rule,
       sessionToken,
     });
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -1551,9 +1563,41 @@ app.post('/api/schedules', requireEmbeddedSession, asyncHandler(async (req, res)
     return;
   }
 
+  const normalizedFilter: FilterSpec = filter ? { ...filter } : {};
+  if (normalizedFilter.variantIds !== undefined) {
+    if (!Array.isArray(normalizedFilter.variantIds)) {
+      res.status(400).json({ error: 'filter.variantIds must be an array of variant IDs' });
+      return;
+    }
+    const dedupedVariantIds = Array.from(
+      new Set(
+        normalizedFilter.variantIds
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (dedupedVariantIds.length > MAX_SCHEDULE_VARIANT_IDS) {
+      res.status(400).json({
+        error: `Scheduled sale filter.variantIds supports up to ${MAX_SCHEDULE_VARIANT_IDS.toLocaleString()} explicit variants (${dedupedVariantIds.length.toLocaleString()} provided). Use collection, tag, or vendor filters instead.`,
+      });
+      return;
+    }
+    normalizedFilter.variantIds = dedupedVariantIds;
+  }
+
   if (isPlanEnforced()) {
     const session = await store.getShop(shop, { bypassCache: true });
     const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+    if (
+      normalizedFilter.variantIds &&
+      normalizedFilter.variantIds.length > limits.maxVariantsPerJob
+    ) {
+      res.status(402).json({
+        error: `${limits.name} allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per scheduled sale (${normalizedFilter.variantIds.length.toLocaleString()} selected). Upgrade your plan for larger schedules.`,
+      });
+      return;
+    }
     if (rule.unitCostOp && rule.unitCostOp !== 'keep' && !limits.allowCostEditor) {
       res.status(402).json({
         error: 'Unit cost editing requires Inkbevel Bulk Editor Scale.',
@@ -1592,7 +1636,7 @@ app.post('/api/schedules', requireEmbeddedSession, asyncHandler(async (req, res)
     id: `sale_${crypto.randomBytes(6).toString('hex')}`,
     shop,
     name: name.trim(),
-    filter: filter ?? {},
+    filter: normalizedFilter,
     rule,
     scheduleType,
     timezone: scheduleType === 'weekly' ? resolvedTz : timezone,
@@ -1650,7 +1694,7 @@ app.post('/api/jobs/market-price', requireEmbeddedSession, asyncHandler(async (r
       rule,
       sessionToken,
     });
-    res.json({ job });
+    res.json({ job: capJobSnapshots(job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -1799,21 +1843,34 @@ app.post('/api/omnibus/sync-metafields', requireEmbeddedSession, asyncHandler(as
     const records = await store.listOmnibusLedger(shop);
     const firstCurrency = records.find((r) => r.currency && r.currency !== 'DEFAULT')?.currency;
     const currency = await resolveShopCurrency(shop, sessionToken, firstCurrency);
+    const normalizedStoreCurrency = normalizeOmnibusCurrency(currency);
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const ledger = buildOmnibusLedgerResponse(records, currency, nowMs);
-    const targetRecords = variantIdFilter
-      ? ledger.records.filter((r) => variantIdFilter.has(r.variantId))
-      : ledger.records;
+    const scopedRecords = ledger.records.filter(
+      (r) =>
+        (r.currency === normalizedStoreCurrency || r.currency === 'DEFAULT') &&
+        (!variantIdFilter || variantIdFilter.has(r.variantId)),
+    );
 
     if (session) {
       const accessToken = await getValidAccessToken(store, shop, sessionToken);
-      const result = await syncOmnibusMetafieldsToShopify(shop, accessToken, targetRecords, nowIso);
+      const result = await syncOmnibusMetafieldsToShopify(
+        shop,
+        accessToken,
+        scopedRecords,
+        nowIso,
+        normalizedStoreCurrency,
+      );
       res.json({ ...result, syncedAt: nowIso });
       return;
     }
 
-    const inputs = buildOmnibusMetafieldsSetInputs(targetRecords, nowIso);
+    const inputs = buildOmnibusMetafieldsSetInputs(
+      scopedRecords,
+      nowIso,
+      normalizedStoreCurrency,
+    );
     const batches = chunkArray(inputs, OMNIBUS_METAFIELD_BATCH_SIZE);
     res.json({
       syncedCount: inputs.length,
@@ -1868,7 +1925,7 @@ app.post('/api/markets/margin-lock/apply', requireEmbeddedSession, asyncHandler(
       input,
       sessionToken,
     });
-    res.json(result);
+    res.json({ ...result, job: capJobSnapshots(result.job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -2131,7 +2188,7 @@ app.post('/api/discounts/create', requireEmbeddedSession, asyncHandler(async (re
           return;
         }
         const existing = isLive
-          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          ? await fetchShopifyAutoDiscounts(shop, accessToken, { activeOnly: true })
           : await store.getDemoDiscounts();
         const activeCount = existing.filter((d) => d.status !== 'EXPIRED').length;
         if (activeCount >= 1) {
@@ -2143,7 +2200,7 @@ app.post('/api/discounts/create', requireEmbeddedSession, asyncHandler(async (re
         }
       } else if (limits.maxAutoDiscounts !== null) {
         const existing = isLive
-          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          ? await fetchShopifyAutoDiscounts(shop, accessToken, { activeOnly: true })
           : await store.getDemoDiscounts();
         const activeCount = existing.filter((d) => d.status !== 'EXPIRED').length;
         if (activeCount >= limits.maxAutoDiscounts) {
@@ -2397,7 +2454,7 @@ app.post('/api/margin-audit/apply-safe-prices', requireEmbeddedSession, asyncHan
       },
       sessionToken,
     });
-    res.json(result);
+    res.json({ ...result, job: capJobSnapshots(result.job) });
   } catch (err) {
     sendApiError(res, err);
   }
@@ -2465,7 +2522,7 @@ app.post('/api/discounts', requireEmbeddedSession, asyncHandler(async (req, res)
           return;
         }
         const existing = isLive
-          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          ? await fetchShopifyAutoDiscounts(shop, accessToken, { activeOnly: true })
           : await store.getDemoDiscounts();
         const activeCount = existing.filter((d) => d.status !== 'EXPIRED').length;
         if (activeCount >= limits.maxAutoDiscounts) {
@@ -2530,7 +2587,7 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
       const plan = normalizePlan(session?.plan);
       const limits = PLAN_LIMITS[plan];
       const existing = isLive
-        ? await fetchShopifyAutoDiscounts(shop, accessToken)
+        ? await fetchShopifyAutoDiscounts(shop, accessToken, { activeOnly: true })
         : await store.getDemoDiscounts();
       const target = existing.find((d) => d.id === id);
       const activeOtherCount = existing.filter(

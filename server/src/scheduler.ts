@@ -82,6 +82,126 @@ const DEMO_LOCATIONS: ShopifyLocation[] = [
   { id: 'gid://shopify/Location/7002', name: 'SoHo Flagship Store', isActive: true },
 ];
 
+const OMNIBUS_PRICE_JOB_KINDS = new Set<PriceJob['kind']>([
+  'price',
+  'flash_sale',
+  'csv_import',
+  'market_price',
+]);
+
+// Diff exact tag strings so case-only replacements emit both remove(oldCase) and add(newCase).
+function diffProductTags(
+  fromTags: readonly string[],
+  toTags: readonly string[],
+): { add: string[]; remove: string[] } {
+  const fromExact = new Set(fromTags);
+  const toExact = new Set(toTags);
+  return {
+    add: toTags.filter((t) => !fromExact.has(t)),
+    remove: fromTags.filter((t) => !toExact.has(t)),
+  };
+}
+
+function applyPartialTagMutations(
+  startTags: readonly string[],
+  entry: { added: ReadonlySet<string>; removed: ReadonlySet<string> },
+): string[] {
+  const out = startTags.filter((t) => !entry.removed.has(t));
+  const outExact = new Set(out);
+  for (const t of entry.added) {
+    if (!outExact.has(t)) {
+      out.push(t);
+      outExact.add(t);
+    }
+  }
+  return out;
+}
+
+function computePriceSnapshotsWithStacking(
+  targets: readonly ProductVariant[],
+  rule: PriceRule,
+  currencyCode: string,
+  stackContext: {
+    discounts: StoreDiscount[];
+    collectionMembership: CollectionMembershipMap;
+  } | null,
+): SnapshotItem[] {
+  return targets.map((v) => {
+    const baseDiff = computePriceChange(v, rule, currencyCode);
+    if (!stackContext || !rule.marginFloorPct || baseDiff.newCost === null) {
+      return baseDiff;
+    }
+    const audit = evaluateVariantWithDiscounts(
+      v,
+      stackContext.discounts,
+      {
+        feePct: rule.paymentFeePct ?? 0,
+        fixedFee: (rule.paymentFeeFixed ?? 0) + (rule.shippingCost ?? 0),
+        shippingCost: 0,
+        minMarginPct: rule.marginFloorPct,
+        includeScheduled: false,
+        rounding: 'none',
+      },
+      currencyCode,
+      stackContext.collectionMembership,
+      baseDiff.unclampedPrice ?? baseDiff.newPrice,
+      baseDiff.newCost,
+    );
+    const unclamped = baseDiff.unclampedPrice ?? baseDiff.newPrice;
+    if (audit.recommendedSafePrice === null) {
+      return {
+        ...baseDiff,
+        newPrice: v.price,
+        newCompareAt: v.compareAtPrice,
+        newCost: v.unitCost,
+        guardrail: 'skipped' as const,
+      };
+    }
+    if (unclamped >= audit.recommendedSafePrice - 1e-6) {
+      return baseDiff;
+    }
+    if ((rule.marginFloorMode ?? 'clamp') === 'skip') {
+      return {
+        ...baseDiff,
+        newPrice: v.price,
+        newCompareAt: v.compareAtPrice,
+        newCost: v.unitCost,
+        guardrail: 'skipped' as const,
+      };
+    }
+    const clampedPrice = clampToCharmFloor(
+      audit.recommendedSafePrice,
+      rule.rounding,
+      currencyCode,
+    );
+    const newCompareAt = normalizeCompareAt(
+      rule.compareAtMode === 'move_current'
+        ? v.price > clampedPrice
+          ? v.price
+          : v.compareAtPrice
+        : rule.compareAtMode === 'clear'
+          ? null
+          : rule.compareAtMode === 'add_pct'
+            ? clampToCharmFloor(
+                clampedPrice * (1 + (rule.compareAtPct ?? 25) / 100),
+                rule.rounding,
+                currencyCode,
+              )
+            : v.compareAtPrice,
+      clampedPrice,
+      rule.compareAtMode,
+      rule.rounding,
+      currencyCode,
+    );
+    return {
+      ...baseDiff,
+      newPrice: clampedPrice,
+      newCompareAt,
+      guardrail: 'clamped' as const,
+    };
+  });
+}
+
 function sanitizeFilterForConfig(filter?: FilterSpec): Partial<FilterSpec> | undefined {
   if (!filter || typeof filter !== 'object') return undefined;
   const out: Partial<FilterSpec> = {};
@@ -640,6 +760,20 @@ export async function applySafeFloorPricesJob(
   };
   await store.createJob(job, limits.snapshotRetentionDays);
   await pruneShopSnapshots(store, params.shop);
+  if (snapshots.length > 0) {
+    const skuByVariantId = new Map(variants.map((v) => [v.id, v.sku]));
+    await safeRecordOmnibusObservations(
+      store,
+      params.shop,
+      extractOmnibusObservations(snapshots, {
+        source: 'bulk_edit',
+        direction: 'apply',
+        currency: currencyCode,
+        recordedAt: job.createdAt,
+        skuByVariantId,
+      }),
+    );
+  }
   return { job, appliedCount: snapshots.length, skippedCount };
 }
 
@@ -715,80 +849,12 @@ export async function applyBulkPriceJob(
     );
   }
 
-  const pendingSnapshots = pendingTargets.map((v) => {
-    const baseDiff = computePriceChange(v, params.rule, currencyCode);
-    if (!stackContext || !params.rule.marginFloorPct || baseDiff.newCost === null) {
-      return baseDiff;
-    }
-    const audit = evaluateVariantWithDiscounts(
-      v,
-      stackContext.discounts,
-      {
-        feePct: params.rule.paymentFeePct ?? 0,
-        fixedFee: (params.rule.paymentFeeFixed ?? 0) + (params.rule.shippingCost ?? 0),
-        shippingCost: 0,
-        minMarginPct: params.rule.marginFloorPct,
-        includeScheduled: false,
-        rounding: 'none',
-      },
-      currencyCode,
-      stackContext.collectionMembership,
-      baseDiff.unclampedPrice ?? baseDiff.newPrice,
-      baseDiff.newCost,
-    );
-    const unclamped = baseDiff.unclampedPrice ?? baseDiff.newPrice;
-    if (audit.recommendedSafePrice === null) {
-      return {
-        ...baseDiff,
-        newPrice: v.price,
-        newCompareAt: v.compareAtPrice,
-        newCost: v.unitCost,
-        guardrail: 'skipped' as const,
-      };
-    }
-    if (unclamped >= audit.recommendedSafePrice - 1e-6) {
-      return baseDiff;
-    }
-    if ((params.rule.marginFloorMode ?? 'clamp') === 'skip') {
-      return {
-        ...baseDiff,
-        newPrice: v.price,
-        newCompareAt: v.compareAtPrice,
-        newCost: v.unitCost,
-        guardrail: 'skipped' as const,
-      };
-    }
-    const clampedPrice = clampToCharmFloor(
-      audit.recommendedSafePrice,
-      params.rule.rounding,
-      currencyCode,
-    );
-    const newCompareAt = normalizeCompareAt(
-      params.rule.compareAtMode === 'move_current'
-        ? v.price > clampedPrice
-          ? v.price
-          : v.compareAtPrice
-        : params.rule.compareAtMode === 'clear'
-          ? null
-          : params.rule.compareAtMode === 'add_pct'
-            ? clampToCharmFloor(
-                clampedPrice * (1 + (params.rule.compareAtPct ?? 25) / 100),
-                params.rule.rounding,
-                currencyCode,
-              )
-            : v.compareAtPrice,
-      clampedPrice,
-      params.rule.compareAtMode,
-      params.rule.rounding,
-      currencyCode,
-    );
-    return {
-      ...baseDiff,
-      newPrice: clampedPrice,
-      newCompareAt,
-      guardrail: 'clamped' as const,
-    };
-  });
+  const pendingSnapshots = computePriceSnapshotsWithStacking(
+    pendingTargets,
+    params.rule,
+    currencyCode,
+    stackContext,
+  );
   const quota = await reserveJobQuota(store, params.shop, pendingSnapshots.length, targets.length);
 
   if (pendingSnapshots.length > 0) {
@@ -940,7 +1006,7 @@ export async function applyMarketPriceJob(
   ]);
   const market = markets.find((m) => m.priceListId === params.priceListId);
   if (!market) {
-    throw new Error('Selected market price list was not found');
+    throw new ValidationError('Selected market price list was not found');
   }
 
   const targets = filterVariants(variants, params.filter);
@@ -955,8 +1021,9 @@ export async function applyMarketPriceJob(
       ? rawSnapshots
       : rawSnapshots.filter((s) => !(s.fxUnavailable && s.guardrail === 'skipped'));
   if (params.rule.mode === 'apply' && rawSnapshots.length > 0 && snapshots.length === 0) {
-    throw new Error(
+    throw new ValidationError(
       `Cannot apply a relative rule to ${market.title} (${market.currencyCode}) without existing market prices from Shopify. Use "Set fixed price" in ${market.currencyCode} instead.`,
+      422,
     );
   }
   const quota = await reserveJobQuota(store, params.shop, snapshots.length, targets.length);
@@ -1124,12 +1191,11 @@ export async function applyBulkTagJob(
     for (const s of snapshots) {
       if (seenProduct.has(s.productId)) continue;
       seenProduct.add(s.productId);
-      const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
-      const nextLower = new Set(s.newTags.map((t) => t.toLowerCase()));
+      const { add, remove } = diffProductTags(s.prevTags, s.newTags);
       productChanges.push({
         productId: s.productId,
-        add: s.newTags.filter((t) => !prevLower.has(t.toLowerCase())),
-        remove: s.prevTags.filter((t) => !nextLower.has(t.toLowerCase())),
+        add,
+        remove,
       });
     }
     const productMutations = new Map<string, { added: Set<string>; removed: Set<string> }>();
@@ -1149,15 +1215,7 @@ export async function applyBulkTagJob(
         for (const s of snapshots) {
           const entry = productMutations.get(s.productId);
           if (!entry) continue;
-          const removedLower = new Set(Array.from(entry.removed).map((t) => t.toLowerCase()));
-          const actualTags = s.prevTags.filter((t) => !removedLower.has(t.toLowerCase()));
-          const actualLower = new Set(actualTags.map((t) => t.toLowerCase()));
-          for (const t of entry.added) {
-            if (!actualLower.has(t.toLowerCase())) {
-              actualTags.push(t);
-              actualLower.add(t.toLowerCase());
-            }
-          }
+          const actualTags = applyPartialTagMutations(s.prevTags, entry);
           partialSnapshots.push({ ...s, newTags: actualTags });
         }
       }
@@ -1282,10 +1340,7 @@ export async function applyCsvImportJob(
       const tagChanges: Array<{ productId: string; add: string[]; remove: string[] }> = [];
       for (const s of snapshots) {
         if (seenTagProducts.has(s.productId)) continue;
-        const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
-        const nextLower = new Set(s.newTags.map((t) => t.toLowerCase()));
-        const add = s.newTags.filter((t) => !prevLower.has(t.toLowerCase()));
-        const remove = s.prevTags.filter((t) => !nextLower.has(t.toLowerCase()));
+        const { add, remove } = diffProductTags(s.prevTags, s.newTags);
         if (add.length > 0 || remove.length > 0) {
           seenTagProducts.add(s.productId);
           tagChanges.push({ productId: s.productId, add, remove });
@@ -1339,15 +1394,7 @@ export async function applyCsvImportJob(
         if (!priceDone && !costDone && !tagEntry && !catalogDone) continue;
         let actualTags = s.prevTags;
         if (tagEntry) {
-          const removedLower = new Set(Array.from(tagEntry.removed).map((t) => t.toLowerCase()));
-          actualTags = s.prevTags.filter((t) => !removedLower.has(t.toLowerCase()));
-          const actualLower = new Set(actualTags.map((t) => t.toLowerCase()));
-          for (const t of tagEntry.added) {
-            if (!actualLower.has(t.toLowerCase())) {
-              actualTags.push(t);
-              actualLower.add(t.toLowerCase());
-            }
-          }
+          actualTags = applyPartialTagMutations(s.prevTags, tagEntry);
         }
         partialSnapshots.push({
           ...s,
@@ -1442,6 +1489,23 @@ export async function applyCsvImportJob(
   };
   await store.createJob(job, limits.snapshotRetentionDays);
   await pruneShopSnapshots(store, params.shop);
+  const priceSnapshots = snapshots.filter(
+    (s) => s.newPrice !== s.prevPrice || s.newCompareAt !== s.prevCompareAt,
+  );
+  if (priceSnapshots.length > 0) {
+    const skuByVariantId = new Map(variants.map((v) => [v.id, v.sku]));
+    await safeRecordOmnibusObservations(
+      store,
+      params.shop,
+      extractOmnibusObservations(priceSnapshots, {
+        source: 'bulk_edit',
+        direction: 'apply',
+        currency: currencyCode,
+        recordedAt: job.createdAt,
+        skuByVariantId,
+      }),
+    );
+  }
   return job;
 }
 
@@ -1661,17 +1725,20 @@ export async function applyBulkInventoryJob(
   }
 
   const snapshots = targets
-    .filter((v) => !connected || Boolean(v.inventoryItemId))
+    .filter((v) => !connected || (Boolean(v.inventoryItemId) && locationLevels.has(v.inventoryItemId!)))
     .map((v) => {
-      const currentQty =
-        v.inventoryItemId && locationLevels.has(v.inventoryItemId)
-          ? locationLevels.get(v.inventoryItemId)!
-          : (v.inventoryQuantity ?? 0);
+      const currentQty = connected
+        ? locationLevels.get(v.inventoryItemId!)!
+        : (v.inventoryQuantity ?? 0);
       return computeInventoryChange(v, params.rule, params.locationId, locationName, currentQty);
     });
 
   if (snapshots.length === 0) {
-    throw new ValidationError('Selected variants do not have tracked Shopify inventory items.');
+    throw new ValidationError(
+      connected
+        ? 'None of the selected variants are stocked at the selected location.'
+        : 'Selected variants do not have tracked Shopify inventory items.',
+    );
   }
 
   const quota = await reserveJobQuota(store, params.shop, snapshots.length, targets.length);
@@ -1789,57 +1856,55 @@ export async function getProductHistoryForShop(
   const entries: ProductHistoryEntry[] = [];
   let truncated = false;
 
-  for (let i = 0; i < jobs.length; i += 5) {
-    const batch = jobs.slice(i, i + 5);
-    const fullJobs = await Promise.all(batch.map((j) => store.getJob(shop, j.id)));
-    for (const full of fullJobs) {
-      if (!full || full.snapshots.length === 0) continue;
-      for (const s of full.snapshots) {
-        if (productIdFilter && s.productId !== productIdFilter) continue;
-        if (query) {
-          const hay = `${s.productTitle} ${s.variantTitle} ${s.productId} ${s.variantId} ${full.title}`.toLowerCase();
-          if (!hay.includes(query)) continue;
-        }
-        entries.push({
-          jobId: full.id,
-          jobTitle: full.title,
-          jobKind: full.kind,
-          jobStatus: full.status,
-          ruleSummary: full.ruleSummary,
-          createdAt: full.createdAt,
-          revertedAt: full.revertedAt,
-          currencyCode: full.marketMeta?.currencyCode,
-          hasConfig: Boolean(full.config),
-          ...(full.config ? { config: full.config } : {}),
-          productId: s.productId,
-          variantId: s.variantId,
-          productTitle: s.productTitle,
-          variantTitle: s.variantTitle,
-          prevPrice: s.prevPrice,
-          newPrice: s.newPrice,
-          prevCompareAt: s.prevCompareAt,
-          newCompareAt: s.newCompareAt,
-          prevCost: s.prevCost,
-          newCost: s.newCost,
-          prevTags: s.prevTags,
-          newTags: s.newTags,
-          ...(s.guardrail ? { guardrail: s.guardrail } : {}),
-          ...(s.prevTitle !== undefined ? { prevTitle: s.prevTitle } : {}),
-          ...(s.newTitle !== undefined ? { newTitle: s.newTitle } : {}),
-          ...(s.prevStatus !== undefined ? { prevStatus: s.prevStatus } : {}),
-          ...(s.newStatus !== undefined ? { newStatus: s.newStatus } : {}),
-          ...(s.prevVendor !== undefined ? { prevVendor: s.prevVendor } : {}),
-          ...(s.newVendor !== undefined ? { newVendor: s.newVendor } : {}),
-          ...(s.prevProductType !== undefined ? { prevProductType: s.prevProductType } : {}),
-          ...(s.newProductType !== undefined ? { newProductType: s.newProductType } : {}),
-          ...(s.locationName !== undefined ? { locationName: s.locationName } : {}),
-          ...(s.prevInventory !== undefined ? { prevInventory: s.prevInventory } : {}),
-          ...(s.newInventory !== undefined ? { newInventory: s.newInventory } : {}),
-        });
-        if (entries.length >= maxLimit) {
-          truncated = true;
-          return { entries, scannedJobs: jobs.length, truncated };
-        }
+  // Iterate sequentially so at most one decompressed job snapshot is in memory at a time.
+  for (const meta of jobs) {
+    const full = await store.getJob(shop, meta.id);
+    if (!full || full.snapshots.length === 0) continue;
+    for (const s of full.snapshots) {
+      if (productIdFilter && s.productId !== productIdFilter) continue;
+      if (query) {
+        const hay = `${s.productTitle} ${s.variantTitle} ${s.productId} ${s.variantId} ${full.title}`.toLowerCase();
+        if (!hay.includes(query)) continue;
+      }
+      entries.push({
+        jobId: full.id,
+        jobTitle: full.title,
+        jobKind: full.kind,
+        jobStatus: full.status,
+        ruleSummary: full.ruleSummary,
+        createdAt: full.createdAt,
+        revertedAt: full.revertedAt,
+        currencyCode: full.marketMeta?.currencyCode,
+        hasConfig: Boolean(full.config),
+        ...(full.config ? { config: full.config } : {}),
+        productId: s.productId,
+        variantId: s.variantId,
+        productTitle: s.productTitle,
+        variantTitle: s.variantTitle,
+        prevPrice: s.prevPrice,
+        newPrice: s.newPrice,
+        prevCompareAt: s.prevCompareAt,
+        newCompareAt: s.newCompareAt,
+        prevCost: s.prevCost,
+        newCost: s.newCost,
+        prevTags: s.prevTags,
+        newTags: s.newTags,
+        ...(s.guardrail ? { guardrail: s.guardrail } : {}),
+        ...(s.prevTitle !== undefined ? { prevTitle: s.prevTitle } : {}),
+        ...(s.newTitle !== undefined ? { newTitle: s.newTitle } : {}),
+        ...(s.prevStatus !== undefined ? { prevStatus: s.prevStatus } : {}),
+        ...(s.newStatus !== undefined ? { newStatus: s.newStatus } : {}),
+        ...(s.prevVendor !== undefined ? { prevVendor: s.prevVendor } : {}),
+        ...(s.newVendor !== undefined ? { newVendor: s.newVendor } : {}),
+        ...(s.prevProductType !== undefined ? { prevProductType: s.prevProductType } : {}),
+        ...(s.newProductType !== undefined ? { newProductType: s.newProductType } : {}),
+        ...(s.locationName !== undefined ? { locationName: s.locationName } : {}),
+        ...(s.prevInventory !== undefined ? { prevInventory: s.prevInventory } : {}),
+        ...(s.newInventory !== undefined ? { newInventory: s.newInventory } : {}),
+      });
+      if (entries.length >= maxLimit) {
+        truncated = true;
+        return { entries, scannedJobs: jobs.length, truncated };
       }
     }
   }
@@ -1866,7 +1931,10 @@ export async function revertJob(
 
   try {
     if (job.affectedCount > 0 && (!job.hasSnapshot || job.snapshots.length === 0)) {
-      throw new Error('Rollback snapshot has expired and is no longer available for this job');
+      throw new ValidationError(
+        'Rollback snapshot has expired and is no longer available for this job',
+        422,
+      );
     }
 
     if (isPlanEnforced() && !options?.skipMonthlyQuota) {
@@ -2118,10 +2186,7 @@ export async function revertJob(
             const tagRevertChanges: Array<{ productId: string; add: string[]; remove: string[] }> = [];
             for (const s of liveSnapshots) {
               if (!liveProductIds.has(s.productId) || seenTagProd.has(s.productId)) continue;
-              const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
-              const newLower = new Set(s.newTags.map((t) => t.toLowerCase()));
-              const add = s.prevTags.filter((t) => !newLower.has(t.toLowerCase()));
-              const remove = s.newTags.filter((t) => !prevLower.has(t.toLowerCase()));
+              const { add, remove } = diffProductTags(s.newTags, s.prevTags);
               if (add.length > 0 || remove.length > 0) {
                 seenTagProd.add(s.productId);
                 tagRevertChanges.push({ productId: s.productId, add, remove });
@@ -2176,15 +2241,7 @@ export async function revertJob(
                   const tagEntry = tagMutations.get(s.productId);
                   let curTags = s.newTags;
                   if (tagEntry) {
-                    const removedLower = new Set(Array.from(tagEntry.removed).map((t) => t.toLowerCase()));
-                    curTags = s.newTags.filter((t) => !removedLower.has(t.toLowerCase()));
-                    const curLower = new Set(curTags.map((t) => t.toLowerCase()));
-                    for (const t of tagEntry.added) {
-                      if (!curLower.has(t.toLowerCase())) {
-                        curTags.push(t);
-                        curLower.add(t.toLowerCase());
-                      }
-                    }
+                    curTags = applyPartialTagMutations(s.newTags, tagEntry);
                   }
                   return {
                     ...s,
@@ -2197,11 +2254,8 @@ export async function revertJob(
                   };
                 })
                 .filter((s) => {
-                  const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
-                  const curLower = new Set(s.newTags.map((t) => t.toLowerCase()));
-                  const tagsRemain =
-                    s.prevTags.some((t) => !curLower.has(t.toLowerCase())) ||
-                    s.newTags.some((t) => !prevLower.has(t.toLowerCase()));
+                  const tagDiff = diffProductTags(s.newTags, s.prevTags);
+                  const tagsRemain = tagDiff.add.length > 0 || tagDiff.remove.length > 0;
                   return (
                     s.newPrice !== s.prevPrice ||
                     s.newCompareAt !== s.prevCompareAt ||
@@ -2230,12 +2284,11 @@ export async function revertJob(
           for (const s of liveSnapshots) {
             if (seen.has(s.productId)) continue;
             seen.add(s.productId);
-            const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
-            const newLower = new Set(s.newTags.map((t) => t.toLowerCase()));
+            const { add, remove } = diffProductTags(s.newTags, s.prevTags);
             changes.push({
               productId: s.productId,
-              add: s.prevTags.filter((t) => !newLower.has(t.toLowerCase())),
-              remove: s.newTags.filter((t) => !prevLower.has(t.toLowerCase())),
+              add,
+              remove,
             });
           }
           const productMutations = new Map<string, { added: Set<string>; removed: Set<string> }>();
@@ -2259,24 +2312,12 @@ export async function revertJob(
                 .map((s) => {
                   const entry = productMutations.get(s.productId);
                   if (!entry) return s;
-                  const removedLower = new Set(Array.from(entry.removed).map((t) => t.toLowerCase()));
-                  const currentTags = s.newTags.filter((t) => !removedLower.has(t.toLowerCase()));
-                  const currentLower = new Set(currentTags.map((t) => t.toLowerCase()));
-                  for (const t of entry.added) {
-                    if (!currentLower.has(t.toLowerCase())) {
-                      currentTags.push(t);
-                      currentLower.add(t.toLowerCase());
-                    }
-                  }
+                  const currentTags = applyPartialTagMutations(s.newTags, entry);
                   return { ...s, newTags: currentTags };
                 })
                 .filter((s) => {
-                  const prevLower = new Set(s.prevTags.map((t) => t.toLowerCase()));
-                  const curLower = new Set(s.newTags.map((t) => t.toLowerCase()));
-                  return (
-                    s.prevTags.some((t) => !curLower.has(t.toLowerCase())) ||
-                    s.newTags.some((t) => !prevLower.has(t.toLowerCase()))
-                  );
+                  const diff = diffProductTags(s.newTags, s.prevTags);
+                  return diff.add.length > 0 || diff.remove.length > 0;
                 });
               if (remainingSnapshots.length > 0) {
                 await store
@@ -2443,7 +2484,7 @@ export async function revertJob(
     await store.markJobReverted(job.shop, job.id, revertedAt);
     reservedRevertMonth = null;
     await pruneShopSnapshots(store, job.shop);
-    if (job.kind !== 'tags' && job.snapshots.length > 0) {
+    if (OMNIBUS_PRICE_JOB_KINDS.has(job.kind) && job.snapshots.length > 0) {
       await safeRecordOmnibusObservations(
         store,
         job.shop,
@@ -2453,6 +2494,7 @@ export async function revertJob(
           currency: revertCurrency,
           recordedAt: revertedAt,
           skuByVariantId: revertSkuByVariantId,
+          jobKind: job.kind,
         }),
       );
     }
@@ -2685,10 +2727,9 @@ export async function syncActiveSchedulesForShop(
   shop: string,
   sessionToken?: string,
 ): Promise<number> {
-  if (isPlanEnforced()) {
-    const limits = await getShopLimits(store, shop);
-    if (!limits.allowNewProductSync) return 0;
-  }
+  const enforced = isPlanEnforced();
+  const limits = await getShopLimits(store, shop);
+  if (enforced && !limits.allowNewProductSync) return 0;
   const sales = await store.listSchedules(shop);
   const activeSyncSales = sales.filter(
     (s) => s.status === 'active' && Boolean(s.syncNewProducts) && Boolean(s.jobId),
@@ -2699,6 +2740,13 @@ export async function syncActiveSchedulesForShop(
   let workingVariants = variants;
   let demoChanged = false;
   let totalSynced = 0;
+  let cachedStackContext:
+    | {
+        discounts: StoreDiscount[];
+        collectionMembership: CollectionMembershipMap;
+      }
+    | null
+    | undefined;
 
   for (const sale of activeSyncSales) {
     const leaseToken = crypto.randomBytes(12).toString('hex');
@@ -2714,6 +2762,14 @@ export async function syncActiveSchedulesForShop(
       if (!current || !current.jobId || !current.syncNewProducts) {
         continue;
       }
+      if (
+        enforced &&
+        current.rule.unitCostOp &&
+        current.rule.unitCostOp !== 'keep' &&
+        !limits.allowCostEditor
+      ) {
+        throw new PlanLimitError('Unit cost editing requires Inkbevel Bulk Editor Scale.');
+      }
       const job = await store.getJob(shop, current.jobId);
       if (!job || job.status !== 'applied') continue;
 
@@ -2724,7 +2780,33 @@ export async function syncActiveSchedulesForShop(
       }).filter((v) => !existingIds.has(v.id));
       if (newTargets.length === 0) continue;
 
-      const newSnapshots = newTargets.map((v) => computePriceChange(v, current.rule, currencyCode));
+      let stackContext: {
+        discounts: StoreDiscount[];
+        collectionMembership: CollectionMembershipMap;
+      } | null = null;
+      if (
+        current.rule.includeDiscountStacking &&
+        current.rule.marginFloorPct !== undefined &&
+        current.rule.marginFloorPct !== null &&
+        current.rule.marginFloorPct > 0
+      ) {
+        if (cachedStackContext === undefined) {
+          cachedStackContext = await getMarginAuditDiscountsForShop(
+            store,
+            shop,
+            sessionToken,
+            currencyCode,
+          );
+        }
+        stackContext = cachedStackContext;
+      }
+
+      const newSnapshots = computePriceSnapshotsWithStacking(
+        newTargets,
+        current.rule,
+        currencyCode,
+        stackContext,
+      );
       const quota = await reserveJobQuota(
         store,
         shop,

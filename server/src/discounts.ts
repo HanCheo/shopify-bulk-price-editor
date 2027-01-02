@@ -394,10 +394,11 @@ async function resolveShopifyCollectionIds(
 export async function fetchShopifyAutoDiscounts(
   shop: string,
   accessToken: string,
+  options?: { activeOnly?: boolean },
 ): Promise<AutoDiscount[]> {
   const query = `
-    query FetchStoreDiscounts($cursor: String) {
-      discountNodes(first: 50, after: $cursor) {
+    query FetchStoreDiscounts($cursor: String, $query: String) {
+      discountNodes(first: 50, after: $cursor, query: $query) {
         pageInfo {
           hasNextPage
           endCursor
@@ -420,28 +421,40 @@ export async function fetchShopifyAutoDiscounts(
   }
 
   const out: AutoDiscount[] = [];
-  let cursor: string | null = null;
-  let pages = 0;
+  const seenIds = new Set<string>();
 
-  try {
+  const fetchFiltered = async (filterQuery: string, maxPages: number) => {
+    let cursor: string | null = null;
+    let pages = 0;
     do {
       const data: DiscountsQuery = await shopifyGraphql<DiscountsQuery>(
         shop,
         accessToken,
         query,
-        { cursor },
+        { cursor, query: filterQuery },
       );
       for (const node of data.discountNodes.nodes) {
-        if (!node.discount) continue;
+        if (!node.discount || seenIds.has(node.id)) continue;
         const mapped = mapDiscountNode(node.id, node.discount, shop);
-        if (mapped) out.push(mapped);
+        if (mapped) {
+          seenIds.add(node.id);
+          out.push(mapped);
+        }
       }
       pages += 1;
       cursor =
-        pages < 5 && data.discountNodes.pageInfo.hasNextPage
+        pages < maxPages && data.discountNodes.pageInfo.hasNextPage
           ? data.discountNodes.pageInfo.endCursor
           : null;
     } while (cursor);
+  };
+
+  try {
+    // Always fetch active/scheduled discounts first so expired history never truncates live caps.
+    await fetchFiltered('status:active OR status:scheduled', 20);
+    if (!options?.activeOnly) {
+      await fetchFiltered('status:expired', 4);
+    }
   } catch (err) {
     const missing = detectMissingScope(err, 'read_discounts');
     if (missing) throw missing;
@@ -605,8 +618,9 @@ export async function createShopifyDiscount(
         });
         const payload = res.discountCodeBxgyCreate;
         if (payload.userErrors.length > 0 || !payload.codeDiscountNode) {
-          throw new Error(
+          throw new ValidationError(
             payload.userErrors.map((e) => e.message).join('; ') || 'Discount creation failed',
+            422,
           );
         }
         const mapped = payload.codeDiscountNode.codeDiscount
@@ -666,8 +680,9 @@ export async function createShopifyDiscount(
       });
       const payload = res.discountAutomaticBxgyCreate;
       if (payload.userErrors.length > 0 || !payload.automaticDiscountNode) {
-        throw new Error(
+        throw new ValidationError(
           payload.userErrors.map((e) => e.message).join('; ') || 'Discount creation failed',
+          422,
         );
       }
       const mapped = payload.automaticDiscountNode.automaticDiscount
@@ -746,8 +761,9 @@ export async function createShopifyDiscount(
       });
       const payload = res.discountCodeBasicCreate;
       if (payload.userErrors.length > 0 || !payload.codeDiscountNode) {
-        throw new Error(
+        throw new ValidationError(
           payload.userErrors.map((e) => e.message).join('; ') || 'Discount creation failed',
+          422,
         );
       }
       const mapped = payload.codeDiscountNode.codeDiscount
@@ -803,8 +819,9 @@ export async function createShopifyDiscount(
     });
     const payload = res.discountAutomaticBasicCreate;
     if (payload.userErrors.length > 0 || !payload.automaticDiscountNode) {
-      throw new Error(
+      throw new ValidationError(
         payload.userErrors.map((e) => e.message).join('; ') || 'Automatic discount creation failed',
+        422,
       );
     }
     const mapped = payload.automaticDiscountNode.automaticDiscount
@@ -894,7 +911,7 @@ export async function activateShopifyAutoDiscount(
     >(shop, accessToken, mutation, { id });
     const payload = isCode ? res.discountCodeActivate : res.discountAutomaticActivate;
     if (payload.userErrors.length > 0) {
-      throw new Error(payload.userErrors.map((e) => e.message).join('; '));
+      throw new ValidationError(payload.userErrors.map((e) => e.message).join('; '), 422);
     }
   } catch (err) {
     const missing = detectMissingScope(err, 'write_discounts');
@@ -931,7 +948,7 @@ export async function deactivateShopifyAutoDiscount(
     >(shop, accessToken, mutation, { id });
     const payload = isCode ? res.discountCodeDeactivate : res.discountAutomaticDeactivate;
     if (payload.userErrors.length > 0) {
-      throw new Error(payload.userErrors.map((e) => e.message).join('; '));
+      throw new ValidationError(payload.userErrors.map((e) => e.message).join('; '), 422);
     }
   } catch (err) {
     const missing = detectMissingScope(err, 'write_discounts');
@@ -970,7 +987,7 @@ export async function deleteShopifyAutoDiscount(
     >(shop, accessToken, mutation, { id });
     const payload = isCode ? res.discountCodeDelete : res.discountAutomaticDelete;
     if (payload.userErrors.length > 0) {
-      throw new Error(payload.userErrors.map((e) => e.message).join('; '));
+      throw new ValidationError(payload.userErrors.map((e) => e.message).join('; '), 422);
     }
   } catch (err) {
     const missing = detectMissingScope(err, 'write_discounts');

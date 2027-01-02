@@ -166,9 +166,9 @@ export function createDemoJobs(
   variants: ProductVariant[],
 ): PriceJob[] {
   const now = Date.now();
-  const winterTargets = variants.filter((v) => v.collections.includes('Winter')).slice(0, 6);
+  const winterTargets = variants.filter((v) => v.collections.includes('Winter Edit')).slice(0, 6);
   const bestsellerTargets = variants
-    .filter((v) => v.collections.includes('Best Sellers'))
+    .filter((v) => v.collections.includes('Bestsellers'))
     .slice(0, 5);
 
   const winterSnapshots = winterTargets.map((v) => {
@@ -226,7 +226,7 @@ export function createDemoJobs(
       createdAt: new Date(now - 6 * 3_600_000).toISOString(),
       revertedAt: null,
       config: {
-        filter: { collection: 'Winter' },
+        filter: { collection: 'Winter Edit' },
         rule: {
           op: 'decrease_pct',
           value: 15,
@@ -256,7 +256,7 @@ export function createDemoJobs(
       createdAt: new Date(now - 26 * 3_600_000).toISOString(),
       revertedAt: null,
       config: {
-        filter: { collection: 'Best Sellers' },
+        filter: { collection: 'Bestsellers' },
         tagRule: {
           op: 'add',
           tags: ['seasonal-promo'],

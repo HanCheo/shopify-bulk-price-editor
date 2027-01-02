@@ -92,6 +92,51 @@ export function computeOmnibusWindowStats(
   return { lowestPrice30d, lowestRecordedAt, observationCount };
 }
 
+function resolvePriorSaleWindow(
+  entries: readonly OmnibusPriceEntry[],
+  salePrice: number,
+  record: Pick<OmnibusLedgerRecord, 'latestPrice' | 'latestCompareAtPrice'>,
+  nowMs: number,
+): { priorEntries: readonly OmnibusPriceEntry[]; referenceMs: number } {
+  const recordInSameSale =
+    record.latestCompareAtPrice !== null &&
+    Number.isFinite(record.latestCompareAtPrice) &&
+    record.latestPrice < record.latestCompareAtPrice &&
+    Math.abs(record.latestPrice - salePrice) <= OMNIBUS_PRICE_TOLERANCE;
+
+  let cutIdx = entries.length;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (Math.abs(entry.price - salePrice) > OMNIBUS_PRICE_TOLERANCE) break;
+    if (entry.compareAtPrice !== undefined) {
+      if (
+        entry.compareAtPrice !== null &&
+        Number.isFinite(entry.compareAtPrice) &&
+        entry.compareAtPrice > 0 &&
+        entry.price < entry.compareAtPrice
+      ) {
+        cutIdx = i;
+        continue;
+      }
+      break;
+    }
+    if (recordInSameSale && (entry.source === 'bulk_edit' || entry.source === 'flash_sale')) {
+      cutIdx = i;
+      continue;
+    }
+    break;
+  }
+
+  if (cutIdx === entries.length) {
+    return { priorEntries: entries, referenceMs: nowMs };
+  }
+  const saleStartMs = Date.parse(entries[cutIdx].recordedAt);
+  return {
+    priorEntries: entries.slice(0, cutIdx),
+    referenceMs: Number.isFinite(saleStartMs) ? saleStartMs : nowMs,
+  };
+}
+
 export function mergeOmnibusObservation(
   shop: string,
   existing: OmnibusLedgerRecord | undefined,
@@ -103,9 +148,25 @@ export function mergeOmnibusObservation(
     price: obs.price,
     recordedAt: obs.recordedAt,
     source: obs.source,
+    compareAtPrice: obs.compareAtPrice,
   };
   const mergedEntries = pruneOmnibusEntries([...(existing?.entries ?? []), nextEntry], nowMs);
-  const stats = computeOmnibusWindowStats(mergedEntries, nowMs);
+  const isSale =
+    obs.compareAtPrice !== null &&
+    Number.isFinite(obs.compareAtPrice) &&
+    obs.compareAtPrice > 0 &&
+    obs.price < obs.compareAtPrice;
+  const stats = isSale
+    ? (() => {
+        const { priorEntries, referenceMs } = resolvePriorSaleWindow(
+          mergedEntries,
+          obs.price,
+          { latestPrice: obs.price, latestCompareAtPrice: obs.compareAtPrice },
+          nowMs,
+        );
+        return computeOmnibusWindowStats(priorEntries, referenceMs);
+      })()
+    : computeOmnibusWindowStats(mergedEntries, nowMs);
 
   return {
     shop,
@@ -143,12 +204,22 @@ export function evaluateOmnibusCompliance(
       ? input.compareAtPrice
       : null;
 
-  const stats = record
-    ? computeOmnibusWindowStats(record.entries, nowMs)
-    : { lowestPrice30d: null, lowestRecordedAt: null, observationCount: 0 };
-
   const hasSale =
     compareAtPrice !== null && compareAtPrice > 0 && Number.isFinite(input.price) && input.price < compareAtPrice;
+
+  const stats = record
+    ? hasSale
+      ? (() => {
+          const { priorEntries, referenceMs } = resolvePriorSaleWindow(
+            record.entries,
+            input.price,
+            record,
+            nowMs,
+          );
+          return computeOmnibusWindowStats(priorEntries, referenceMs);
+        })()
+      : computeOmnibusWindowStats(record.entries, nowMs)
+    : { lowestPrice30d: null, lowestRecordedAt: null, observationCount: 0 };
 
   if (!hasSale) {
     return {
@@ -298,20 +369,25 @@ export function checkOmnibusItems(
     }
   }
 
+  const normalizedDefault = normalizeOmnibusCurrency(defaultCurrency);
   let violationCount = 0;
   const results = items.map((item) => {
     const requestedCurrency = item.currency ? normalizeOmnibusCurrency(item.currency) : null;
+    const effectiveCurrency =
+      requestedCurrency && requestedCurrency !== 'DEFAULT'
+        ? requestedCurrency
+        : normalizedDefault;
+    // Never fall back to an unrelated currency's ledger entries on cross-currency checks.
     const record =
-      (requestedCurrency ? byKey.get(omnibusRecordKey(item.variantId, requestedCurrency)) : undefined) ??
-      byKey.get(omnibusRecordKey(item.variantId, defaultCurrency)) ??
-      byKey.get(omnibusRecordKey(item.variantId, 'DEFAULT')) ??
-      byVariant.get(item.variantId);
+      effectiveCurrency !== 'DEFAULT'
+        ? byKey.get(omnibusRecordKey(item.variantId, effectiveCurrency))
+        : (byKey.get(omnibusRecordKey(item.variantId, 'DEFAULT')) ?? byVariant.get(item.variantId));
     const evaluated = evaluateOmnibusCompliance(
       {
         variantId: item.variantId,
         price: item.price,
         compareAtPrice: item.compareAtPrice ?? null,
-        currency: requestedCurrency ?? record?.currency ?? defaultCurrency,
+        currency: effectiveCurrency !== 'DEFAULT' ? effectiveCurrency : (record?.currency ?? 'DEFAULT'),
       },
       record,
       nowMs,
@@ -374,6 +450,7 @@ export async function safeRecordOmnibusObservations(
 export function buildOmnibusMetafieldsSetInputs(
   records: readonly OmnibusLedgerViewRecord[],
   nowIso = new Date().toISOString(),
+  preferredCurrency?: string,
 ): Array<{
   ownerId: string;
   namespace: string;
@@ -381,21 +458,34 @@ export function buildOmnibusMetafieldsSetInputs(
   type: 'json';
   value: string;
 }> {
-  return records
-    .filter((r) => r.lowestPrice30d !== null && Number.isFinite(r.lowestPrice30d))
-    .map((r) => ({
-      ownerId: r.variantId,
-      namespace: OMNIBUS_METAFIELD_NAMESPACE,
-      key: OMNIBUS_METAFIELD_KEY,
-      type: 'json' as const,
-      value: JSON.stringify({
-        lowestPrice30d: r.lowestPrice30d,
-        currency: r.currency,
-        recordedAt: r.lowestRecordedAt ?? nowIso,
-        compliant: r.status !== 'violation',
-        windowDays: OMNIBUS_WINDOW_DAYS,
-      }),
-    }));
+  const targetCurrency = preferredCurrency ? normalizeOmnibusCurrency(preferredCurrency) : null;
+  const byOwnerKey = new Map<string, OmnibusLedgerViewRecord>();
+  for (const r of records) {
+    if (r.lowestPrice30d === null || !Number.isFinite(r.lowestPrice30d)) continue;
+    const dedupKey = `${r.variantId}::${OMNIBUS_METAFIELD_NAMESPACE}::${OMNIBUS_METAFIELD_KEY}`;
+    const prev = byOwnerKey.get(dedupKey);
+    if (!prev) {
+      byOwnerKey.set(dedupKey, r);
+      continue;
+    }
+    if (targetCurrency && r.currency === targetCurrency && prev.currency !== targetCurrency) {
+      byOwnerKey.set(dedupKey, r);
+    }
+  }
+
+  return Array.from(byOwnerKey.values()).map((r) => ({
+    ownerId: r.variantId,
+    namespace: OMNIBUS_METAFIELD_NAMESPACE,
+    key: OMNIBUS_METAFIELD_KEY,
+    type: 'json' as const,
+    value: JSON.stringify({
+      lowestPrice30d: r.lowestPrice30d,
+      currency: r.currency,
+      recordedAt: r.lowestRecordedAt ?? nowIso,
+      compliant: r.status !== 'violation',
+      windowDays: OMNIBUS_WINDOW_DAYS,
+    }),
+  }));
 }
 
 export async function syncOmnibusMetafieldsToShopify(
@@ -403,8 +493,9 @@ export async function syncOmnibusMetafieldsToShopify(
   accessToken: string,
   records: readonly OmnibusLedgerViewRecord[],
   nowIso = new Date().toISOString(),
+  preferredCurrency?: string,
 ): Promise<OmnibusMetafieldSyncResult> {
-  const inputs = buildOmnibusMetafieldsSetInputs(records, nowIso);
+  const inputs = buildOmnibusMetafieldsSetInputs(records, nowIso, preferredCurrency);
   if (inputs.length === 0) {
     return { syncedCount: 0, batchCount: 0, userErrors: [] };
   }

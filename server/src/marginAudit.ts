@@ -24,7 +24,8 @@ import {
   type StoreDiscount,
 } from './types.js';
 
-const MAX_DISCOUNT_PAGES = 5;
+const MAX_DISCOUNT_PAGES = 10;
+const MAX_DISCOUNT_ITEM_PAGES = 5;
 const MAX_COLLECTION_PRODUCT_PAGES = 5;
 const MAX_CLASS_CANDIDATES = 10;
 const MAX_SAME_CLASS_CLIQUE = 4;
@@ -54,8 +55,14 @@ interface RawCombinesWith {
 interface RawDiscountItems {
   __typename?: string;
   allItems?: boolean;
-  products?: { nodes?: Array<{ id: string }> };
-  productVariants?: { nodes?: Array<{ id: string }> };
+  products?: {
+    pageInfo?: { hasNextPage: boolean; endCursor: string | null };
+    nodes?: Array<{ id: string }>;
+  };
+  productVariants?: {
+    pageInfo?: { hasNextPage: boolean; endCursor: string | null };
+    nodes?: Array<{ id: string }>;
+  };
   collections?: { nodes?: Array<{ id: string; title?: string }> };
 }
 
@@ -89,10 +96,12 @@ const DISCOUNT_ITEMS_FRAGMENT = `
     allItems
   }
   ... on DiscountProducts {
-    products(first: 50) {
+    products(first: 250) {
+      pageInfo { hasNextPage endCursor }
       nodes { id }
     }
-    productVariants(first: 50) {
+    productVariants(first: 250) {
+      pageInfo { hasNextPage endCursor }
       nodes { id }
     }
   }
@@ -118,7 +127,7 @@ const DISCOUNT_VALUE_FRAGMENT = `
 
 const FETCH_STORE_DISCOUNTS_QUERY = `
   query FetchMarginAuditDiscounts($cursor: String) {
-    discountNodes(first: 100, after: $cursor, query: "status:active OR status:scheduled") {
+    discountNodes(first: 50, after: $cursor, query: "status:active OR status:scheduled") {
       pageInfo {
         hasNextPage
         endCursor
@@ -515,6 +524,107 @@ async function fetchCollectionProductMemberships(
   return { byCollectionId, titleByCollectionId };
 }
 
+async function hydrateRemainingDiscountItems(
+  shop: string,
+  accessToken: string,
+  discount: StoreDiscount,
+  raw: RawDiscountUnion,
+): Promise<void> {
+  const sections: Array<{
+    field: 'customerGets' | 'customerBuys';
+    items: RawDiscountItems | null | undefined;
+  }> = [
+    { field: 'customerGets', items: raw.customerGets?.items },
+    { field: 'customerBuys', items: raw.customerBuys?.items },
+  ];
+
+  const productSet = new Set(discount.productIds);
+  const variantSet = new Set(discount.variantIds);
+
+  const pageProductsQuery = (field: 'customerGets' | 'customerBuys') => `
+    query FetchDiscountProductsPage($id: ID!, $cursor: String) {
+      discountNode(id: $id) {
+        discount {
+          ... on DiscountAutomaticBasic {
+            ${field === 'customerGets' ? `customerGets { items { ... on DiscountProducts { products(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }` : '__typename'}
+          }
+          ... on DiscountCodeBasic {
+            ${field === 'customerGets' ? `customerGets { items { ... on DiscountProducts { products(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }` : '__typename'}
+          }
+          ... on DiscountAutomaticBxgy {
+            ${field} { items { ... on DiscountProducts { products(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }
+          }
+          ... on DiscountCodeBxgy {
+            ${field} { items { ... on DiscountProducts { products(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }
+          }
+        }
+      }
+    }
+  `;
+
+  const pageVariantsQuery = (field: 'customerGets' | 'customerBuys') => `
+    query FetchDiscountVariantsPage($id: ID!, $cursor: String) {
+      discountNode(id: $id) {
+        discount {
+          ... on DiscountAutomaticBasic {
+            ${field === 'customerGets' ? `customerGets { items { ... on DiscountProducts { productVariants(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }` : '__typename'}
+          }
+          ... on DiscountCodeBasic {
+            ${field === 'customerGets' ? `customerGets { items { ... on DiscountProducts { productVariants(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }` : '__typename'}
+          }
+          ... on DiscountAutomaticBxgy {
+            ${field} { items { ... on DiscountProducts { productVariants(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }
+          }
+          ... on DiscountCodeBxgy {
+            ${field} { items { ... on DiscountProducts { productVariants(first: 250, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id } } } } }
+          }
+        }
+      }
+    }
+  `;
+
+  for (const { field, items } of sections) {
+    if (!items || items.__typename !== 'DiscountProducts') continue;
+
+    let prodCursor = items.products?.pageInfo?.hasNextPage
+      ? items.products.pageInfo.endCursor
+      : null;
+    let prodPages = 0;
+    while (prodCursor && prodPages < MAX_DISCOUNT_ITEM_PAGES) {
+      const more = await shopifyGraphql<{
+        discountNode: {
+          discount: Partial<Record<'customerGets' | 'customerBuys', { items?: RawDiscountItems }>> | null;
+        } | null;
+      }>(shop, accessToken, pageProductsQuery(field), { id: discount.id, cursor: prodCursor });
+      const page = more.discountNode?.discount?.[field]?.items?.products;
+      if (!page) break;
+      for (const n of page.nodes ?? []) productSet.add(n.id);
+      prodCursor = page.pageInfo?.hasNextPage ? page.pageInfo.endCursor : null;
+      prodPages += 1;
+    }
+
+    let varCursor = items.productVariants?.pageInfo?.hasNextPage
+      ? items.productVariants.pageInfo.endCursor
+      : null;
+    let varPages = 0;
+    while (varCursor && varPages < MAX_DISCOUNT_ITEM_PAGES) {
+      const more = await shopifyGraphql<{
+        discountNode: {
+          discount: Partial<Record<'customerGets' | 'customerBuys', { items?: RawDiscountItems }>> | null;
+        } | null;
+      }>(shop, accessToken, pageVariantsQuery(field), { id: discount.id, cursor: varCursor });
+      const page = more.discountNode?.discount?.[field]?.items?.productVariants;
+      if (!page) break;
+      for (const n of page.nodes ?? []) variantSet.add(n.id);
+      varCursor = page.pageInfo?.hasNextPage ? page.pageInfo.endCursor : null;
+      varPages += 1;
+    }
+  }
+
+  discount.productIds = Array.from(productSet);
+  discount.variantIds = Array.from(variantSet);
+}
+
 export async function fetchShopifyMarginAuditDiscounts(
   shop: string,
   accessToken: string,
@@ -530,6 +640,7 @@ export async function fetchShopifyMarginAuditDiscounts(
   const discounts: StoreDiscount[] = [];
   const collectionTitles: Record<string, string> = {};
   const referencedCollectionIds = new Set<string>();
+  const paginatedDiscounts: Array<{ discount: StoreDiscount; raw: RawDiscountUnion }> = [];
   let cursor: string | null = null;
   let pageCount = 0;
 
@@ -547,6 +658,16 @@ export async function fetchShopifyMarginAuditDiscounts(
         if (!parsed) continue;
         discounts.push(parsed);
         for (const cid of parsed.collectionIds) referencedCollectionIds.add(cid);
+        const getsItems = node.discount.customerGets?.items;
+        const buysItems = node.discount.customerBuys?.items;
+        if (
+          getsItems?.products?.pageInfo?.hasNextPage ||
+          getsItems?.productVariants?.pageInfo?.hasNextPage ||
+          buysItems?.products?.pageInfo?.hasNextPage ||
+          buysItems?.productVariants?.pageInfo?.hasNextPage
+        ) {
+          paginatedDiscounts.push({ discount: parsed, raw: node.discount });
+        }
       }
       pageCount += 1;
       cursor =
@@ -554,6 +675,10 @@ export async function fetchShopifyMarginAuditDiscounts(
           ? data.discountNodes.pageInfo.endCursor
           : null;
     } while (cursor);
+
+    for (const entry of paginatedDiscounts) {
+      await hydrateRemainingDiscountItems(shop, accessToken, entry.discount, entry.raw);
+    }
   } catch (err) {
     const missing = detectMissingScope(err, 'read_discounts');
     if (missing) throw missing;

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
+import https from 'node:https';
 import net from 'node:net';
 import { getCatalogForShop, isPlanEnforced } from './scheduler.js';
 import { normalizePlan } from './shopify.js';
@@ -33,8 +34,9 @@ export function createDefaultMarginDriftConfig(): MarginDriftConfig {
   };
 }
 
-// SSRF blocklist covering loopback, RFC1918, link-local/metadata, CGNAT, multicast, ULA, unspecified
-const BLOCKED_IP_RANGES = new net.BlockList();
+// SSRF blocklists covering loopback, RFC1918, link-local/metadata, CGNAT, multicast, ULA, unspecified.
+// Keep IPv4 and IPv6 lists separate because Node's BlockList maps IPv4 into ::ffff:0:0/96 internally.
+const BLOCKED_IPV4_RANGES = new net.BlockList();
 for (const [addr, prefix] of [
   ['0.0.0.0', 8],
   ['10.0.0.0', 8],
@@ -51,21 +53,23 @@ for (const [addr, prefix] of [
   ['224.0.0.0', 4],
   ['240.0.0.0', 4],
 ] as const) {
-  BLOCKED_IP_RANGES.addSubnet(addr, prefix, 'ipv4');
+  BLOCKED_IPV4_RANGES.addSubnet(addr, prefix, 'ipv4');
 }
+const BLOCKED_IPV6_RANGES = new net.BlockList();
 for (const [addr, prefix] of [
-  ['::', 128],
+  ['::', 96],
   ['::1', 128],
   ['::ffff:0:0', 96],
   ['64:ff9b::', 96],
   ['64:ff9b:1::', 48],
   ['100::', 64],
+  ['2001:db8::', 32],
   ['fc00::', 7],
   ['fe80::', 10],
   ['fec0::', 10],
   ['ff00::', 8],
 ] as const) {
-  BLOCKED_IP_RANGES.addSubnet(addr, prefix, 'ipv6');
+  BLOCKED_IPV6_RANGES.addSubnet(addr, prefix, 'ipv6');
 }
 
 function unwrapIpv6Literal(host: string): string {
@@ -88,12 +92,12 @@ export function isBlockedIpAddress(rawIp: string): boolean {
   const cleaned = unwrapIpv6Literal(rawIp.trim().split('%')[0]);
   const version = net.isIP(cleaned);
   if (version === 4) {
-    return BLOCKED_IP_RANGES.check(cleaned, 'ipv4');
+    return BLOCKED_IPV4_RANGES.check(cleaned, 'ipv4');
   }
   if (version === 6) {
     const mappedV4 = extractMappedIpv4(cleaned);
-    if (mappedV4 && BLOCKED_IP_RANGES.check(mappedV4, 'ipv4')) return true;
-    return BLOCKED_IP_RANGES.check(cleaned, 'ipv6');
+    if (mappedV4 && BLOCKED_IPV4_RANGES.check(mappedV4, 'ipv4')) return true;
+    return BLOCKED_IPV6_RANGES.check(cleaned, 'ipv6');
   }
   return true;
 }
@@ -120,6 +124,8 @@ function isBlockedHostname(hostname: string): boolean {
 export interface WebhookValidationResult {
   valid: boolean;
   normalizedUrl?: string;
+  resolvedAddress?: string;
+  resolvedFamily?: 4 | 6;
   reason?: string;
 }
 
@@ -157,11 +163,17 @@ export async function validateWebhookUrl(
     return { valid: false, reason: 'Webhook URL must include a valid hostname' };
   }
 
-  if (net.isIP(rawHost) !== 0) {
+  const ipVersion = net.isIP(rawHost);
+  if (ipVersion !== 0) {
     if (isBlockedIpAddress(rawHost)) {
       return { valid: false, reason: 'Webhook URL cannot target private, loopback, or metadata IP addresses' };
     }
-    return { valid: true, normalizedUrl: parsed.toString() };
+    return {
+      valid: true,
+      normalizedUrl: parsed.toString(),
+      resolvedAddress: rawHost,
+      resolvedFamily: ipVersion === 6 ? 6 : 4,
+    };
   }
 
   if (isBlockedHostname(rawHost)) {
@@ -175,6 +187,8 @@ export async function validateWebhookUrl(
     options?.lookup ??
     ((host: string) => dns.lookup(host, { all: true, verbatim: true }));
 
+  let resolvedAddress: string | undefined;
+  let resolvedFamily: 4 | 6 | undefined;
   try {
     const records = await lookupFn(rawHost);
     if (records.length === 0) {
@@ -191,13 +205,18 @@ export async function validateWebhookUrl(
         };
       }
     }
+    const primary = records[0];
+    const cleanAddr = unwrapIpv6Literal(primary.address.trim().split('%')[0]);
+    const family = primary.family === 6 || net.isIP(cleanAddr) === 6 ? 6 : 4;
+    resolvedAddress = cleanAddr;
+    resolvedFamily = family;
   } catch {
     if (options?.requireDnsResolution) {
       return { valid: false, reason: 'Unable to resolve webhook hostname via DNS' };
     }
   }
 
-  return { valid: true, normalizedUrl: parsed.toString() };
+  return { valid: true, normalizedUrl: parsed.toString(), resolvedAddress, resolvedFamily };
 }
 
 export async function validateAndNormalizeMarginDriftConfig(
@@ -298,8 +317,7 @@ export function evaluateMarginDrift(
     if (netProfit < 0) {
       lossCount += 1;
       worstUnitLoss = Math.max(worstUnitLoss, Math.abs(netProfit));
-    }
-    if (netMarginPct < config.minMarginPct) {
+    } else if (netMarginPct < config.minMarginPct) {
       belowFloorCount += 1;
     }
     if (netProfit < 0 || netMarginPct < config.minMarginPct) {
@@ -344,27 +362,73 @@ export async function dispatchMarginDriftWebhook(
     topRisks: MarginDriftRiskItem[];
   },
 ): Promise<MarginDriftWebhookStatus> {
-  // Always re-verify DNS + SSRF constraints immediately before outbound POST
+  // Resolve and validate DNS immediately before connecting, then pin the validated IP to prevent DNS-rebinding TOCTOU.
   const check = await validateWebhookUrl(webhookUrl, { requireDnsResolution: true });
-  if (!check.valid || !check.normalizedUrl) {
+  if (
+    !check.valid ||
+    !check.normalizedUrl ||
+    !check.resolvedAddress ||
+    isBlockedIpAddress(check.resolvedAddress)
+  ) {
     return 'blocked';
   }
 
-  try {
-    const res = await fetch(check.normalizedUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'Inkbevel-Margin-Drift-Guard/1.0',
+  const parsed = new URL(check.normalizedUrl);
+  const rawHost = unwrapIpv6Literal(parsed.hostname.toLowerCase());
+  const bodyBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+  const pinnedIp = check.resolvedAddress;
+  const pinnedFamily = check.resolvedFamily ?? (net.isIP(pinnedIp) === 6 ? 6 : 4);
+
+  return new Promise<MarginDriftWebhookStatus>((resolve) => {
+    let settled = false;
+    const finish = (status: MarginDriftWebhookStatus) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
+      resolve(status);
+    };
+
+    const req = https.request(
+      {
+        protocol: 'https:',
+        host: pinnedIp,
+        family: pinnedFamily,
+        port: parsed.port ? Number(parsed.port) : 443,
+        path: `${parsed.pathname}${parsed.search}`,
+        method: 'POST',
+        servername: net.isIP(rawHost) === 0 ? rawHost : undefined,
+        agent: false,
+        timeout: WEBHOOK_TIMEOUT_MS,
+        headers: {
+          Host: parsed.host,
+          'Content-Type': 'application/json',
+          'Content-Length': String(bodyBuf.byteLength),
+          'User-Agent': 'Inkbevel-Margin-Drift-Guard/1.0',
+        },
       },
-      body: JSON.stringify(payload),
-      redirect: 'error',
-      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+      (res) => {
+        // Never follow redirects (https.request is manual by default); drain response and close.
+        res.resume();
+        const code = res.statusCode ?? 0;
+        finish(code >= 200 && code < 300 ? 'sent' : 'failed');
+      },
+    );
+
+    const hardTimer = setTimeout(() => {
+      req.destroy(new Error('Webhook request timed out'));
+      finish('failed');
+    }, WEBHOOK_TIMEOUT_MS);
+
+    req.on('timeout', () => {
+      req.destroy(new Error('Webhook socket timed out'));
+      finish('failed');
     });
-    return res.ok ? 'sent' : 'failed';
-  } catch {
-    return 'failed';
-  }
+    req.on('error', () => {
+      finish('failed');
+    });
+
+    req.end(bodyBuf);
+  });
 }
 
 export function buildMarginDriftSummary(
@@ -468,37 +532,60 @@ export async function runMarginDriftTick(
   store: Store,
   maxShops = MAX_SHOPS_PER_TICK,
 ): Promise<{ checked: number; alertsTriggered: number }> {
-  const candidates = await store.listEnabledMarginDriftShops(maxShops * 3);
-  const nowMs = Date.now();
-  const due = candidates.filter(({ config }) => {
-    if (!config.enabled) return false;
-    if (!config.lastCheckedAt) return true;
-    const lastMs = Date.parse(config.lastCheckedAt);
-    if (!Number.isFinite(lastMs)) return true;
-    return nowMs - lastMs >= config.cadenceHours * 3_600_000;
-  });
-
   const enforced = isPlanEnforced();
+  const fetchLimit = maxShops * 3;
+  const seenShops = new Set<string>();
   let checked = 0;
   let alertsTriggered = 0;
-  for (const entry of due) {
-    if (checked >= maxShops) break;
-    try {
-      // Never spend Shopify API/DB/webhook work on Free or downgraded stores.
-      if (enforced) {
-        const session = await store.getShop(entry.shop, { bypassCache: true });
-        if (normalizePlan(session?.plan) === 'free') {
-          continue;
+
+  for (let pass = 0; pass < 3 && checked < maxShops; pass++) {
+    const candidates = await store.listEnabledMarginDriftShops(fetchLimit);
+    const nowMs = Date.now();
+    const due = candidates.filter(({ shop, config }) => {
+      if (seenShops.has(shop) || !config.enabled) return false;
+      if (!config.lastCheckedAt) return true;
+      const lastMs = Date.parse(config.lastCheckedAt);
+      if (!Number.isFinite(lastMs)) return true;
+      return nowMs - lastMs >= config.cadenceHours * 3_600_000;
+    });
+    if (due.length === 0) break;
+
+    let skippedOrFailed = 0;
+    for (const entry of due) {
+      if (checked >= maxShops) break;
+      seenShops.add(entry.shop);
+      try {
+        // Auto-disable downgraded Free or uninstalled stores so they never starve paying shops.
+        if (enforced) {
+          const session = await store.getShop(entry.shop, { bypassCache: true });
+          if (!session || normalizePlan(session.plan) === 'free') {
+            await store
+              .saveMarginDriftConfig(entry.shop, { ...entry.config, enabled: false })
+              .catch(() => {});
+            skippedOrFailed += 1;
+            continue;
+          }
         }
+        const result = await runMarginDriftCheckForShop(store, entry.shop, {
+          existingConfig: entry.config,
+        });
+        checked += 1;
+        if (result.alert) alertsTriggered += 1;
+      } catch (err) {
+        console.error(`[margin-drift] scheduled scan failed for ${entry.shop}:`, err);
+        skippedOrFailed += 1;
+        // Advance lastCheckedAt on failure so failing shops rotate to the back instead of starving others.
+        await store
+          .saveMarginDriftConfig(entry.shop, {
+            ...entry.config,
+            lastCheckedAt: new Date().toISOString(),
+          })
+          .catch(() => {});
       }
-      const result = await runMarginDriftCheckForShop(store, entry.shop, {
-        existingConfig: entry.config,
-      });
-      checked += 1;
-      if (result.alert) alertsTriggered += 1;
-    } catch (err) {
-      console.error(`[margin-drift] scheduled scan failed for ${entry.shop}:`, err);
     }
+
+    if (candidates.length < fetchLimit || skippedOrFailed === 0) break;
   }
+
   return { checked, alertsTriggered };
 }
