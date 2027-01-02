@@ -825,8 +825,50 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('capture') === '1';
 
+  const standaloneHomeBase =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/demo')
+      ? '/'
+      : 'https://inkbevel.com/';
+  const standaloneHomeUrl = ['en', 'ko', 'ja', 'de', 'fr', 'es'].includes(lang)
+    ? `${standaloneHomeBase}?lang=${encodeURIComponent(lang)}`
+    : standaloneHomeBase;
+
   return (
     <div className="app-shell">
+      {!embedded && !captureMode && (
+        <header className="standalone-top-bar">
+          <div className="standalone-top-bar-inner">
+            <a
+              className="standalone-brand-link"
+              href={standaloneHomeUrl}
+              aria-label={t('Inkbevel Home', 'Inkbevel 홈')}
+            >
+              <span className="standalone-brand-name">Inkbevel</span>
+              <span className="standalone-brand-sub">Bulk Editor</span>
+            </a>
+
+            <a className="standalone-home-link" href={standaloneHomeUrl}>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10.5 3.5L6 8l4.5 4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>{t('Back to inkbevel.com', 'inkbevel.com 홈으로')}</span>
+            </a>
+          </div>
+        </header>
+      )}
+
       {embedded && (
         <s-app-nav>
           {primaryNavItems.map((item) => (
@@ -850,7 +892,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
         inlineSize="large"
       >
         {!embedded && !captureMode && (
-          <s-link slot="breadcrumb-actions" href={`../?lang=${lang}`}>
+          <s-link slot="breadcrumb-actions" href={standaloneHomeUrl}>
             {t('Inkbevel Home', 'Inkbevel 홈')}
           </s-link>
         )}

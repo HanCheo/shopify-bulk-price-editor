@@ -25,7 +25,77 @@ html {
   opacity: 0.65;
 }
 
-/* Standalone /demo/ navigation strip (hidden in embedded Shopify Admin) */
+/* Standalone /demo/ top header & navigation strip (hidden in embedded Shopify Admin) */
+.standalone-top-bar {
+  background: #ffffff;
+  border-bottom: 1px solid rgba(26, 26, 26, 0.08);
+}
+
+.standalone-top-bar-inner {
+  max-width: 1180px;
+  margin-inline: auto;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.standalone-brand-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  text-decoration: none;
+  color: #1a1a1a;
+  border-radius: 6px;
+  padding: 2px 4px;
+  margin-inline-start: -4px;
+  transition: opacity 150ms ease;
+}
+
+.standalone-brand-link:hover {
+  opacity: 0.72;
+}
+
+.standalone-brand-link:focus-visible,
+.standalone-home-link:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 2px;
+}
+
+.standalone-brand-name {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.standalone-brand-sub {
+  font-size: 13px;
+  font-weight: 500;
+  color: #5c5f62;
+}
+
+.standalone-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(26, 26, 26, 0.12);
+  background: #f6f6f7;
+  color: #1a1a1a;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.25;
+  text-decoration: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.standalone-home-link:hover {
+  background: #ebebec;
+  border-color: rgba(26, 26, 26, 0.2);
+}
+
 .standalone-nav-bar {
   display: flex;
   align-items: center;

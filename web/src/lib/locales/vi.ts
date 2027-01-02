@@ -886,6 +886,7 @@ const bundle: LocaleBundle = {
   "No active store discounts found; preview uses base prices.": "Không có giảm giá đang chạy; bản xem trước dùng giá gốc.",
   "Flags proposed compare-at prices exceeding the 30-day lowest price before apply.": "Cảnh báo trước khi áp dụng nếu giá so sánh đề xuất cao hơn giá thấp nhất 30 ngày.",
   "Capture a baseline in the EU Omnibus tab to enable 30-day lowest-price checks.": "Ghi nhận giá cơ sở tại tab EU Omnibus để bật kiểm tra giá thấp nhất 30 ngày.",
+  "Back to inkbevel.com": "Quay lại inkbevel.com",
   },
   dynamic: [
   (loss, below) => `${loss} bị lỗ · ${below} dưới ngưỡng`,

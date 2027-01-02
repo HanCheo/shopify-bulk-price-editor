@@ -886,6 +886,7 @@ const bundle: LocaleBundle = {
   "No active store discounts found; preview uses base prices.": "Aktif mağaza indirimi bulunamadı; önizleme temel fiyatları kullanır.",
   "Flags proposed compare-at prices exceeding the 30-day lowest price before apply.": "Uygulamadan önce 30 günlük en düşük fiyatı aşan önerilen karşılaştırma fiyatlarını işaretler.",
   "Capture a baseline in the EU Omnibus tab to enable 30-day lowest-price checks.": "30 günlük en düşük fiyat kontrollerini açmak için EU Omnibus sekmesinde bir baz kayıt alın.",
+  "Back to inkbevel.com": "inkbevel.com ana sayfasına dön",
   },
   dynamic: [
     (loss, below) => `${loss} zarar eden · ${below} alt sınırın altında`,
