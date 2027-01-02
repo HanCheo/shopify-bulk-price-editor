@@ -3199,6 +3199,320 @@ const CATALOG: Record<string, LocaleEntry> = {
     fr: 'La suppression de cette réduction la retire immédiatement du paiement Shopify.',
     de: 'Durch das Löschen wird dieser Rabatt sofort aus dem Shopify-Checkout entfernt.',
   },
+
+  // App Home, Setup Guide, Theme Editor & Navigation
+  'Home': {
+    ja: 'ホーム',
+    es: 'Inicio',
+    fr: 'Accueil',
+    de: 'Startseite',
+  },
+  'Scheduled Sales': {
+    ja: 'タイムセール予約',
+    es: 'Ventas programadas',
+    fr: 'Ventes planifiées',
+    de: 'Geplante Aktionen',
+  },
+  'Margin Audit': {
+    ja: '利益・割引重複診断',
+    es: 'Auditoría de margen',
+    fr: 'Audit de marge',
+    de: 'Margenprüfung',
+  },
+  'CSV Import': {
+    ja: 'CSV インポート',
+    es: 'Importar CSV',
+    fr: 'Import CSV',
+    de: 'CSV-Import',
+  },
+  'Catalog & Inventory': {
+    ja: 'カタログ・在庫',
+    es: 'Catálogo e inventario',
+    fr: 'Catalogue et stock',
+    de: 'Katalog & Bestand',
+  },
+  'Margin Drift Guard': {
+    ja: '常時マージン監視',
+    es: 'Monitor de margen',
+    fr: 'Surveillance de marge',
+    de: 'Margenwächter',
+  },
+  'EU Omnibus': {
+    ja: 'EU 30日間最安値',
+    es: 'EU Omnibus',
+    fr: 'EU Omnibus',
+    de: 'EU-Omnibus',
+  },
+  'More tools': {
+    ja: 'その他のツール',
+    es: 'Más herramientas',
+    fr: 'Autres outils',
+    de: 'Weitere Tools',
+  },
+  'More tools…': {
+    ja: 'その他のツール…',
+    es: 'Más herramientas…',
+    fr: 'Autres outils…',
+    de: 'Weitere Tools…',
+  },
+  'Store status overview': {
+    ja: 'ストア状況の概要',
+    es: 'Resumen del estado de la tienda',
+    fr: 'Aperçu de l’état de la boutique',
+    de: 'Shop-Statusübersicht',
+  },
+  'Margin-risk variants': {
+    ja: 'マージン注意バリエーション',
+    es: 'Variantes con riesgo de margen',
+    fr: 'Variantes à marge fragile',
+    de: 'Varianten mit Margenrisiko',
+  },
+  'All costed variants healthy': {
+    ja: '原価設定済みはすべて健全',
+    es: 'Todas las variantes con costo están sanas',
+    fr: 'Toutes les variantes avec coût sont saines',
+    de: 'Alle Varianten mit Einkaufspreis im Ziel',
+  },
+  'Active discounts & sales': {
+    ja: '実施中の割引・セール',
+    es: 'Descuentos y ventas activas',
+    fr: 'Réductions et ventes actives',
+    de: 'Aktive Rabatte & Aktionen',
+  },
+  'Rollback-ready jobs': {
+    ja: '復元可能な作業',
+    es: 'Trabajos listos para revertir',
+    fr: 'Opérations restaurables',
+    de: 'Wiederherstellbare Aufträge',
+  },
+  'Every bulk edit saves a restore point': {
+    ja: '一括編集ごとに復元ポイントを保存',
+    es: 'Cada edición masiva guarda un punto de restauración',
+    fr: 'Chaque modification en masse enregistre un point de restauration',
+    de: 'Jede Massenänderung erstellt einen Wiederherstellungspunkt',
+  },
+  'Current plan & usage': {
+    ja: '現在のプラン・利用状況',
+    es: 'Plan actual y uso',
+    fr: 'Forfait actuel et utilisation',
+    de: 'Aktueller Tarif & Nutzung',
+  },
+  'Setup guide': {
+    ja: 'セットアップガイド',
+    es: 'Guía de configuración',
+    fr: 'Guide de démarrage',
+    de: 'Einrichtungsleitfaden',
+  },
+  'Follow these three steps to verify margins, apply a safe price update, and enable storefront sale widgets.': {
+    ja: '3つのステップでマージンを確認し、安全な価格変更とストアフロントのセール表示を有効にしましょう。',
+    es: 'Sigue estos tres pasos para revisar tus márgenes, aplicar un cambio de precio seguro y activar los widgets de oferta en tu tienda.',
+    fr: 'Suivez ces trois étapes pour vérifier vos marges, effectuer une mise à jour sécurisée et activer les widgets de promotion.',
+    de: 'Prüfen Sie in drei Schritten Ihre Margen, führen Sie eine sichere Preisänderung durch und aktivieren Sie die Storefront-Widgets.',
+  },
+  'Show steps': {
+    ja: '手順を表示',
+    es: 'Mostrar pasos',
+    fr: 'Afficher les étapes',
+    de: 'Schritte anzeigen',
+  },
+  'Hide steps': {
+    ja: '手順を折りたたむ',
+    es: 'Ocultar pasos',
+    fr: 'Masquer les étapes',
+    de: 'Schritte ausblenden',
+  },
+  'Dismiss setup guide': {
+    ja: 'セットアップガイドを閉じる',
+    es: 'Cerrar guía de configuración',
+    fr: 'Fermer le guide de démarrage',
+    de: 'Einrichtungsleitfaden ausblenden',
+  },
+  'Dismiss': {
+    ja: '閉じる',
+    es: 'Cerrar',
+    fr: 'Fermer',
+    de: 'Schließen',
+  },
+  'Show setup guide': {
+    ja: 'セットアップガイドを再表示',
+    es: 'Mostrar guía de configuración',
+    fr: 'Afficher le guide de démarrage',
+    de: 'Einrichtungsleitfaden anzeigen',
+  },
+  'Check product costs & margin risks': {
+    ja: '商品原価とマージンリスクを確認',
+    es: 'Revisa los costos y riesgos de margen',
+    fr: 'Vérifiez les coûts produits et les risques de marge',
+    de: 'Produktkosten und Margenrisiken prüfen',
+  },
+  'Done': {
+    ja: '完了',
+    es: 'Listo',
+    fr: 'Terminé',
+    de: 'Erledigt',
+  },
+  'Review variants selling below your target margin or missing unit cost before launching discounts.': {
+    ja: '割引を開始する前に、目標マージンを下回るバリエーションや原価未入力の商品を確認しましょう。',
+    es: 'Revisa las variantes por debajo de tu margen objetivo o sin costo unitario antes de lanzar descuentos.',
+    fr: 'Vérifiez les variantes sous votre marge cible ou sans coût unitaire avant de lancer une promotion.',
+    de: 'Prüfen Sie vor Rabattaktionen Varianten unter Ihrer Zielmarge oder ohne hinterlegten Einkaufspreis.',
+  },
+  'Open Margin Audit': {
+    ja: 'マージン診断を開く',
+    es: 'Abrir auditoría de margen',
+    fr: 'Ouvrir l’audit de marge',
+    de: 'Margenprüfung öffnen',
+  },
+  'Run your first safe price edit or discount': {
+    ja: '最初の安全な価格編集または割引を実行',
+    es: 'Realiza tu primer cambio de precio seguro o descuento',
+    fr: 'Lancez votre première modification de prix ou réduction sécurisée',
+    de: 'Erste sichere Preisänderung oder Rabattaktion starten',
+  },
+  'Preview net profit before saving changes. Every edit creates a one-click restore point.': {
+    ja: '保存前に純利益をプレビューできます。すべての変更にワンクリック復元ポイントが自動作成されます。',
+    es: 'Previsualiza la ganancia neta antes de guardar. Cada edición crea un punto de restauración en un clic.',
+    fr: 'Prévisualisez la marge nette avant d’enregistrer. Chaque opération crée un point de restauration en un clic.',
+    de: 'Prüfen Sie den Nettogewinn vor dem Speichern. Jede Änderung erstellt einen 1-Klick-Wiederherstellungspunkt.',
+  },
+  'Create Safe Discount': {
+    ja: '安全な割引を作成',
+    es: 'Crear descuento seguro',
+    fr: 'Créer une réduction sécurisée',
+    de: 'Sicheren Rabatt erstellen',
+  },
+  'Bulk Edit Prices': {
+    ja: '一括で価格を編集',
+    es: 'Editar precios en masa',
+    fr: 'Modifier les prix en masse',
+    de: 'Preise in Masse bearbeiten',
+  },
+  'Turn on Storefront Sale Badge & Countdown Timer': {
+    ja: 'ストアフロントのセールバッジとカウントダウンを有効化',
+    es: 'Activa la insignia de oferta y el temporizador en la tienda',
+    fr: 'Activez le badge promo et le compte à rebours sur la boutique',
+    de: 'Sale-Badge und Countdown-Timer im Shop aktivieren',
+  },
+  'Add the live sale badge and countdown timer to your product pages right inside the Shopify Theme Editor.': {
+    ja: 'Shopify テーマエディタから商品ページにセールバッジとカウントダウンタイマーを直接追加できます。',
+    es: 'Añade la insignia de oferta y el temporizador directamente en las páginas de producto desde el editor de temas de Shopify.',
+    fr: 'Ajoutez le badge promo et le compte à rebours sur vos pages produits directement dans l’éditeur de thème Shopify.',
+    de: 'Fügen Sie das Sale-Badge und den Countdown-Timer direkt im Shopify-Theme-Editor zu Ihren Produktseiten hinzu.',
+  },
+  'Add Sale Badge in Theme Editor': {
+    ja: 'テーマエディタでセールバッジを追加',
+    es: 'Añadir insignia de oferta en el editor de temas',
+    fr: 'Ajouter le badge promo dans l’éditeur de thème',
+    de: 'Sale-Badge im Theme-Editor hinzufügen',
+  },
+  'Add Countdown Timer': {
+    ja: 'カウントダウンタイマーを追加',
+    es: 'Añadir temporizador',
+    fr: 'Ajouter le compte à rebours',
+    de: 'Countdown-Timer hinzufügen',
+  },
+  'Sandbox preview mode: Theme Editor links open your live Shopify theme after installation.': {
+    ja: 'サンドボックスプレビューモード：テーマエディタのリンクは本番ストアへのインストール後に利用できます。',
+    es: 'Modo de vista previa sandbox: los enlaces al editor de temas abren tu tema real de Shopify tras instalar la app.',
+    fr: 'Mode aperçu bac à sable : les liens vers l’éditeur de thème ouvrent votre boutique Shopify après installation.',
+    de: 'Sandbox-Vorschaumodus: Theme-Editor-Links öffnen Ihr Live-Shopify-Theme nach der Installation.',
+  },
+  'Preview storefront widgets': {
+    ja: 'ストアフロントウィジェットをプレビュー',
+    es: 'Previsualizar widgets de la tienda',
+    fr: 'Prévisualiser les widgets boutique',
+    de: 'Storefront-Widgets ansehen',
+  },
+  'Hide storefront preview': {
+    ja: 'プレビューを閉じる',
+    es: 'Ocultar vista previa',
+    fr: 'Masquer l’aperçu',
+    de: 'Vorschau ausblenden',
+  },
+  'Save 20%': {
+    ja: '20% OFF',
+    es: 'Ahorra 20%',
+    fr: '-20 %',
+    de: '20 % sparen',
+  },
+  'Flash sale ends in 04h 18m 32s': {
+    ja: 'タイムセール終了まで 04時間 18分 32秒',
+    es: 'La oferta termina en 04h 18m 32s',
+    fr: 'Fin de la vente flash dans 04h 18m 32s',
+    de: 'Flash-Sale endet in 04 Std. 18 Min. 32 Sek.',
+  },
+  'Automatically shown on discounted products when added to your theme product template.': {
+    ja: 'テーマの商品テンプレートに追加すると、割引対象商品に自動で表示されます。',
+    es: 'Se muestra automáticamente en productos con descuento al añadirlo a tu plantilla de producto.',
+    fr: 'S’affiche automatiquement sur les produits en promotion une fois ajouté au modèle de produit.',
+    de: 'Wird automatisch bei reduzierten Produkten angezeigt, sobald es zur Produktvorlage hinzugefügt wurde.',
+  },
+  'Quick actions': {
+    ja: 'クイックアクション',
+    es: 'Acciones rápidas',
+    fr: 'Actions rapides',
+    de: 'Schnellaktionen',
+  },
+  'Update prices, compare-at prices, and margin floors across filtered products.': {
+    ja: '絞り込んだ商品の価格・比較価格・最低マージンを一括で調整します。',
+    es: 'Ajusta precios, precios de comparación y márgenes mínimos en productos filtrados.',
+    fr: 'Modifiez les prix, prix barrés et marges minimales sur les produits filtrés.',
+    de: 'Passen Sie Preise, Vergleichspreise und Mindestmargen für gefilterte Produkte an.',
+  },
+  'Create discount codes and automatic deals with built-in margin checks.': {
+    ja: '利益チェック付きで割引コードや自動ディスカウントを作成します。',
+    es: 'Crea códigos de descuento y promociones automáticas con control de margen.',
+    fr: 'Créez des codes promo et réductions automatiques avec vérification de marge.',
+    de: 'Erstellen Sie Rabattcodes und automatische Aktionen mit integrierter Margenprüfung.',
+  },
+  'Schedule timed price drops that automatically restore original prices.': {
+    ja: '終了時に元の価格へ自動復元されるタイムセールを予約します。',
+    es: 'Programa bajadas de precio temporales que restauran automáticamente el precio original.',
+    fr: 'Planifiez des baisses de prix temporaires qui rétablissent automatiquement les prix d’origine.',
+    de: 'Planen Sie zeitgesteuerte Preisaktionen mit automatischer Preiswiederherstellung.',
+  },
+  'Find loss-making variants and stacked discount risks before checkout.': {
+    ja: 'チェックアウト前に赤字商品や割引重複リスクを検出します。',
+    es: 'Detecta variantes con pérdida y riesgos por acumulación de descuentos antes del pago.',
+    fr: 'Repérez les variantes à perte et les risques de cumul de réductions avant le paiement.',
+    de: 'Erkennen Sie Verlustartikel und Risiken durch kombinierte Rabatte vor dem Checkout.',
+  },
+  'All healthy': {
+    ja: 'すべて健全',
+    es: 'Todo sano',
+    fr: 'Tout est sain',
+    de: 'Alles im Ziel',
+  },
+  'Recent activity': {
+    ja: '最近のアクティビティ',
+    es: 'Actividad reciente',
+    fr: 'Activité récente',
+    de: 'Letzte Aktivitäten',
+  },
+  'View history': {
+    ja: '履歴を見る',
+    es: 'Ver historial',
+    fr: 'Voir l’historique',
+    de: 'Verlauf anzeigen',
+  },
+  'No bulk edits yet. Every price, discount, or catalog change is logged here with a one-click restore point.': {
+    ja: 'まだ一括編集の履歴はありません。価格・割引・カタログを変更すると、ワンクリック復元ポイントとともに記録されます。',
+    es: 'Aún no hay ediciones masivas. Cada cambio de precio, descuento o catálogo se registra aquí con un punto de restauración en un clic.',
+    fr: 'Aucune modification en masse pour le moment. Chaque changement de prix, réduction ou catalogue est enregistré ici avec un point de restauration.',
+    de: 'Noch keine Massenänderungen. Jede Preis-, Rabatt- oder Katalogänderung wird hier mit einem 1-Klick-Wiederherstellungspunkt protokolliert.',
+  },
+  'Revert': {
+    ja: '復元',
+    es: 'Revertir',
+    fr: 'Restaurer',
+    de: 'Zurücksetzen',
+  },
+  'Restore previous values?': {
+    ja: '変更前の値に復元しますか？',
+    es: '¿Restaurar los valores anteriores?',
+    fr: 'Restaurer les valeurs précédentes ?',
+    de: 'Vorherige Werte wiederherstellen?',
+  },
 };
 
 function buildLocaleMap(locale: TranslatedLocale): Record<string, string> {
@@ -3233,6 +3547,125 @@ interface DynamicPattern {
 // Lightweight pattern matchers so interpolated t(`...${n}...`) labels translate naturally
 // while keeping the existing t(en, ko) call-site signature source-compatible.
 const DYNAMIC_PATTERNS: readonly DynamicPattern[] = [
+  // HomeView status, setup guide & activity
+  {
+    regex: /^(\d+) loss-making · (\d+) below floor$/,
+    format: {
+      ja: (loss, below) => `赤字 ${loss}件 · 下限未満 ${below}件`,
+      es: (loss, below) => `${loss} con pérdida · ${below} bajo mínimo`,
+      fr: (loss, below) => `${loss} à perte · ${below} sous le plancher`,
+      de: (loss, below) => `${loss} mit Verlust · ${below} unter Zielmarge`,
+    },
+  },
+  {
+    regex: /^(\d+) below target margin$/,
+    format: {
+      ja: (n) => `目標マージン未満 ${n}件`,
+      es: (n) => `${n} bajo el margen objetivo`,
+      fr: (n) => `${n} sous la marge cible`,
+      de: (n) => `${n} unter Zielmarge`,
+    },
+  },
+  {
+    regex: /^(\d+) missing unit cost$/,
+    format: {
+      ja: (n) => `原価未入力 ${n}件`,
+      es: (n) => `${n} sin costo unitario`,
+      fr: (n) => `${n} sans coût unitaire`,
+      de: (n) => `${n} ohne Einkaufspreis`,
+    },
+  },
+  {
+    regex: /^(\d+) discounts · (\d+) scheduled sales$/,
+    format: {
+      ja: (d, s) => `割引 ${d}件 · 予約セール ${s}件`,
+      es: (d, s) => `${d} descuentos · ${s} ventas programadas`,
+      fr: (d, s) => `${d} réductions · ${s} ventes planifiées`,
+      de: (d, s) => `${d} Rabatte · ${s} geplante Aktionen`,
+    },
+  },
+  {
+    regex: /^Snapshots kept (\d+) days$/,
+    format: {
+      ja: (days) => `スナップショット ${days}日間保持`,
+      es: (days) => `Instantáneas guardadas ${days} días`,
+      fr: (days) => `Instantanés conservés ${days} jours`,
+      de: (days) => `Snapshots ${days} Tage gespeichert`,
+    },
+  },
+  {
+    regex: /^(\d+) \/ (\d+) monthly edits$/,
+    format: {
+      ja: (used, limit) => `月間編集 ${used} / ${limit}回`,
+      es: (used, limit) => `${used} / ${limit} ediciones mensuales`,
+      fr: (used, limit) => `${used} / ${limit} modifications mensuelles`,
+      de: (used, limit) => `${used} / ${limit} monatliche Änderungen`,
+    },
+  },
+  {
+    regex: /^(\d+) edits this month · Unlimited$/,
+    format: {
+      ja: (used) => `今月 ${used}回編集 · 無制限`,
+      es: (used) => `${used} ediciones este mes · Ilimitado`,
+      fr: (used) => `${used} modifications ce mois-ci · Illimité`,
+      de: (used) => `${used} Änderungen diesen Monat · Unbegrenzt`,
+    },
+  },
+  {
+    regex: /^Setup guide progress: (\d+) of 3 steps complete$/,
+    format: {
+      ja: (n) => `セットアップ進捗：3ステップ中 ${n}ステップ完了`,
+      es: (n) => `Progreso de configuración: ${n} de 3 pasos completados`,
+      fr: (n) => `Progression du guide : ${n} étape(s) sur 3 terminée(s)`,
+      de: (n) => `Einrichtungsfortschritt: ${n} von 3 Schritten abgeschlossen`,
+    },
+  },
+  {
+    regex: /^(\d+) active$/,
+    format: {
+      ja: (n) => `有効 ${n}件`,
+      es: (n) => `${n} activos`,
+      fr: (n) => `${n} actives`,
+      de: (n) => `${n} aktiv`,
+    },
+  },
+  {
+    regex: /^(\d+) scheduled$/,
+    format: {
+      ja: (n) => `予約 ${n}件`,
+      es: (n) => `${n} programadas`,
+      fr: (n) => `${n} planifiées`,
+      de: (n) => `${n} geplant`,
+    },
+  },
+  {
+    regex: /^(\d+) at risk$/,
+    format: {
+      ja: (n) => `要注意 ${n}件`,
+      es: (n) => `${n} en riesgo`,
+      fr: (n) => `${n} à risque`,
+      de: (n) => `${n} gefährdet`,
+    },
+  },
+  {
+    regex: /^Job: (.+)$/,
+    format: {
+      ja: (title) => `作業：${title}`,
+      es: (title) => `Trabajo: ${title}`,
+      fr: (title) => `Opération : ${title}`,
+      de: (title) => `Auftrag: ${title}`,
+    },
+  },
+  {
+    regex: /^(\d+) variants will be restored to their saved snapshot\.$/,
+    format: {
+      ja: (n) => `${n}件のバリエーションを保存済みスナップショットへ復元します。`,
+      es: (n) => `Se restaurarán ${n} variantes a su instantánea guardada.`,
+      fr: (n) => `${n} variantes seront restaurées à leur instantané enregistré.`,
+      de: (n) => `${n} Varianten werden auf ihren gespeicherten Snapshot zurückgesetzt.`,
+    },
+  },
+
   // App.tsx toasts & meta
   {
     regex: /^Created discount code "(.+)"\.$/,

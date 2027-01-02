@@ -638,6 +638,7 @@ export interface MarginDriftStatus {
 }
 
 export type ConsoleTab =
+  | 'home'
   | 'price'
   | 'audit'
   | 'csv'
