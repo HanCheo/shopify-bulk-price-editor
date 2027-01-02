@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free Shopify Net-Margin &amp; Flash Sale Break-Even Calculator | Inkbevel</title>
+  <meta name="description" content="Calculate real Shopify net profit, net margin after payment processing fees and shipping, maximum safe discount for your floor margin, and break-even ROAS before launching a flash sale." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="canonical" href="https://inkbevel.com/margin-calculator/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Inkbevel" />
+  <meta property="og:title" content="Free Shopify Net-Margin &amp; Flash Sale Break-Even Calculator | Inkbevel" />
+  <meta property="og:description" content="Check true Shopify unit economics after 2.9% + $0.30 payment fees and shipping. Find your max safe flash sale discount and break-even ROAS instantly." />
+  <meta property="og:url" content="https://inkbevel.com/margin-calculator/" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Free Shopify Net-Margin &amp; Flash Sale Break-Even Calculator" />
+  <meta name="twitter:description" content="Instant zero-login calculator for Shopify net margin, max safe discount, and break-even ROAS." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Shopify Net-Margin & Flash Sale Break-Even Calculator",
+    "url": "https://inkbevel.com/margin-calculator/",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "All",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "Inkbevel Labs",
+      "url": "https://inkbevel.com/"
+    },
+    "description": "Free zero-login calculator for Shopify merchants to compute sale price, payment processing fees, net profit, net margin, maximum safe discount, and break-even ROAS."
+  }
+  </script>
+</head>
+<body>
+  <div class="inkbevel-page">
+    <svg class="ry-svg-defs" width="0" height="0" aria-hidden="true">
+      <defs>
+        <path id="ib-frame" d="M 260.00 304.00 A 44.00 44.00 0 0 1 304.00 260.00 L 680.06 260.00 A 24.00 24.00 0 0 1 697.03 267.03 L 932.97 502.97 A 24.00 24.00 0 0 1 940.00 519.94 L 940.00 896.00 A 44.00 44.00 0 0 1 896.00 940.00 L 304.00 940.00 A 44.00 44.00 0 0 1 260.00 896.00 Z M 406.00 426.00 A 20.00 20.00 0 0 1 426.00 406.00 L 620.20 406.00 A 14.00 14.00 0 0 1 630.10 410.10 L 789.90 569.90 A 14.00 14.00 0 0 1 794.00 579.80 L 794.00 774.00 A 20.00 20.00 0 0 1 774.00 794.00 L 426.00 794.00 A 20.00 20.00 0 0 1 406.00 774.00 Z" fill="#FAF8F4" fill-rule="evenodd" />
+        <path id="ib-corner" d="M 769.90 283.90 A 14.00 14.00 0 0 1 779.80 260.00 L 904.00 260.00 A 36.00 36.00 0 0 1 940.00 296.00 L 940.00 420.20 A 14.00 14.00 0 0 1 916.10 430.10 Z" />
+      </defs>
+    </svg>
+
+    <header class="ry-header">
+      <div class="ry-inner ry-header-row">
+        <a class="ry-brand" href="https://inkbevel.com/" aria-label="Inkbevel Labs Home">
+          <svg class="ry-brand-mark" viewBox="0 0 1200 1200" aria-hidden="true">
+            <rect width="1200" height="1200" fill="#114232" />
+            <use href="#ib-frame" />
+            <use href="#ib-corner" fill="#EAB308" />
+          </svg>
+          <span class="ry-brand-name">Inkbevel</span>
+          <span class="ry-domain-pill">inkbevel.com</span>
+        </a>
+
+        <nav class="ry-nav" aria-label="Primary">
+          <a href="/">Home</a>
+          <a href="/margin-calculator/" aria-current="page">Margin Calculator</a>
+          <a href="/compare/hextom-vs-inkbevel/">vs Hextom</a>
+          <a href="/compare/ablestar-vs-inkbevel/">vs Ablestar</a>
+        </nav>
+
+        <div class="ry-nav-actions">
+          <a class="ry-btn ry-btn-secondary ry-btn-sm ry-header-secondary" href="https://inkbevel.com/demo/">Open Sandbox</a>
+          <a class="ry-btn ry-btn-primary ry-btn-sm ry-header-primary" href="https://inkbevel.com/#pricing">View Pricing</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="ry-subpage-hero">
+        <div class="ry-inner">
+          <div class="ry-subpage-hero-head">
+            <h1 class="ry-subpage-h1">Shopify Net-Margin &amp; Flash Sale Break-Even Calculator</h1>
+            <div class="ry-hero-aside">
+              <p class="ry-lead">Gross margin ignores payment processing fees and shipping. Model real net profit, find your maximum safe discount before breaching a target floor margin, and check break-even ROAS before running a promotion.</p>
+            </div>
+          </div>
+
+          <!-- Calculator Workbench -->
+          <div class="ry-calc-shell" role="region" aria-label="Shopify net margin calculator">
+            <div class="ry-proof-bar">
+              <div class="ry-proof-title">
+                <svg class="ry-app-mini" viewBox="0 0 1200 1200" aria-hidden="true">
+                  <rect width="1200" height="1200" fill="#114232" />
+                  <use href="#ib-frame" />
+                  <use href="#ib-corner" fill="#4ADE80" />
+                </svg>
+                <span>Unit Economics Simulator · No login required</span>
+              </div>
+              <div class="ry-proof-controls" role="group" aria-label="Sample product scenarios">
+                <button type="button" class="ry-preset" data-preset="apparel" aria-pressed="true">Apparel ($128)</button>
+                <button type="button" class="ry-preset" data-preset="cpg" aria-pressed="false">Beauty / CPG ($42)</button>
+                <button type="button" class="ry-preset" data-preset="clearance" aria-pressed="false">Clearance Risk ($49)</button>
+              </div>
+            </div>
+
+            <div class="ry-calc-grid">
+              <!-- Left: Inputs -->
+              <form class="ry-calc-inputs" id="marginForm" onsubmit="return false;" novalidate>
+                <h2 class="ry-calc-section-label">Product &amp; Sale Inputs</h2>
+
+                <div class="ry-field-row">
+                  <div class="ry-field">
+                    <label for="retailPrice">Retail Price</label>
+                    <div class="ry-input-group">
+                      <span class="ry-input-unit" aria-hidden="true">$</span>
+                      <input id="retailPrice" name="retailPrice" class="ry-input" type="number" inputmode="decimal" min="0" step="0.01" value="128.00" />
+                    </div>
+                  </div>
+                  <div class="ry-field">
+                    <label for="unitCost">Unit Cost (COGS)</label>
+                    <div class="ry-input-group">
+                      <span class="ry-input-unit" aria-hidden="true">$</span>
+                      <input id="unitCost" name="unitCost" class="ry-input" type="number" inputmode="decimal" min="0" step="0.01" value="46.00" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ry-field-row">
+                  <div class="ry-field">
+                    <label for="feePct">Payment Fee <span class="ry-field-hint">Shopify default</span></label>
+                    <div class="ry-input-group">
+                      <input id="feePct" name="feePct" class="ry-input ry-input-suffix" type="number" inputmode="decimal" min="0" max="99.9" step="0.1" value="2.9" />
+                      <span class="ry-input-unit" aria-hidden="true">%</span>
+                    </div>
+                  </div>
+                  <div class="ry-field">
+                    <label for="feeFixed">Fixed Payment Fee</label>
+                    <div class="ry-input-group">
+                      <span class="ry-input-unit" aria-hidden="true">$</span>
+                      <input id="feeFixed" name="feeFixed" class="ry-input" type="number" inputmode="decimal" min="0" step="0.01" value="0.30" />
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ry-field-row">
+                  <div class="ry-field">
+                    <label for="shippingCost">Shipping &amp; Fulfillment</label>
+                    <div class="ry-input-group">
+                      <span class="ry-input-unit" aria-hidden="true">$</span>
+                      <input id="shippingCost" name="shippingCost" class="ry-input" type="number" inputmode="decimal" min="0" step="0.01" value="6.50" />
+                    </div>
+                  </div>
+                  <div class="ry-field">
+                    <label for="targetMargin">Target Floor Net Margin</label>
+                    <div class="ry-input-group">
+                      <input id="targetMargin" name="targetMargin" class="ry-input ry-input-suffix" type="number" inputmode="decimal" min="0" max="99" step="0.5" value="20" />
+                      <span class="ry-input-unit" aria-hidden="true">%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ry-field">
+                  <label for="saleDiscount">Planned Sale Discount <span class="ry-field-hint" id="discountDollarHint">-$25.60 off retail</span></label>
+                  <div class="ry-input-group">
+                    <input id="saleDiscount" name="saleDiscount" class="ry-input ry-input-suffix" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="20" />
+                    <span class="ry-input-unit" aria-hidden="true">%</span>
+                  </div>
+                  <div class="ry-range-wrap">
+                    <input id="saleDiscountRange" class="ry-range" type="range" min="0" max="80" step="1" value="20" aria-label="Planned sale discount slider" />
+                    <div class="ry-quick-discounts" role="group" aria-label="Quick discount presets">
+                      <button type="button" class="ry-quick-chip" data-discount="10" aria-pressed="false">10%</button>
+                      <button type="button" class="ry-quick-chip" data-discount="15" aria-pressed="false">15%</button>
+                      <button type="button" class="ry-quick-chip" data-discount="20" aria-pressed="true">20%</button>
+                      <button type="button" class="ry-quick-chip" data-discount="30" aria-pressed="false">30%</button>
+                      <button type="button" class="ry-quick-chip" data-discount="40" aria-pressed="false">40%</button>
+                      <button type="button" class="ry-quick-chip" data-discount="50" aria-pressed="false">50%</button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+
+              <!-- Right: Live Outputs -->
+              <div class="ry-calc-results" aria-live="polite">
+                <h2 class="ry-calc-section-label">Live Net-Margin Guardrail</h2>
+
+                <div id="statusBanner" class="ry-status-banner ry-status-safe" role="status">
+                  <svg id="statusIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                    <path d="M22 4 12 14.01l-3-3" />
+                  </svg>
+                  <div>
+                    <strong id="statusTitle">Safe margin above your 20.0% floor</strong>
+                    <span id="statusDetail">Net margin stays 25.5 pts above target. You can discount up to 46.5% before hitting the floor.</span>
+                  </div>
+                </div>
+
+                <div class="ry-ledger-grid">
+                  <div class="ry-ledger-cell">
+                    <span class="ry-ledger-label">Sale Price</span>
+                    <span class="ry-ledger-value" id="outSalePrice">$102.40</span>
+                    <span class="ry-ledger-sub" id="outDiscountAmt">-$25.60 from $128.00</span>
+                  </div>
+                  <div class="ry-ledger-cell">
+                    <span class="ry-ledger-label">Payment Fee</span>
+                    <span class="ry-ledger-value" id="outPaymentFee">$3.27</span>
+                    <span class="ry-ledger-sub" id="outFeeFormula">2.9% + $0.30</span>
+                  </div>
+                  <div class="ry-ledger-cell">
+                    <span class="ry-ledger-label">Net Profit / Unit</span>
+                    <span class="ry-ledger-value ry-val-pos" id="outNetProfit">$46.63</span>
+                    <span class="ry-ledger-sub" id="outTotalCost">Total cost $55.77</span>
+                  </div>
+                  <div class="ry-ledger-cell">
+                    <span class="ry-ledger-label">Net Margin</span>
+                    <span class="ry-ledger-value ry-val-pos" id="outNetMargin">45.5%</span>
+                    <span class="ry-ledger-sub" id="outGrossRef">Gross margin 55.1%</span>
+                  </div>
+                  <div class="ry-ledger-cell">
+                    <span class="ry-ledger-label">Max Safe Discount</span>
+                    <span class="ry-ledger-value" id="outMaxDiscount">46.5%</span>
+                    <span class="ry-ledger-sub" id="outFloorPrice">Floor price $68.48</span>
+                  </div>
+                  <div class="ry-ledger-cell">
+                    <span class="ry-ledger-label">Break-Even ROAS</span>
+                    <span class="ry-ledger-value" id="outRoas">2.20x</span>
+                    <span class="ry-ledger-sub" id="outMaxCpa">Max CPA $46.63</span>
+                  </div>
+                </div>
+
+                <div class="ry-breakdown">
+                  <div class="ry-breakdown-head">
+                    <span>Where every sale dollar goes</span>
+                    <span id="breakdownTotalLabel">$102.40 revenue</span>
+                  </div>
+                  <div class="ry-breakdown-bar" id="breakdownBar" aria-hidden="true">
+                    <div class="ry-seg-cogs" id="segCogs" style="width: 44.9%"></div>
+                    <div class="ry-seg-ship" id="segShip" style="width: 6.3%"></div>
+                    <div class="ry-seg-fee" id="segFee" style="width: 3.2%"></div>
+                    <div class="ry-seg-profit" id="segProfit" style="width: 45.5%"></div>
+                  </div>
+                  <div class="ry-breakdown-legend" id="breakdownLegend">
+                    <span class="ry-legend-item"><span class="ry-legend-swatch ry-seg-cogs"></span><span id="legCogs">COGS 44.9%</span></span>
+                    <span class="ry-legend-item"><span class="ry-legend-swatch ry-seg-ship"></span><span id="legShip">Shipping 6.3%</span></span>
+                    <span class="ry-legend-item"><span class="ry-legend-swatch ry-seg-fee"></span><span id="legFee">Fee 3.2%</span></span>
+                    <span class="ry-legend-item"><span class="ry-legend-swatch ry-seg-profit" id="legProfitSwatch"></span><span id="legProfit">Profit 45.5%</span></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Discount Sensitivity Ledger -->
+      <section class="ry-band ry-band-sheet">
+        <div class="ry-inner">
+          <div class="ry-section-head">
+            <div>
+              <h2 class="ry-h2">Flash Sale Discount Sensitivity Table</h2>
+              <p class="ry-sub">Compare net profit and break-even ROAS across common promo tiers. Click any row to load that discount into the calculator above.</p>
+            </div>
+          </div>
+
+          <div class="ry-pricing-shell">
+            <div class="ry-table-wrap">
+              <table class="ry-table">
+                <thead>
+                  <tr>
+                    <th>Discount</th>
+                    <th class="ry-num">Sale Price</th>
+                    <th class="ry-num">Payment Fee</th>
+                    <th class="ry-num">Net Profit</th>
+                    <th class="ry-num">Net Margin</th>
+                    <th class="ry-num">Break-Even ROAS</th>
+                    <th>Guardrail</th>
+                  </tr>
+                </thead>
+                <tbody id="sensitivityBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Formulas & Conversion CTA -->
+      <section class="ry-band ry-band-paper">
+        <div class="ry-inner">
+          <div class="ry-section-head">
+            <div>
+              <h2 class="ry-h2">Formulas Behind the Guardrail</h2>
+              <p class="ry-sub">Every calculation runs locally in your browser with standard Shopify unit-economics accounting.</p>
+            </div>
+          </div>
+
+          <div class="ry-formula-grid">
+            <div class="ry-formula-col">
+              <h3>Net Profit &amp; Net Margin</h3>
+              <div class="ry-formula-code">Net Profit = Sale Price - COGS - Shipping - (Sale Price * Fee% + Fixed Fee)</div>
+              <p>Dividing net profit by the discounted sale price shows true contribution margin after fulfillment and Shopify Payments fees.</p>
+            </div>
+            <div class="ry-formula-col">
+              <h3>Max Safe Discount</h3>
+              <div class="ry-formula-code">Min Price = (COGS + Shipping + Fixed Fee) / (1 - Fee% - Target Margin%)</div>
+              <p>Solves for the exact floor price that preserves your target net margin, then converts it into the highest safe percentage off retail.</p>
+            </div>
+            <div class="ry-formula-col">
+              <h3>Break-Even ROAS</h3>
+              <div class="ry-formula-code">Break-Even ROAS = Sale Price / Net Profit = 1 / Net Margin</div>
+              <p>Tells you the minimum return on ad spend needed on Meta or Google Ads so paid traffic does not lose money during your sale.</p>
+            </div>
+          </div>
+
+          <div class="ry-cta-band" style="margin-top: 32px;">
+            <div>
+              <h2>Run profit-safe pricing operations across your entire Shopify catalog.</h2>
+              <p>Inkbevel Bulk Editor is a profit-safe pricing and margin operations console with SKU-level live profit diff previews, atomic auto-revert flash sales, and 1-click snapshot rollback.</p>
+            </div>
+            <div class="ry-cta-band-actions">
+              <a class="ry-btn ry-btn-light" href="https://inkbevel.com/demo/">Try Interactive Sandbox</a>
+              <a class="ry-btn ry-btn-ghost-light" href="https://inkbevel.com/">Explore Inkbevel Bulk Editor</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="ry-footer">
+      <div class="ry-inner">
+        <div class="ry-trust-bar">
+          <span>Runs natively inside Shopify Admin</span>
+          <span>Zero theme code edits</span>
+          <span>GDPR compliant · Zero customer PII stored</span>
+        </div>
+        <div class="ry-footer-row">
+          <span>Inkbevel Labs · inkbevel.com · Built for Shopify merchants</span>
+          <div class="ry-footer-links">
+            <a href="https://inkbevel.com/">Home</a>
+            <a href="https://inkbevel.com/demo/">Live Sandbox</a>
+            <a href="/compare/hextom-vs-inkbevel/">Hextom vs Inkbevel</a>
+            <a href="/compare/ablestar-vs-inkbevel/">Ablestar vs Inkbevel</a>
+            <a href="/privacy">Privacy Policy</a>
+            <a href="/terms">Terms of Service</a>
+            <a href="mailto:support@inkbevel.com">Support</a>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const PRESETS = {
+        apparel: { retailPrice: 128.00, unitCost: 46.00, feePct: 2.9, feeFixed: 0.30, shippingCost: 6.50, saleDiscount: 20, targetMargin: 20 },
+        cpg: { retailPrice: 42.00, unitCost: 11.50, feePct: 2.9, feeFixed: 0.30, shippingCost: 5.25, saleDiscount: 15, targetMargin: 25 },
+        clearance: { retailPrice: 49.00, unitCost: 24.00, feePct: 2.9, feeFixed: 0.30, shippingCost: 7.00, saleDiscount: 30, targetMargin: 20 }
+      };
+
+      const BASE_TIERS = [0, 10, 15, 20, 25, 30, 40];
+
+      const els = {
+        retailPrice: document.getElementById('retailPrice'),
+        unitCost: document.getElementById('unitCost'),
+        feePct: document.getElementById('feePct'),
+        feeFixed: document.getElementById('feeFixed'),
+        shippingCost: document.getElementById('shippingCost'),
+        saleDiscount: document.getElementById('saleDiscount'),
+        saleDiscountRange: document.getElementById('saleDiscountRange'),
+        targetMargin: document.getElementById('targetMargin'),
+        discountDollarHint: document.getElementById('discountDollarHint'),
+        statusBanner: document.getElementById('statusBanner'),
+        statusIcon: document.getElementById('statusIcon'),
+        statusTitle: document.getElementById('statusTitle'),
+        statusDetail: document.getElementById('statusDetail'),
+        outSalePrice: document.getElementById('outSalePrice'),
+        outDiscountAmt: document.getElementById('outDiscountAmt'),
+        outPaymentFee: document.getElementById('outPaymentFee'),
+        outFeeFormula: document.getElementById('outFeeFormula'),
+        outNetProfit: document.getElementById('outNetProfit'),
+        outTotalCost: document.getElementById('outTotalCost'),
+        outNetMargin: document.getElementById('outNetMargin'),
+        outGrossRef: document.getElementById('outGrossRef'),
+        outMaxDiscount: document.getElementById('outMaxDiscount'),
+        outFloorPrice: document.getElementById('outFloorPrice'),
+        outRoas: document.getElementById('outRoas'),
+        outMaxCpa: document.getElementById('outMaxCpa'),
+        breakdownTotalLabel: document.getElementById('breakdownTotalLabel'),
+        segCogs: document.getElementById('segCogs'),
+        segShip: document.getElementById('segShip'),
+        segFee: document.getElementById('segFee'),
+        segProfit: document.getElementById('segProfit'),
+        legCogs: document.getElementById('legCogs'),
+        legShip: document.getElementById('legShip'),
+        legFee: document.getElementById('legFee'),
+        legProfit: document.getElementById('legProfit'),
+        legProfitSwatch: document.getElementById('legProfitSwatch'),
+        sensitivityBody: document.getElementById('sensitivityBody')
+      };
+
+      const presetBtns = Array.from(document.querySelectorAll('[data-preset]'));
+      const quickDiscountBtns = Array.from(document.querySelectorAll('[data-discount]'));
+
+      function parseNum(input, minVal, maxVal) {
+        const v = parseFloat(input.value);
+        if (!Number.isFinite(v)) return 0;
+        let clamped = v < minVal ? minVal : v;
+        if (maxVal !== undefined && clamped > maxVal) clamped = maxVal;
+        return clamped;
+      }
+
+      function fmtMoney(n) {
+        const sign = n < 0 ? '-' : '';
+        return sign + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function fmtPct(n) {
+        return n.toFixed(1) + '%';
+      }
+
+      function computeScenario(inp, discountPct) {
+        const d = Math.max(0, Math.min(100, discountPct)) / 100;
+        const r = Math.max(0, Math.min(99.9, inp.feePct)) / 100;
+        const mTarget = Math.max(0, Math.min(99, inp.targetMargin)) / 100;
+
+        const salePrice = inp.retailPrice * (1 - d);
+        const discountAmt = inp.retailPrice - salePrice;
+        const paymentFee = salePrice > 0 ? salePrice * r + inp.feeFixed : 0;
+        const totalCost = inp.unitCost + inp.shippingCost + paymentFee;
+        const netProfit = salePrice - totalCost;
+        const netMargin = salePrice > 0 ? (netProfit / salePrice) * 100 : null;
+        const grossMargin = salePrice > 0 ? ((salePrice - inp.unitCost) / salePrice) * 100 : null;
+        const breakEvenRoas = salePrice > 0 && netProfit > 0 ? salePrice / netProfit : null;
+
+        const contribRate = 1 - r - mTarget;
+        const fixedCosts = inp.unitCost + inp.shippingCost + inp.feeFixed;
+        let floorPrice = null;
+        let maxSafeDiscount = null;
+        let floorImpossible = false;
+
+        if (contribRate <= 0) {
+          floorImpossible = true;
+        } else {
+          floorPrice = fixedCosts / contribRate;
+          if (inp.retailPrice > 0) {
+            maxSafeDiscount = (1 - floorPrice / inp.retailPrice) * 100;
+          }
+        }
+
+        const breakEvenRate = 1 - r;
+        const breakEvenPrice = breakEvenRate > 0 ? fixedCosts / breakEvenRate : null;
+
+        let state = 'safe';
+        if (salePrice <= 0 || netProfit < 0) {
+          state = 'danger';
+        } else if (netMargin === null || netMargin < inp.targetMargin - 0.0001) {
+          state = 'warn';
+        }
+
+        return {
+          discountPct,
+          salePrice,
+          discountAmt,
+          paymentFee,
+          totalCost,
+          netProfit,
+          netMargin,
+          grossMargin,
+          breakEvenRoas,
+          floorPrice,
+          maxSafeDiscount,
+          floorImpossible,
+          breakEvenPrice,
+          state
+        };
+      }
+
+      function setBannerIcon(state) {
+        if (state === 'safe') {
+          els.statusIcon.innerHTML = '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="M22 4 12 14.01l-3-3" />';
+        } else if (state === 'warn') {
+          els.statusIcon.innerHTML = '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />';
+        } else {
+          els.statusIcon.innerHTML = '<circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />';
+        }
+      }
+
+      function renderSensitivity(inp, activeDiscount) {
+        const tiers = BASE_TIERS.slice();
+        const roundedActive = Math.round(activeDiscount * 10) / 10;
+        if (!tiers.some(function (t) { return Math.abs(t - roundedActive) < 0.05; })) {
+          tiers.push(roundedActive);
+          tiers.sort(function (a, b) { return a - b; });
+        }
+
+        els.sensitivityBody.innerHTML = tiers.map(function (tier) {
+          const res = computeScenario(inp, tier);
+          const isActive = Math.abs(tier - roundedActive) < 0.05;
+          const badgeClass = res.state === 'safe' ? 'ry-badge-safe' : (res.state === 'warn' ? 'ry-badge-warn' : 'ry-badge-loss');
+          const badgeLabel = res.state === 'safe' ? 'Safe' : (res.state === 'warn' ? 'Below Floor' : 'Loss');
+          const profitClass = res.netProfit > 0 ? (res.state === 'safe' ? 'ry-val-pos' : 'ry-val-warn') : 'ry-val-neg';
+          const tierLabel = (Number.isInteger(tier) ? tier : tier.toFixed(1)) + '% off' + (isActive ? ' (Current)' : '');
+
+          return '<tr class="ry-clickable-row' + (isActive ? ' is-active-tier' : '') + '" data-tier="' + tier + '">'
+            + '<td class="ry-sku">' + tierLabel + '</td>'
+            + '<td class="ry-num">' + fmtMoney(res.salePrice) + '</td>'
+            + '<td class="ry-num">' + fmtMoney(res.paymentFee) + '</td>'
+            + '<td class="ry-num ' + profitClass + '">' + fmtMoney(res.netProfit) + '</td>'
+            + '<td class="ry-num ' + profitClass + '">' + (res.netMargin === null ? 'N/A' : fmtPct(res.netMargin)) + '</td>'
+            + '<td class="ry-num">' + (res.breakEvenRoas === null ? 'Unprofitable' : res.breakEvenRoas.toFixed(2) + 'x') + '</td>'
+            + '<td><span class="' + badgeClass + '">' + badgeLabel + '</span></td>'
+            + '</tr>';
+        }).join('');
+      }
+
+      function update() {
+        const inp = {
+          retailPrice: parseNum(els.retailPrice, 0),
+          unitCost: parseNum(els.unitCost, 0),
+          feePct: parseNum(els.feePct, 0, 99.9),
+          feeFixed: parseNum(els.feeFixed, 0),
+          shippingCost: parseNum(els.shippingCost, 0),
+          saleDiscount: parseNum(els.saleDiscount, 0, 100),
+          targetMargin: parseNum(els.targetMargin, 0, 99)
+        };
+
+        const res = computeScenario(inp, inp.saleDiscount);
+
+        els.discountDollarHint.textContent = '-' + fmtMoney(res.discountAmt) + ' off retail';
+        els.outSalePrice.textContent = fmtMoney(res.salePrice);
+        els.outDiscountAmt.textContent = '-' + fmtMoney(res.discountAmt) + ' from ' + fmtMoney(inp.retailPrice);
+        els.outPaymentFee.textContent = fmtMoney(res.paymentFee);
+        els.outFeeFormula.textContent = inp.feePct.toFixed(1) + '% + ' + fmtMoney(inp.feeFixed);
+
+        els.outNetProfit.textContent = fmtMoney(res.netProfit);
+        els.outNetProfit.className = 'ry-ledger-value ' + (res.state === 'safe' ? 'ry-val-pos' : (res.state === 'warn' ? 'ry-val-warn' : 'ry-val-neg'));
+        els.outTotalCost.textContent = 'Total cost ' + fmtMoney(res.totalCost);
+
+        els.outNetMargin.textContent = res.netMargin === null ? 'N/A' : fmtPct(res.netMargin);
+        els.outNetMargin.className = 'ry-ledger-value ' + (res.state === 'safe' ? 'ry-val-pos' : (res.state === 'warn' ? 'ry-val-warn' : 'ry-val-neg'));
+        els.outGrossRef.textContent = res.grossMargin === null ? 'Gross margin N/A' : 'Gross margin ' + fmtPct(res.grossMargin);
+
+        if (inp.retailPrice <= 0) {
+          els.outMaxDiscount.textContent = 'N/A';
+          els.outFloorPrice.textContent = 'Enter a retail price';
+        } else if (res.floorImpossible) {
+          els.outMaxDiscount.textContent = '0.0%';
+          els.outFloorPrice.textContent = 'Fee% + Target% >= 100%';
+        } else if (res.maxSafeDiscount <= 0) {
+          els.outMaxDiscount.textContent = '0.0%';
+          els.outFloorPrice.textContent = 'Need retail >= ' + fmtMoney(res.floorPrice);
+        } else {
+          els.outMaxDiscount.textContent = fmtPct(Math.min(100, res.maxSafeDiscount));
+          els.outFloorPrice.textContent = 'Floor price ' + fmtMoney(res.floorPrice);
+        }
+
+        if (res.breakEvenRoas === null) {
+          els.outRoas.textContent = 'Unprofitable';
+          els.outRoas.className = 'ry-ledger-value ry-val-neg';
+          els.outMaxCpa.textContent = 'No ad margin available';
+        } else {
+          els.outRoas.textContent = res.breakEvenRoas.toFixed(2) + 'x';
+          els.outRoas.className = 'ry-ledger-value';
+          els.outMaxCpa.textContent = 'Max CPA ' + fmtMoney(res.netProfit);
+        }
+
+        // Status banner
+        els.statusBanner.className = 'ry-status-banner ' + (res.state === 'safe' ? 'ry-status-safe' : (res.state === 'warn' ? 'ry-status-warn' : 'ry-status-danger'));
+        setBannerIcon(res.state);
+
+        if (inp.retailPrice <= 0) {
+          els.statusTitle.textContent = 'Enter a retail price to model your sale';
+          els.statusDetail.textContent = 'Add retail price, unit cost, and shipping to check margin safety.';
+        } else if (res.state === 'danger') {
+          els.statusTitle.textContent = 'Unprofitable sale: losing ' + fmtMoney(Math.abs(res.netProfit)) + ' per unit';
+          if (res.breakEvenPrice !== null) {
+            els.statusDetail.textContent = 'Every order at ' + fmtPct(inp.saleDiscount) + ' off loses money. Keep the sale price above ' + fmtMoney(res.breakEvenPrice) + ' to break even' + (res.floorPrice ? ', or above ' + fmtMoney(res.floorPrice) + ' to hit your ' + fmtPct(inp.targetMargin) + ' floor.' : '.');
+          } else {
+            els.statusDetail.textContent = 'Payment fee percentage prevents positive profit at any sale price.';
+          }
+        } else if (res.state === 'warn') {
+          const gap = inp.targetMargin - res.netMargin;
+          els.statusTitle.textContent = 'Below target floor by ' + gap.toFixed(1) + ' percentage points';
+          if (res.floorImpossible) {
+            els.statusDetail.textContent = 'Target margin plus payment fee reaches 100% or more. Lower your target margin floor.';
+          } else if (res.maxSafeDiscount <= 0) {
+            els.statusDetail.textContent = 'Even at 0% discount, retail price is below your ' + fmtPct(inp.targetMargin) + ' target floor. Raise retail price to at least ' + fmtMoney(res.floorPrice) + '.';
+          } else {
+            els.statusDetail.textContent = 'Reduce discount to ' + fmtPct(res.maxSafeDiscount) + ' or less (minimum sale price ' + fmtMoney(res.floorPrice) + ') to protect your ' + fmtPct(inp.targetMargin) + ' net margin.';
+          }
+        } else {
+          const headroom = res.netMargin - inp.targetMargin;
+          els.statusTitle.textContent = 'Safe margin above your ' + fmtPct(inp.targetMargin) + ' floor';
+          const safeCap = res.maxSafeDiscount !== null && res.maxSafeDiscount > 0 ? fmtPct(Math.min(100, res.maxSafeDiscount)) : '0.0%';
+          els.statusDetail.textContent = 'Net margin stays ' + headroom.toFixed(1) + ' pts above target. You can discount up to ' + safeCap + ' before breaching the floor.';
+        }
+
+        // Stacked breakdown bar
+        els.breakdownTotalLabel.textContent = fmtMoney(res.salePrice) + ' revenue';
+        if (res.salePrice <= 0) {
+          els.segCogs.style.width = '0%';
+          els.segShip.style.width = '0%';
+          els.segFee.style.width = '0%';
+          els.segProfit.style.width = '0%';
+          els.legCogs.textContent = 'COGS 0.0%';
+          els.legShip.textContent = 'Shipping 0.0%';
+          els.legFee.textContent = 'Fee 0.0%';
+          els.legProfit.textContent = 'Profit 0.0%';
+        } else {
+          const denom = res.netProfit >= 0 ? res.salePrice : res.totalCost;
+          const pCogs = (inp.unitCost / denom) * 100;
+          const pShip = (inp.shippingCost / denom) * 100;
+          const pFee = (res.paymentFee / denom) * 100;
+          const pProfit = res.netProfit >= 0 ? (res.netProfit / denom) * 100 : 0;
+
+          els.segCogs.style.width = Math.max(0, pCogs).toFixed(2) + '%';
+          els.segShip.style.width = Math.max(0, pShip).toFixed(2) + '%';
+          els.segFee.style.width = Math.max(0, pFee).toFixed(2) + '%';
+          els.segProfit.style.width = Math.max(0, pProfit).toFixed(2) + '%';
+          els.segProfit.className = res.netProfit >= 0 ? 'ry-seg-profit' : 'ry-seg-loss';
+
+          els.legCogs.textContent = 'COGS ' + ((inp.unitCost / res.salePrice) * 100).toFixed(1) + '%';
+          els.legShip.textContent = 'Shipping ' + ((inp.shippingCost / res.salePrice) * 100).toFixed(1) + '%';
+          els.legFee.textContent = 'Fee ' + ((res.paymentFee / res.salePrice) * 100).toFixed(1) + '%';
+          els.legProfitSwatch.className = 'ry-legend-swatch ' + (res.netProfit >= 0 ? 'ry-seg-profit' : 'ry-seg-loss');
+          els.legProfit.textContent = (res.netProfit >= 0 ? 'Net Profit ' : 'Net Loss ') + fmtPct(Math.abs(res.netMargin));
+        }
+
+        // Sync quick discount chips
+        quickDiscountBtns.forEach(function (btn) {
+          const val = parseFloat(btn.getAttribute('data-discount'));
+          btn.setAttribute('aria-pressed', String(Math.abs(val - inp.saleDiscount) < 0.05));
+        });
+
+        renderSensitivity(inp, inp.saleDiscount);
+      }
+
+      function applyDiscount(val) {
+        els.saleDiscount.value = String(val);
+        els.saleDiscountRange.value = String(Math.min(80, Math.max(0, val)));
+        update();
+      }
+
+      ['retailPrice', 'unitCost', 'feePct', 'feeFixed', 'shippingCost', 'targetMargin'].forEach(function (id) {
+        els[id].addEventListener('input', function () {
+          presetBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+          update();
+        });
+      });
+
+      els.saleDiscount.addEventListener('input', function () {
+        const v = parseNum(els.saleDiscount, 0, 100);
+        els.saleDiscountRange.value = String(Math.min(80, Math.max(0, v)));
+        presetBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+        update();
+      });
+
+      els.saleDiscountRange.addEventListener('input', function () {
+        els.saleDiscount.value = els.saleDiscountRange.value;
+        presetBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+        update();
+      });
+
+      quickDiscountBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          presetBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+          applyDiscount(parseFloat(btn.getAttribute('data-discount')));
+        });
+      });
+
+      presetBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const key = btn.getAttribute('data-preset');
+          const p = PRESETS[key];
+          if (!p) return;
+          els.retailPrice.value = p.retailPrice.toFixed(2);
+          els.unitCost.value = p.unitCost.toFixed(2);
+          els.feePct.value = String(p.feePct);
+          els.feeFixed.value = p.feeFixed.toFixed(2);
+          els.shippingCost.value = p.shippingCost.toFixed(2);
+          els.targetMargin.value = String(p.targetMargin);
+          els.saleDiscount.value = String(p.saleDiscount);
+          els.saleDiscountRange.value = String(p.saleDiscount);
+          presetBtns.forEach(function (b) { b.setAttribute('aria-pressed', String(b === btn)); });
+          update();
+        });
+      });
+
+      els.sensitivityBody.addEventListener('click', function (e) {
+        const row = e.target.closest('tr[data-tier]');
+        if (!row) return;
+        const tier = parseFloat(row.getAttribute('data-tier'));
+        if (Number.isFinite(tier)) {
+          presetBtns.forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+          applyDiscount(tier);
+        }
+      });
+
+      update();
+    })();
+  </script>
+</body>
+</html>
