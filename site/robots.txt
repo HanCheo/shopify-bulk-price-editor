@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://inkbevel.com/sitemap.xml
