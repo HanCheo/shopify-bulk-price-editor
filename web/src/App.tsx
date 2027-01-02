@@ -824,6 +824,43 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
           </s-link>
         )}
 
+        {embedded && workspace && !captureMode && (
+          <>
+            <s-button
+              slot="secondary-actions"
+              variant="secondary"
+              icon="apps"
+              commandFor="app-more-tools-menu"
+              command="--toggle"
+            >
+              {t('More tools', '추가 도구')}
+            </s-button>
+            <s-menu
+              id="app-more-tools-menu"
+              accessibilityLabel={t('More tools', '추가 도구')}
+            >
+              {secondaryNavItems.map((item) => {
+                const isActive = tab === item.id;
+                const label =
+                  item.badge && item.badge !== '0'
+                    ? `${item.label} (${item.badge})`
+                    : item.label;
+                return (
+                  <s-button
+                    key={item.id}
+                    icon={isActive ? 'check' : undefined}
+                    commandFor="app-more-tools-menu"
+                    command="--hide"
+                    onClick={() => navigateToTab(item.id)}
+                  >
+                    {label}
+                  </s-button>
+                );
+              })}
+            </s-menu>
+          </>
+        )}
+
         {workspace && tab !== 'plans' && !captureMode && (
           <s-button
             slot="secondary-actions"
