@@ -265,6 +265,8 @@ export function AutoDiscountsView({
 
   const parsedStart = parseLocalDatetime(startsAt);
   const parsedEnd = endsAt.trim() ? parseLocalDatetime(endsAt) : null;
+  const parsedStartIso = parsedStart ? parsedStart.toISOString() : '';
+  const parsedEndIso = parsedEnd ? parsedEnd.toISOString() : null;
 
   const isBxgyValid =
     Number.isInteger(buyQuantity) &&
@@ -327,7 +329,7 @@ export function AutoDiscountsView({
 
   const draftPayload = useMemo<DiscountDraftInput>(
     () => ({
-      title: title.trim() || t('Draft discount', '할인 초안'),
+      title: title.trim() || 'Draft discount',
       type: discountType,
       method: resolvedMethod,
       code: usesCode ? cleanCode : undefined,
@@ -339,8 +341,8 @@ export function AutoDiscountsView({
       scope,
       productIds,
       collections,
-      startsAt: parsedStart ? parsedStart.toISOString() : new Date().toISOString(),
-      endsAt: parsedEnd ? parsedEnd.toISOString() : null,
+      startsAt: parsedStartIso,
+      endsAt: parsedEndIso,
       combinesWith,
       feePct: parsedFeePct,
       fixedFee: parsedFixedFee,
@@ -363,8 +365,8 @@ export function AutoDiscountsView({
       scope,
       productIds,
       collections,
-      parsedStart,
-      parsedEnd,
+      parsedStartIso,
+      parsedEndIso,
       combinesWith,
       parsedFeePct,
       parsedFixedFee,
@@ -373,38 +375,116 @@ export function AutoDiscountsView({
     ],
   );
 
+  // Primitive signatures keep the simulation effect immune to object/Date reference churn.
+  const discountsSignature = useMemo(
+    () =>
+      discounts
+        .map(
+          (d) =>
+            `${d.id}:${d.status}:${d.valueType}:${d.value}:${d.scope}:${d.productCount}:${d.combinesWith.productDiscounts ? 1 : 0}${d.combinesWith.orderDiscounts ? 1 : 0}${d.combinesWith.shippingDiscounts ? 1 : 0}`,
+        )
+        .join('|'),
+    [discounts],
+  );
+
+  const variantsSignature = useMemo(
+    () =>
+      `${variants.length}:${variants.map((v) => `${v.id}:${v.price}:${v.unitCost ?? ''}`).join(',')}`,
+    [variants],
+  );
+
+  const simulationKey = useMemo(
+    () =>
+      JSON.stringify({
+        type: discountType,
+        method: resolvedMethod,
+        valueType,
+        value: Number.isFinite(value) ? value : 0,
+        buyQuantity,
+        getQuantity,
+        getDiscountPct,
+        scope,
+        productIds: [...productIds].sort(),
+        collections: [...collections].sort(),
+        combinesWith: [
+          combinesWith.productDiscounts,
+          combinesWith.orderDiscounts,
+          combinesWith.shippingDiscounts,
+        ],
+        feePct: parsedFeePct,
+        fixedFee: parsedFixedFee,
+        shippingCost: parsedShippingCost,
+        currencyCode,
+        discountsSignature,
+        variantsSignature,
+      }),
+    [
+      discountType,
+      resolvedMethod,
+      valueType,
+      value,
+      buyQuantity,
+      getQuantity,
+      getDiscountPct,
+      scope,
+      productIds,
+      collections,
+      combinesWith.productDiscounts,
+      combinesWith.orderDiscounts,
+      combinesWith.shippingDiscounts,
+      parsedFeePct,
+      parsedFixedFee,
+      parsedShippingCost,
+      currencyCode,
+      discountsSignature,
+      variantsSignature,
+    ],
+  );
+
+  const draftPayloadRef = useRef(draftPayload);
+  draftPayloadRef.current = draftPayload;
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+
   // Instant margin safety simulation as the merchant edits the draft discount
   useEffect(() => {
     if (!scopeReady || !isValueValid) {
+      simReqRef.current += 1;
       setSimulation(null);
       setSimError(null);
+      setSimulating(false);
       return;
     }
+    let cancelled = false;
     const reqId = ++simReqRef.current;
-    const delayMs = mode === 'sandbox' ? 40 : 180;
+    const delayMs = mode === 'sandbox' ? 40 : 300;
     const timer = window.setTimeout(() => {
+      if (cancelled || reqId !== simReqRef.current) return;
       setSimulating(true);
       setSimError(null);
-      void simulateDiscountDraft(draftPayload, workspace)
+      void simulateDiscountDraft(draftPayloadRef.current, workspaceRef.current)
         .then((res) => {
-          if (reqId !== simReqRef.current) return;
+          if (cancelled || reqId !== simReqRef.current) return;
           setSimulation(res);
         })
         .catch((err: unknown) => {
-          if (reqId !== simReqRef.current) return;
+          if (cancelled || reqId !== simReqRef.current) return;
           if (err instanceof ApiError && err.status === 403 && err.missingScope) {
             setPermissionNotice(true);
             return;
           }
-          setSimError((err as Error).message);
+          setSimError(err instanceof Error ? err.message : String(err));
         })
         .finally(() => {
-          if (reqId === simReqRef.current) setSimulating(false);
+          if (!cancelled && reqId === simReqRef.current) setSimulating(false);
         });
     }, delayMs);
 
-    return () => window.clearTimeout(timer);
-  }, [draftPayload, scopeReady, isValueValid, variants, discounts, mode]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [simulationKey, scopeReady, isValueValid, mode]);
 
   const hasLossRisk = (simulation?.lossMakingItemCount ?? 0) > 0;
   const blockedLocallyByGuard = blockIfLoss && hasLossRisk;
