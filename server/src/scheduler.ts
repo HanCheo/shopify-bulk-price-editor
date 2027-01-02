@@ -79,13 +79,13 @@ async function reserveJobQuota(
   }
 
   const limit = enforced ? limits.monthlyVariantLimit : null;
-  const res = await store.reserveMonthlyUsage(shop, month, targetCount, limit);
+  const res = await store.reserveMonthlyUsage(shop, month, 1, limit);
   if (!res.allowed) {
     throw new PlanLimitError(
-      `${limits.name} includes ${(limits.monthlyVariantLimit ?? 0).toLocaleString()} variant edits per month (${res.used.toLocaleString()} used in ${month}). Upgrade to Inkbevel Price Growth or Inkbevel Price Pro for unlimited monthly edits.`,
+      `${limits.name} includes ${(limits.monthlyVariantLimit ?? 0).toLocaleString()} monthly edits (${res.used.toLocaleString()}/${(limits.monthlyVariantLimit ?? 0).toLocaleString()} used in ${month}). Upgrade to Inkbevel Price Growth ($9.99/mo) for unlimited monthly edits.`,
     );
   }
-  return { month, reserved: targetCount };
+  return { month, reserved: 1 };
 }
 
 async function releaseJobQuota(
@@ -94,10 +94,9 @@ async function releaseJobQuota(
   quota: QuotaReservation,
   appliedCount: number,
 ): Promise<void> {
-  const unused = quota.reserved - Math.max(0, appliedCount);
-  if (unused <= 0) return;
-  await store.releaseMonthlyUsage(shop, quota.month, unused).catch((err) => {
-    console.error(`[quota] failed to release ${unused} reserved edits for ${shop}:`, err);
+  if (quota.reserved <= 0 || appliedCount > 0) return;
+  await store.releaseMonthlyUsage(shop, quota.month, quota.reserved).catch((err) => {
+    console.error(`[quota] failed to release ${quota.reserved} reserved edit for ${shop}:`, err);
   });
 }
 
@@ -633,6 +632,7 @@ export async function revertJob(
   shop: string,
   jobId: string,
   sessionToken?: string,
+  options?: { skipMonthlyQuota?: boolean },
 ): Promise<PriceJob | null> {
   const leaseToken = crypto.randomBytes(12).toString('hex');
   const { claimed, job } = await store.claimJobRevert(shop, jobId, leaseToken);
@@ -642,9 +642,26 @@ export async function revertJob(
     throw new ConflictError('This job is already being reverted. Please wait a moment and try again.');
   }
 
+  let reservedRevertMonth: string | null = null;
+
   try {
     if (job.affectedCount > 0 && (!job.hasSnapshot || job.snapshots.length === 0)) {
       throw new Error('Rollback snapshot has expired and is no longer available for this job');
+    }
+
+    if (isPlanEnforced() && !options?.skipMonthlyQuota) {
+      const session = await store.getShop(shop, { bypassCache: true });
+      if (session) {
+        const limits = PLAN_LIMITS[normalizePlan(session.plan)];
+        const month = currentUsageMonth();
+        const res = await store.reserveMonthlyRevert(shop, month, limits.maxMonthlyReverts);
+        if (!res.allowed) {
+          throw new PlanLimitError(
+            `Monthly free rollback used (${res.used}/${limits.maxMonthlyReverts ?? 1}) — Upgrade to Growth ($9.99/mo) for unlimited rollbacks & 30-day retention.`,
+          );
+        }
+        reservedRevertMonth = month;
+      }
     }
 
     if (job.kind === 'market_price' && job.marketMeta && job.snapshots.length > 0) {
@@ -872,9 +889,15 @@ export async function revertJob(
 
     const revertedAt = new Date().toISOString();
     await store.markJobReverted(job.shop, job.id, revertedAt);
+    reservedRevertMonth = null;
     await pruneShopSnapshots(store, job.shop);
     return { ...job, status: 'reverted', revertedAt };
   } catch (err) {
+    if (reservedRevertMonth) {
+      await store.releaseMonthlyRevert(shop, reservedRevertMonth).catch((relErr) => {
+        console.error(`[quota] failed to release monthly revert for ${shop}:`, relErr);
+      });
+    }
     await store.releaseJobRevertLease(shop, jobId, leaseToken).catch(() => {});
     throw err;
   }
@@ -1075,7 +1098,9 @@ export async function revertScheduledSale(
 
   try {
     if (activeSale.jobId) {
-      await revertJob(store, activeSale.shop, activeSale.jobId, sessionToken);
+      await revertJob(store, activeSale.shop, activeSale.jobId, sessionToken, {
+        skipMonthlyQuota: true,
+      });
     }
     const updated: ScheduledSale =
       activeSale.scheduleType === 'weekly'

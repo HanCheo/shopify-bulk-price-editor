@@ -260,3 +260,68 @@ body,
     grid-template-columns: 1fr;
   }
 }
+
+/* Plans tier grid — Apple HIG aligned headers, prices, dividers & bottom CTAs */
+.plans-tier-grid .Polaris-ShadowBevel {
+  height: 100%;
+}
+
+.plans-tier-grid .Polaris-ShadowBevel > .Polaris-Box {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.plans-card-inner {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.plans-card-header {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.plans-card-price {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plans-card-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plans-card-footer {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.plans-card-footer .Polaris-Button {
+  min-height: 36px;
+}
+
+.plans-tier-grid .Polaris-Button:focus-visible,
+.ink-rollback-actions .Polaris-Button:focus-visible,
+.ink-rollback-lock-banner .Polaris-Button:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .plans-card-header {
+    min-height: 52px;
+  }
+
+  .plans-card-price {
+    min-height: 56px;
+  }
+}

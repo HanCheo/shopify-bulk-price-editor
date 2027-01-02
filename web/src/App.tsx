@@ -39,10 +39,12 @@ import {
   runBulkPriceEdit,
   runBulkTagEdit,
   runMarketPriceEdit,
+  switchSandboxPlan,
   triggerAutoDiscountAction,
   triggerScheduleAction,
   type WorkspaceSnapshot,
 } from './lib/storeClient';
+import type { PlanKey } from './types';
 import type {
   ConsoleTab,
   CreateAutoDiscountInput,
@@ -265,6 +267,11 @@ export default function App() {
         '영향받은 모든 옵션을 작업 전 스냅샷으로 복원했습니다.',
       ),
     );
+  }
+
+  function handleSandboxPlanSelect(plan: PlanKey) {
+    const updated = switchSandboxPlan(plan);
+    setWorkspace(updated);
   }
 
   function handleResetDemo() {
@@ -576,9 +583,12 @@ export default function App() {
                   <RollbackHistoryView
                     jobs={workspace.jobs}
                     currencyCode={workspace.currencyCode}
+                    limits={workspace.limits}
+                    monthlyRevertCount={workspace.monthlyRevertCount}
                     busy={busy}
                     onRevert={handleRevertJob}
                     onLoadJobDetail={fetchJobDetail}
+                    onOpenPlans={() => setTab('plans')}
                   />
                 )}
                 {tab === 'tags' && (
@@ -590,7 +600,13 @@ export default function App() {
                   />
                 )}
                 {tab === 'plans' && (
-                  <PlansDeployView mode={workspace.mode} currentPlan={workspace.plan} />
+                  <PlansDeployView
+                    mode={workspace.mode}
+                    currentPlan={workspace.plan}
+                    onSelectSandboxPlan={
+                      workspace.mode === 'sandbox' ? handleSandboxPlanSelect : undefined
+                    }
+                  />
                 )}
               </Box>
             </BlockStack>

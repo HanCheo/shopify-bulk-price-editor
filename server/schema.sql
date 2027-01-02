@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS shops (
   refresh_token_expires_at TIMESTAMPTZ,
   monthly_variant_count INTEGER NOT NULL DEFAULT 0,
   usage_month TEXT,
+  monthly_revert_count INTEGER NOT NULL DEFAULT 0,
+  revert_usage_month TEXT,
   installed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -17,6 +19,8 @@ ALTER TABLE shops ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ;
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS refresh_token_expires_at TIMESTAMPTZ;
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS monthly_variant_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS usage_month TEXT;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS monthly_revert_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS revert_usage_month TEXT;
 
 CREATE TABLE IF NOT EXISTS price_jobs (
   id TEXT PRIMARY KEY,

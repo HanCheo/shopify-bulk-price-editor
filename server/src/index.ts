@@ -635,7 +635,7 @@ const PRIVACY_HTML = `<!doctype html>
       <h2>Customer Personal Data</h2>
       <p>Inkbevel Price does <strong>not</strong> collect, process, or store Shopify customer personal data (such as customer names, emails, addresses, orders, or payment information).</p>
       <h2>Retention &amp; Deletion</h2>
-      <p>Rollback snapshots are retained for 3–30 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
+      <p>Rollback snapshots are retained for 7–90 days depending on your plan tier and automatically purged 24 hours after revert. All stored shop credentials, job logs, snapshots, and schedules are deleted automatically upon receiving Shopify's <code>app/uninstalled</code> or <code>shop/redact</code> webhooks. Compliance webhooks (<code>customers/data_request</code>, <code>customers/redact</code>, <code>shop/redact</code>) are verified with HMAC-SHA256.</p>
       <h2>Contact</h2>
       <p>Questions or privacy requests: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a> · <a href="/terms">Terms of Service</a></p>
     </main>
@@ -673,7 +673,7 @@ const TERMS_HTML = `<!doctype html>
       <h2>Plans, Billing &amp; Cancellation</h2>
       <p>Inkbevel Price offers a Free tier and paid Monthly or Annual subscriptions billed exclusively through the Shopify Billing API. Upgrades, downgrades, and cancellations are managed inside Shopify Admin; uninstalling the App automatically cancels recurring billing through Shopify and deletes stored shop data.</p>
       <h2>Rollback Snapshots &amp; Availability</h2>
-      <p>Pre-change rollback snapshots are retained according to your active plan tier (3–30 days) and purged 24 hours after revert. While we design for safe recovery, Inkbevel is not liable for indirect or consequential loss arising from pricing decisions, third-party API outages, or merchant-authored rules.</p>
+      <p>Pre-change rollback snapshots are retained according to your active plan tier (7–90 days) and purged 24 hours after revert. While we design for safe recovery, Inkbevel is not liable for indirect or consequential loss arising from pricing decisions, third-party API outages, or merchant-authored rules.</p>
       <h2>Contact</h2>
       <p>Support or legal inquiries: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a> · <a href="/privacy">Privacy Policy</a></p>
     </main>
@@ -742,6 +742,8 @@ async function requireEmbeddedSession(
             plan: 'free',
             monthlyVariantCount: 0,
             usageMonth: null,
+            monthlyRevertCount: 0,
+            revertUsageMonth: null,
             installedAt: now,
             updatedAt: now,
           });
@@ -862,6 +864,8 @@ app.get('/api/auth/callback', async (req, res) => {
         plan: 'free',
         monthlyVariantCount: 0,
         usageMonth: null,
+        monthlyRevertCount: 0,
+        revertUsageMonth: null,
         installedAt: now,
         updatedAt: now,
       });
@@ -1032,6 +1036,10 @@ app.post('/api/jobs/:id/revert', requireEmbeddedSession, async (req, res) => {
     }
     res.json({ job });
   } catch (err) {
+    if (err instanceof PlanLimitError) {
+      res.status(402).json({ error: err.message, code: 'upgrade_required' });
+      return;
+    }
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
 });
@@ -1479,11 +1487,14 @@ app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
   const currentMonth = new Date().toISOString().slice(0, 7);
   const monthlyVariantCount =
     session && session.usageMonth === currentMonth ? (session.monthlyVariantCount ?? 0) : 0;
+  const monthlyRevertCount =
+    session && session.revertUsageMonth === currentMonth ? (session.monthlyRevertCount ?? 0) : 0;
 
   res.json({
     plan,
     limits: PLAN_LIMITS[plan],
     monthlyVariantCount,
+    monthlyRevertCount,
     usageMonth: currentMonth,
   });
 });
