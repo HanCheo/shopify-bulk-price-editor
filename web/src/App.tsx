@@ -10,6 +10,7 @@ import { TagEditorView } from './components/TagEditorView';
 import { useLocale } from './lib/i18n';
 import {
   ApiError,
+  cancelSubscription,
   createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
@@ -28,6 +29,7 @@ import {
   type WorkspaceSnapshot,
 } from './lib/storeClient';
 import type {
+  BillingInterval,
   ConsoleTab,
   CreateAutoDiscountInput,
   FilterSpec,
@@ -353,9 +355,14 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     );
   }
 
-  function handleSandboxPlanSelect(plan: PlanKey) {
-    const updated = switchSandboxPlan(plan);
+  function handleSandboxPlanSelect(plan: PlanKey, interval?: BillingInterval) {
+    const updated = switchSandboxPlan(plan, interval);
     setWorkspace(updated);
+  }
+
+  async function handleCancelSubscription() {
+    const result = await cancelSubscription(workspace);
+    setWorkspace(result.workspace);
   }
 
   function handleResetDemo() {
@@ -654,9 +661,11 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                 <PlansDeployView
                   mode={workspace.mode}
                   currentPlan={workspace.plan}
+                  activeInterval={workspace.subscription?.interval ?? null}
                   onSelectSandboxPlan={
                     workspace.mode === 'sandbox' ? handleSandboxPlanSelect : undefined
                   }
+                  onCancelSubscription={handleCancelSubscription}
                 />
               )}
             </>

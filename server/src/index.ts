@@ -30,10 +30,12 @@ import {
 import {
   BILLING_PLANS,
   PLAN_LIMITS,
+  cancelActiveSubscriptions,
   createShopifySubscription,
   exchangeAccessToken,
   exchangeSessionTokenForOfflineAccessToken,
   fetchActiveSubscriptionPlan,
+  fetchActiveSubscriptionStatus,
   fetchShopCurrencyCode,
   fetchShopPartnerDevelopment,
   getValidAccessToken,
@@ -48,6 +50,7 @@ import {
   ConflictError,
   PlanLimitError,
   ValidationError,
+  type ActiveSubscriptionInfo,
   type AutoDiscount,
   type BillingInterval,
   type BillingTier,
@@ -72,7 +75,10 @@ const SHOP_RATE_LIMIT_MAX = 60;
 const MAX_RATE_LIMIT_KEYS = 10_000;
 const BILLING_SYNC_TTL_MS = 60_000;
 const tokenExchangeLocks = new Map<string, Promise<void>>();
-const billingPlanCache = new Map<string, { plan: PlanKey; expiresAt: number }>();
+const billingPlanCache = new Map<
+  string,
+  { plan: PlanKey; subscription: ActiveSubscriptionInfo | null; expiresAt: number }
+>();
 
 // Cloudflare published edge ranges (https://www.cloudflare.com/ips-v4, /ips-v6)
 const CLOUDFLARE_RANGES = new net.BlockList();
@@ -1498,19 +1504,26 @@ app.get('/api/billing/status', requireEmbeddedSession, asyncHandler(async (req, 
   const forceRefresh = req.query.refresh === '1';
   const session = await store.getShop(shop, { bypassCache: true });
   let plan: PlanKey = normalizePlan(session?.plan);
+  let subscription: ActiveSubscriptionInfo | null = null;
 
   if (session) {
     const cached = !forceRefresh ? billingPlanCache.get(shop) : undefined;
     if (cached && cached.expiresAt > Date.now()) {
       plan = cached.plan;
+      subscription = cached.subscription;
     } else {
       try {
         const accessToken = await getValidAccessToken(store, shop, sessionToken);
-        const livePlan = await fetchActiveSubscriptionPlan(shop, accessToken);
+        const live = await fetchActiveSubscriptionStatus(shop, accessToken);
         if (billingPlanCache.size >= MAX_RATE_LIMIT_KEYS) billingPlanCache.clear();
-        billingPlanCache.set(shop, { plan: livePlan, expiresAt: Date.now() + BILLING_SYNC_TTL_MS });
-        if (livePlan !== plan) {
-          plan = livePlan;
+        billingPlanCache.set(shop, {
+          plan: live.plan,
+          subscription: live.subscription,
+          expiresAt: Date.now() + BILLING_SYNC_TTL_MS,
+        });
+        subscription = live.subscription;
+        if (live.plan !== plan) {
+          plan = live.plan;
           await store.updateShopPlan(shop, plan);
         }
       } catch {
@@ -1527,6 +1540,7 @@ app.get('/api/billing/status', requireEmbeddedSession, asyncHandler(async (req, 
 
   res.json({
     plan,
+    subscription,
     limits: PLAN_LIMITS[plan],
     monthlyVariantCount,
     monthlyRevertCount,
@@ -1568,6 +1582,75 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, asyncHandler(async (r
     const returnUrl = buildEmbeddedAppUrl(req, shop, { plan: tier });
     const result = await createShopifySubscription(shop, accessToken, tier, interval, returnUrl, test);
     res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/billing/cancel', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const session = await store.getShop(shop, { bypassCache: true });
+  if (!session) {
+    res.status(400).json({
+      error: 'Connect a Shopify store via OAuth before cancelling a Shopify Billing API subscription',
+    });
+    return;
+  }
+  try {
+    const accessToken = await getValidAccessToken(store, shop, sessionToken);
+    const { cancelledIds, alreadyFree } = await cancelActiveSubscriptions(shop, accessToken);
+    billingPlanCache.delete(shop);
+    await store.updateShopPlan(shop, 'free');
+
+    let plan: PlanKey = 'free';
+    let subscription: ActiveSubscriptionInfo | null = null;
+    try {
+      const live = await fetchActiveSubscriptionStatus(shop, accessToken);
+      plan = live.plan;
+      subscription = live.subscription;
+      if (plan !== 'free') {
+        await store.updateShopPlan(shop, plan);
+      }
+    } catch {
+      // Keep confirmed free state when live re-check fails right after cancellation
+    }
+
+    if (billingPlanCache.size >= MAX_RATE_LIMIT_KEYS) billingPlanCache.clear();
+    billingPlanCache.set(shop, {
+      plan,
+      subscription,
+      expiresAt: Date.now() + BILLING_SYNC_TTL_MS,
+    });
+
+    const refreshedSession = await store.getShop(shop, { bypassCache: true });
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const monthlyVariantCount =
+      refreshedSession && refreshedSession.usageMonth === currentMonth
+        ? (refreshedSession.monthlyVariantCount ?? 0)
+        : 0;
+    const monthlyRevertCount =
+      refreshedSession && refreshedSession.revertUsageMonth === currentMonth
+        ? (refreshedSession.monthlyRevertCount ?? 0)
+        : 0;
+
+    const billing = {
+      plan,
+      subscription,
+      limits: PLAN_LIMITS[plan],
+      monthlyVariantCount,
+      monthlyRevertCount,
+      usageMonth: currentMonth,
+    };
+
+    res.json({
+      ok: true,
+      plan,
+      subscription,
+      cancelledIds,
+      alreadyFree,
+      billing,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

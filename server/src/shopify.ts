@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { formatMoneyAmount } from './engine.js';
 import type { Store } from './store.js';
 import type {
+  ActiveSubscriptionInfo,
   BillingInterval,
   BillingTier,
   PlanKey,
@@ -905,6 +906,7 @@ export async function createShopifySubscription(
         returnUrl: $returnUrl
         test: $test
         trialDays: $trialDays
+        replacementBehavior: APPLY_IMMEDIATELY
         lineItems: $lineItems
       ) {
         userErrors { field message }
@@ -966,31 +968,187 @@ export async function fetchShopPartnerDevelopment(
   return Boolean(data.shop?.plan?.partnerDevelopment);
 }
 
-export async function fetchActiveSubscriptionPlan(
+function resolvePlanFromSubscriptionName(name: string): BillingTier | null {
+  if (name === PLAN_LIMITS.scale.name || name.endsWith(' Scale')) return 'scale';
+  if (name === PLAN_LIMITS.pro.name || name.endsWith(' Pro')) return 'pro';
+  if (name === PLAN_LIMITS.growth.name || name.endsWith(' Growth')) return 'growth';
+  return null;
+}
+
+const PLAN_PRIORITY: Record<BillingTier, number> = {
+  growth: 1,
+  pro: 2,
+  scale: 3,
+};
+
+export async function fetchActiveSubscriptionStatus(
   shop: string,
   accessToken: string,
-): Promise<PlanKey> {
+): Promise<{ plan: PlanKey; subscription: ActiveSubscriptionInfo | null }> {
   const query = `
     query ActiveSubscriptions {
       currentAppInstallation {
         activeSubscriptions {
+          id
           name
           status
+          currentPeriodEnd
+          lineItems {
+            plan {
+              pricingDetails {
+                __typename
+                ... on AppRecurringPricing {
+                  interval
+                }
+              }
+            }
+          }
         }
       }
     }
   `;
   const data = await shopifyGraphql<{
     currentAppInstallation: {
-      activeSubscriptions: Array<{ name: string; status?: string }>;
+      activeSubscriptions: Array<{
+        id: string;
+        name: string;
+        status?: string;
+        currentPeriodEnd?: string | null;
+        lineItems?: Array<{
+          plan?: {
+            pricingDetails?: {
+              __typename?: string;
+              interval?: string;
+            } | null;
+          } | null;
+        }>;
+      }>;
     } | null;
   }>(shop, accessToken, query);
 
   const subs = (data.currentAppInstallation?.activeSubscriptions ?? []).filter(
     (s) => !s.status || s.status === 'ACTIVE',
   );
-  if (subs.some((s) => s.name === PLAN_LIMITS.scale.name || s.name.endsWith(' Scale'))) return 'scale';
-  if (subs.some((s) => s.name === PLAN_LIMITS.pro.name || s.name.endsWith(' Pro'))) return 'pro';
-  if (subs.some((s) => s.name === PLAN_LIMITS.growth.name || s.name.endsWith(' Growth'))) return 'growth';
-  return 'free';
+
+  let bestTier: BillingTier | null = null;
+  let bestSub: (typeof subs)[number] | null = null;
+  for (const sub of subs) {
+    const tier = resolvePlanFromSubscriptionName(sub.name);
+    if (!tier) continue;
+    if (!bestTier || PLAN_PRIORITY[tier] > PLAN_PRIORITY[bestTier]) {
+      bestTier = tier;
+      bestSub = sub;
+    }
+  }
+
+  if (!bestTier || !bestSub) {
+    return { plan: 'free', subscription: null };
+  }
+
+  const rawInterval = bestSub.lineItems?.find(
+    (item) =>
+      item.plan?.pricingDetails?.interval === 'ANNUAL' ||
+      item.plan?.pricingDetails?.interval === 'EVERY_30_DAYS',
+  )?.plan?.pricingDetails?.interval;
+
+  const interval: BillingInterval | null =
+    rawInterval === 'ANNUAL' || rawInterval === 'EVERY_30_DAYS' ? rawInterval : null;
+
+  return {
+    plan: bestTier,
+    subscription: {
+      id: bestSub.id,
+      name: bestSub.name,
+      status: bestSub.status ?? 'ACTIVE',
+      interval,
+      currentPeriodEnd: bestSub.currentPeriodEnd ?? null,
+    },
+  };
+}
+
+export async function fetchActiveSubscriptionPlan(
+  shop: string,
+  accessToken: string,
+): Promise<PlanKey> {
+  const { plan } = await fetchActiveSubscriptionStatus(shop, accessToken);
+  return plan;
+}
+
+export async function cancelActiveSubscriptions(
+  shop: string,
+  accessToken: string,
+): Promise<{ cancelledIds: string[]; alreadyFree: boolean }> {
+  const listQuery = `
+    query ActiveSubscriptionsForCancel {
+      currentAppInstallation {
+        activeSubscriptions {
+          id
+          name
+          status
+          currentPeriodEnd
+        }
+      }
+    }
+  `;
+  const listData = await shopifyGraphql<{
+    currentAppInstallation: {
+      activeSubscriptions: Array<{
+        id: string;
+        name: string;
+        status?: string;
+        currentPeriodEnd?: string | null;
+      }>;
+    } | null;
+  }>(shop, accessToken, listQuery);
+
+  const activeSubs = (listData.currentAppInstallation?.activeSubscriptions ?? []).filter(
+    (s) => !s.status || s.status === 'ACTIVE',
+  );
+  if (activeSubs.length === 0) {
+    return { cancelledIds: [], alreadyFree: true };
+  }
+
+  const cancelMutation = `
+    mutation AppSubscriptionCancel($id: ID!, $prorate: Boolean) {
+      appSubscriptionCancel(id: $id, prorate: $prorate) {
+        appSubscription { id status currentPeriodEnd }
+        userErrors { field message }
+      }
+    }
+  `;
+
+  type CancelPayload = {
+    appSubscriptionCancel: {
+      appSubscription: { id: string; status: string; currentPeriodEnd?: string | null } | null;
+      userErrors: Array<{ field?: string[] | null; message: string }>;
+    };
+  };
+
+  const cancelledIds: string[] = [];
+  for (const sub of activeSubs) {
+    let res = await shopifyGraphql<CancelPayload>(shop, accessToken, cancelMutation, {
+      id: sub.id,
+      prorate: true,
+    });
+    let errs = res.appSubscriptionCancel.userErrors ?? [];
+    if (errs.length > 0) {
+      const isProrationError = errs.some(
+        (e) =>
+          /prorat/i.test(e.message) ||
+          (e.field ?? []).some((f) => /prorat/i.test(f)),
+      );
+      if (isProrationError) {
+        res = await shopifyGraphql<CancelPayload>(shop, accessToken, cancelMutation, {
+          id: sub.id,
+        });
+        errs = res.appSubscriptionCancel.userErrors ?? [];
+      }
+    }
+    if (errs.length > 0) {
+      throw new Error(errs.map((e) => e.message).join('; '));
+    }
+    cancelledIds.push(res.appSubscriptionCancel.appSubscription?.id ?? sub.id);
+  }
+
+  return { cancelledIds, alreadyFree: false };
 }
