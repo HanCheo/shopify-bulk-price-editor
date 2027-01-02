@@ -1,10 +1,17 @@
 (function () {
   const SUPPORTED_LANGS = ['en', 'ko', 'ja', 'de', 'fr', 'es'];
 
+  // Populate once Shopify App Store listing URL is live to flip install CTAs in one line.
+  const SHOPIFY_APP_STORE_URL = '';
+
+  const PAYMENT_FEE_PCT = 0.029;
+  const PAYMENT_FEE_FIXED = 0.3;
+  const NET_MARGIN_FLOOR_PCT = 48;
+
   const BASE_SKUS = [
     { sku: 'IB-101-1', name: 'Merino Crewneck Knit', variant: 'M / Charcoal', cost: 46, price: 128 },
     { sku: 'IB-102-1', name: 'Waxed Field Jacket', variant: 'L / Olive', cost: 92, price: 248 },
-    { sku: 'IB-103-1', name: 'Selvedge Straight Denim', variant: '32x32 / Raw Navy', cost: 58, price: 165 },
+    { sku: 'IB-103-1', name: 'Selvedge Straight Denim', variant: '32x32 / Indigo', cost: 58, price: 165 },
     { sku: 'IB-108-1', name: 'Goose-Neck Stovetop Kettle', variant: '0.9L / Matte Black', cost: 42, price: 115 },
     { sku: 'IB-121-1', name: 'Carbon-Plate Tempo Trainer', variant: 'US 10 / Volt', cost: 74, price: 198 },
     { sku: 'IB-131-1', name: 'Suede Chelsea Boot', variant: 'US 10 / Snuff', cost: 96, price: 235 }
@@ -36,6 +43,7 @@
   const proofStatus = document.getElementById('proofStatus');
   const proofDot = document.getElementById('proofDot');
   const compareAtToggle = document.getElementById('compareAtToggle');
+  const marginFloorToggle = document.getElementById('marginFloorToggle');
   const applyBatchBtn = document.getElementById('applyBatchBtn');
   const revertBatchBtn = document.getElementById('revertBatchBtn');
   const rollbackLedgerBody = document.getElementById('rollbackLedgerBody');
@@ -87,6 +95,48 @@
     return 'en';
   }
 
+  function syncInstallCtas() {
+    const hasStoreUrl = Boolean(SHOPIFY_APP_STORE_URL && SHOPIFY_APP_STORE_URL.trim());
+
+    document.querySelectorAll('[data-cta-role="install"]').forEach((el) => {
+      if (hasStoreUrl) {
+        el.setAttribute('href', SHOPIFY_APP_STORE_URL);
+        el.setAttribute('target', '_blank');
+        el.setAttribute('rel', 'noopener noreferrer');
+        el.setAttribute('data-i18n', el.id === 'heroPrimaryCta' ? 'hero_cta_install' : 'cta_install');
+      } else {
+        el.setAttribute('href', './demo/');
+        el.removeAttribute('target');
+        el.removeAttribute('rel');
+        el.setAttribute('data-i18n', el.id === 'heroPrimaryCta' ? 'hero_cta_demo' : 'cta_demo');
+      }
+    });
+
+    document.querySelectorAll('[data-cta-role="header-secondary"], [data-cta-role="hero-secondary"]').forEach((el) => {
+      if (hasStoreUrl) {
+        el.setAttribute('href', './demo/');
+        el.setAttribute('data-i18n', 'cta_demo');
+      } else {
+        el.setAttribute('href', '#pricing');
+        el.setAttribute('data-i18n', el.dataset.ctaRole === 'hero-secondary' ? 'hero_cta_pricing' : 'cta_view_pricing');
+      }
+    });
+
+    document.querySelectorAll('[data-cta-role="plan-pro"]').forEach((el) => {
+      if (hasStoreUrl) {
+        el.setAttribute('href', SHOPIFY_APP_STORE_URL);
+        el.setAttribute('target', '_blank');
+        el.setAttribute('rel', 'noopener noreferrer');
+        el.setAttribute('data-i18n', 'cta_plan_pro_install');
+      } else {
+        el.setAttribute('href', './demo/?tab=plans&plan=pro');
+        el.removeAttribute('target');
+        el.removeAttribute('rel');
+        el.setAttribute('data-i18n', 'cta_plan_pro');
+      }
+    });
+  }
+
   function syncSandboxLinks(lang) {
     document.querySelectorAll('a[href^="./demo"]').forEach((link) => {
       try {
@@ -102,7 +152,7 @@
 
   async function fetchLocale(lang) {
     if (localeCache[lang]) return localeCache[lang];
-    const res = await fetch('./locales/' + lang + '.json?v=6');
+    const res = await fetch('./locales/' + lang + '.json?v=7');
     if (!res.ok) throw new Error('Locale fetch failed: ' + lang);
     const data = await res.json();
     localeCache[lang] = data;
@@ -125,12 +175,31 @@
     return t('rule_' + ruleKey) || ruleKey;
   }
 
-  function computeNextPrice(price, rule) {
-    if (rule === 'flash20') return Math.round(price * 0.8 * 100) / 100;
-    if (rule === 'round99') return Math.floor(price) - 0.01 < 1 ? price : Math.floor(price) - 0.01;
-    if (rule === 'lift15') return Math.round((price + 15) * 100) / 100;
-    if (rule === 'eu12') return Math.floor(price * 1.12) + 0.99;
-    return price;
+  function computeNetMarginPct(price, cost) {
+    if (price <= 0) return 0;
+    const fee = price * PAYMENT_FEE_PCT + PAYMENT_FEE_FIXED;
+    return ((price - cost - fee) / price) * 100;
+  }
+
+  function computeFloorPrice(cost) {
+    const denom = 1 - PAYMENT_FEE_PCT - NET_MARGIN_FLOOR_PCT / 100;
+    return Math.ceil(((cost + PAYMENT_FEE_FIXED) / denom) * 100) / 100;
+  }
+
+  function computeNextPrice(item, rule, enforceFloor) {
+    let raw = item.price;
+    if (rule === 'flash20') raw = Math.round(item.price * 0.8 * 100) / 100;
+    else if (rule === 'round99') raw = Math.floor(item.price) - 0.01 < 1 ? item.price : Math.floor(item.price) - 0.01;
+    else if (rule === 'lift15') raw = Math.round((item.price + 15) * 100) / 100;
+    else if (rule === 'eu12') raw = Math.floor(item.price * 1.12) + 0.99;
+
+    if (enforceFloor && raw < item.price) {
+      const floor = computeFloorPrice(item.cost);
+      if (raw < floor) {
+        return { next: Math.min(item.price, floor), clamped: true };
+      }
+    }
+    return { next: raw, clamped: false };
   }
 
   function fmt(n) {
@@ -156,15 +225,19 @@
 
   function renderProof() {
     const keepCompareAt = compareAtToggle.checked;
+    const enforceFloor = marginFloorToggle ? marginFloorToggle.checked : true;
+    const floorBadgeText = t('pill_floor_protected') || 'Floor Protected';
     let totalBefore = 0;
     let totalAfter = 0;
     let totalMargin = 0;
+    let protectedCount = 0;
 
     proofBody.innerHTML = liveItems.map((item) => {
-      const next = computeNextPrice(item.price, activeRule);
+      const { next, clamped } = computeNextPrice(item, activeRule, enforceFloor);
+      if (clamped) protectedCount += 1;
       const diff = next - item.price;
       const pct = item.price ? (diff / item.price) * 100 : 0;
-      const margin = next > 0 ? ((next - item.cost) / next) * 100 : 0;
+      const margin = computeNetMarginPct(next, item.cost);
       totalBefore += item.price;
       totalAfter += next;
       totalMargin += margin;
@@ -182,6 +255,7 @@
           (showStrike ? '<span class="ry-strike">' + fmt(item.price) + '</span>' : '<span class="ry-mob-orig">' + fmt(item.price) + ' →</span>') +
           '<strong>' + fmt(next) + '</strong>' +
           '<span class="ry-pill-delta ' + pillClass + '">' + pctText + '</span>' +
+          (clamped ? '<span class="ry-pill-floor">' + floorBadgeText + '</span>' : '') +
         '</td>' +
         '<td class="ry-num col-margin">' + margin.toFixed(1) + '%</td>' +
       '</tr>';
@@ -193,6 +267,7 @@
     proofSummary.innerHTML =
       '<span>' + t('sum_delta') + ': <strong class="' + deltaClass + '">' + (avgPct >= 0 ? '+' : '') + avgPct.toFixed(1) + '%</strong></span>' +
       '<span>' + t('sum_margin') + ': <strong>' + avgMargin.toFixed(1) + '%</strong></span>' +
+      '<span>' + t('sum_protected') + ': <strong class="' + (protectedCount > 0 ? 'ry-delta-pos' : '') + '">' + protectedCount + '</strong></span>' +
       '<span>' + t('sum_snapshots') + ': <strong>' + snapshots.length + '</strong></span>';
 
     revertBatchBtn.disabled = snapshots.length === 0;
@@ -255,7 +330,7 @@
     const winText = activeNames.length ? activeNames.join(', ') + ' · 00:00–23:59 (' + tzLabel + ')' : t('clock_none');
     clockMeta.innerHTML =
       '<span><strong>' + t('clock_window_label') + ':</strong> ' + winText + '</span>' +
-      '<span><strong>' + t('clock_webhook_label') + ':</strong> ' + t('clock_sync_val') + '</span>';
+      '<span><strong>' + t('clock_sync_label') + ':</strong> ' + t('clock_sync_val') + '</span>';
 
     playClockBtn.textContent = chaseTimer ? t('btn_stop_clock') : t('btn_play_clock');
   }
@@ -278,6 +353,7 @@
 
   async function applyLanguage(lang, persist, syncUrl) {
     const target = isSupported(lang) ? lang : 'en';
+    syncInstallCtas();
     syncSandboxLinks(target);
     const seq = ++loadSeq;
     let resolved = target;
@@ -345,6 +421,9 @@
   });
 
   compareAtToggle.addEventListener('change', renderProof);
+  if (marginFloorToggle) {
+    marginFloorToggle.addEventListener('change', renderProof);
+  }
 
   applyBatchBtn.addEventListener('click', () => {
     const snapId = 'snap_live_' + String(liveLedger.length + 1).padStart(2, '0');
@@ -353,8 +432,9 @@
       items: liveItems.map((x) => ({ ...x }))
     });
     const keepCompareAt = compareAtToggle.checked;
+    const enforceFloor = marginFloorToggle ? marginFloorToggle.checked : true;
     liveItems = liveItems.map((item) => {
-      const next = computeNextPrice(item.price, activeRule);
+      const { next } = computeNextPrice(item, activeRule, enforceFloor);
       const nextCompare = keepCompareAt && next < item.price ? item.price : item.compareAt;
       return { ...item, price: next, compareAt: nextCompare };
     });
