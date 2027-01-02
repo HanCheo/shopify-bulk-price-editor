@@ -438,12 +438,17 @@ function parseTagRule(rule: unknown): { normalized?: TagRule; error?: string } {
     if (typeof r.replaceFrom !== 'string' || !r.replaceFrom.trim() || typeof r.replaceTo !== 'string') {
       return { error: 'replaceFrom and replaceTo strings are required for tag replacement' };
     }
+    const replaceFrom = r.replaceFrom.trim();
+    const replaceTo = r.replaceTo.trim();
+    if (replaceFrom.includes(',') || replaceTo.includes(',')) {
+      return { error: 'Individual tags cannot contain commas' };
+    }
     return {
       normalized: {
         op,
         tags: [],
-        replaceFrom: r.replaceFrom.trim(),
-        replaceTo: r.replaceTo.trim(),
+        replaceFrom,
+        replaceTo,
       },
     };
   }
@@ -453,6 +458,9 @@ function parseTagRule(rule: unknown): { normalized?: TagRule; error?: string } {
       return { error: 'tags must be an array of strings' };
     }
     tags = (r.tags as string[]).map((t) => t.trim()).filter(Boolean);
+    if (tags.some((t) => t.includes(','))) {
+      return { error: 'Individual tags cannot contain commas' };
+    }
   } else if (typeof r.tagsInput === 'string') {
     tags = r.tagsInput
       .split(',')
@@ -681,6 +689,14 @@ const TERMS_HTML = `<!doctype html>
   </body>
 </html>`;
 
+const asyncHandler =
+  (
+    fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<void>,
+  ): express.RequestHandler =>
+  (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+
 async function requireEmbeddedSession(
   req: express.Request,
   res: express.Response,
@@ -729,7 +745,7 @@ async function requireEmbeddedSession(
       let inflight = tokenExchangeLocks.get(verified.shop);
       if (!inflight) {
         inflight = (async () => {
-          const latest = await store.getShop(verified.shop);
+          const latest = await store.getShop(verified.shop, { bypassCache: true });
           if (latest) return;
           const exchanged = await exchangeSessionTokenForOfflineAccessToken(verified.shop, token);
           const now = new Date().toISOString();
@@ -777,7 +793,7 @@ app.get('/health', (_req, res) => {
   });
 });
 
-app.post('/api/cron/tick', async (req, res) => {
+app.post('/api/cron/tick', asyncHandler(async (req, res) => {
   if (!isAuthorizedCron(req.header('x-cron-secret'))) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
@@ -788,7 +804,7 @@ app.post('/api/cron/tick', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-});
+}));
 
 // Shopify OAuth install entry
 app.get('/api/auth', (req, res) => {
@@ -821,7 +837,7 @@ app.get('/api/auth', (req, res) => {
 });
 
 // Shopify OAuth callback with HMAC + CSRF state verification
-app.get('/api/auth/callback', async (req, res) => {
+app.get('/api/auth/callback', asyncHandler(async (req, res) => {
   const secret = process.env.SHOPIFY_API_SECRET?.trim() ?? '';
   const query = req.query as Record<string, string | string[] | undefined>;
   const shop = typeof query.shop === 'string' ? query.shop.trim().toLowerCase() : '';
@@ -875,10 +891,10 @@ app.get('/api/auth/callback', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-});
+}));
 
 // Mandatory Shopify compliance + uninstall webhooks
-app.post('/api/webhooks/:topic', async (req, res) => {
+app.post('/api/webhooks/:topic', asyncHandler(async (req, res) => {
   const secret = process.env.SHOPIFY_API_SECRET ?? '';
   const hmac = req.header('X-Shopify-Hmac-Sha256');
   const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
@@ -933,9 +949,9 @@ app.post('/api/webhooks/:topic', async (req, res) => {
     }
   }
   res.status(200).json({ ok: true });
-});
+}));
 
-app.get('/api/products', requireEmbeddedSession, async (_req, res) => {
+app.get('/api/products', requireEmbeddedSession, asyncHandler(async (_req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   try {
@@ -944,15 +960,15 @@ app.get('/api/products', requireEmbeddedSession, async (_req, res) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.get('/api/jobs', requireEmbeddedSession, async (_req, res) => {
+app.get('/api/jobs', requireEmbeddedSession, asyncHandler(async (_req, res) => {
   const shop = res.locals.shop as string;
   const jobs = await store.listJobs(shop);
   res.json({ jobs });
-});
+}));
 
-app.get('/api/jobs/product-history', requireEmbeddedSession, async (req, res) => {
+app.get('/api/jobs/product-history', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const productId = typeof req.query.productId === 'string' ? req.query.productId : undefined;
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
@@ -964,9 +980,9 @@ app.get('/api/jobs/product-history', requireEmbeddedSession, async (req, res) =>
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.get('/api/jobs/:id', requireEmbeddedSession, async (req, res) => {
+app.get('/api/jobs/:id', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const jobId = String(req.params.id ?? '');
   const job = await store.getJob(shop, jobId);
@@ -982,12 +998,12 @@ app.get('/api/jobs/:id', requireEmbeddedSession, async (req, res) => {
   const rawLimit = Number(req.query.limit);
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 25;
   res.json({ job: { ...job, snapshots: job.snapshots.slice(0, limit) } });
-});
+}));
 
-app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
+app.post('/api/jobs/price', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const { title, filter, configFilter, rule } = req.body as {
+  const { title, filter, configFilter, rule } = (req.body ?? {}) as {
     title?: string;
     filter: FilterSpec;
     configFilter?: FilterSpec;
@@ -1012,12 +1028,12 @@ app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
+app.post('/api/jobs/tags', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const { title, filter, configFilter, rule } = req.body as {
+  const { title, filter, configFilter, rule } = (req.body ?? {}) as {
     title?: string;
     filter: FilterSpec;
     configFilter?: FilterSpec;
@@ -1041,9 +1057,9 @@ app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.post('/api/jobs/:id/revert', requireEmbeddedSession, async (req, res) => {
+app.post('/api/jobs/:id/revert', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   try {
@@ -1061,15 +1077,15 @@ app.post('/api/jobs/:id/revert', requireEmbeddedSession, async (req, res) => {
     }
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.get('/api/schedules', requireEmbeddedSession, async (_req, res) => {
+app.get('/api/schedules', requireEmbeddedSession, asyncHandler(async (_req, res) => {
   const shop = res.locals.shop as string;
   const schedules = await store.listSchedules(shop);
   res.json({ schedules });
-});
+}));
 
-app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
+app.post('/api/schedules', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const {
     name,
@@ -1084,7 +1100,7 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
     startsAt = '',
     endsAt = '',
     autoRevert = true,
-  } = req.body as {
+  } = (req.body ?? {}) as {
     name: string;
     filter: FilterSpec;
     rule: PriceRule;
@@ -1199,9 +1215,9 @@ app.post('/api/schedules', requireEmbeddedSession, async (req, res) => {
   };
   await store.upsertSchedule(sale);
   res.json({ schedule: sale });
-});
+}));
 
-app.get('/api/markets', requireEmbeddedSession, async (_req, res) => {
+app.get('/api/markets', requireEmbeddedSession, asyncHandler(async (_req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   try {
@@ -1210,12 +1226,12 @@ app.get('/api/markets', requireEmbeddedSession, async (_req, res) => {
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.post('/api/jobs/market-price', requireEmbeddedSession, async (req, res) => {
+app.post('/api/jobs/market-price', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const { title, priceListId, filter, rule } = req.body as {
+  const { title, priceListId, filter, rule } = (req.body ?? {}) as {
     title?: string;
     priceListId: string;
     filter: FilterSpec;
@@ -1243,9 +1259,9 @@ app.post('/api/jobs/market-price', requireEmbeddedSession, async (req, res) => {
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.get('/api/discounts', requireEmbeddedSession, async (_req, res) => {
+app.get('/api/discounts', requireEmbeddedSession, asyncHandler(async (_req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   try {
@@ -1263,12 +1279,12 @@ app.get('/api/discounts', requireEmbeddedSession, async (_req, res) => {
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
+app.post('/api/discounts', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const input = req.body as CreateAutoDiscountInput;
+  const input = (req.body ?? {}) as CreateAutoDiscountInput;
   if (
     !input?.title?.trim() ||
     !input.startsAt ||
@@ -1366,13 +1382,13 @@ app.post('/api/discounts', requireEmbeddedSession, async (req, res) => {
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.post('/api/discounts/:id/action', requireEmbeddedSession, async (req, res) => {
+app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   const id = String(req.params.id ?? '');
-  const { action } = req.body as { action: 'activate' | 'deactivate' | 'delete' };
+  const { action } = (req.body ?? {}) as { action: 'activate' | 'deactivate' | 'delete' };
   if (action !== 'activate' && action !== 'deactivate' && action !== 'delete') {
     res.status(400).json({ error: 'Unsupported action' });
     return;
@@ -1434,12 +1450,12 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, async (req, res) =
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
-app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) => {
+app.post('/api/schedules/:id/action', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const { action } = req.body as { action: 'start' | 'revert' | 'delete' };
+  const { action } = (req.body ?? {}) as { action: 'start' | 'revert' | 'delete' };
   const scheduleId = String(req.params.id ?? '');
   const sale = await store.getSchedule(scheduleId);
   if (!sale || sale.shop !== shop) {
@@ -1470,13 +1486,13 @@ app.post('/api/schedules/:id/action', requireEmbeddedSession, async (req, res) =
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }
-});
+}));
 
 app.get('/api/billing/plans', (_req, res) => {
   res.json({ plans: BILLING_PLANS, limits: PLAN_LIMITS });
 });
 
-app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
+app.get('/api/billing/status', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   const forceRefresh = req.query.refresh === '1';
@@ -1516,9 +1532,9 @@ app.get('/api/billing/status', requireEmbeddedSession, async (req, res) => {
     monthlyRevertCount,
     usageMonth: currentMonth,
   });
-});
+}));
 
-app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
+app.post('/api/billing/subscribe', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   // Server-controlled only: never allow client payloads to force test billing in production
@@ -1526,7 +1542,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   const {
     tier,
     interval = 'EVERY_30_DAYS',
-  } = req.body as {
+  } = (req.body ?? {}) as {
     tier: BillingTier;
     interval?: BillingInterval;
   };
@@ -1555,7 +1571,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-});
+}));
 
 // Serve built SPA in production / Docker
 const webDist = path.resolve(process.cwd(), '../web/dist');
@@ -1620,6 +1636,11 @@ app.use((err: unknown, req: express.Request, res: express.Response, next: expres
     return;
   }
   if (req.path.startsWith('/api/')) {
+    const domainStatus = errorStatus(err);
+    if (domainStatus !== 500) {
+      res.status(domainStatus).json({ error: (err as Error).message });
+      return;
+    }
     res.status(status).json({ error: 'Internal server error' });
     return;
   }

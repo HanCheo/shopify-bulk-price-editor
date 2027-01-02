@@ -858,16 +858,7 @@ export async function pushShopifyProductTags(
 
   const activeChanges = productChanges.filter((c) => c.add.length > 0 || c.remove.length > 0);
   await runConcurrent(activeChanges, MUTATION_CONCURRENCY, async (change) => {
-    if (change.add.length > 0) {
-      const res = await shopifyGraphql<{
-        tagsAdd: { userErrors: Array<{ message: string }> };
-      }>(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
-      const errs = res.tagsAdd.userErrors;
-      if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
-      }
-      onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
-    }
+    // Shopify tags are case-insensitive; remove before add so casing changes never drop a tag.
     if (change.remove.length > 0) {
       const res = await shopifyGraphql<{
         tagsRemove: { userErrors: Array<{ message: string }> };
@@ -877,6 +868,16 @@ export async function pushShopifyProductTags(
         throw new Error(errs.map((e) => e.message).join('; '));
       }
       onProductMutated?.({ productId: change.productId, added: [], removed: change.remove });
+    }
+    if (change.add.length > 0) {
+      const res = await shopifyGraphql<{
+        tagsAdd: { userErrors: Array<{ message: string }> };
+      }>(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
+      const errs = res.tagsAdd.userErrors;
+      if (errs.length > 0) {
+        throw new Error(errs.map((e) => e.message).join('; '));
+      }
+      onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
     }
   });
 }

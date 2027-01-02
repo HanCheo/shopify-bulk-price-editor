@@ -1,4 +1,10 @@
-import { applyCharmRounding, formatMoneyAmount, isZeroDecimalCurrency, roundMoney } from './engine.js';
+import {
+  applyCharmRounding,
+  formatMoneyAmount,
+  isZeroDecimalCurrency,
+  normalizeCompareAt,
+  roundMoney,
+} from './engine.js';
 import { ShopifyGraphqlError, runConcurrent, shopifyGraphql } from './shopify.js';
 import type {
   MarketCatalogInfo,
@@ -222,6 +228,10 @@ export async function fetchShopifyMarkets(
   }
 }
 
+function isNotFoundUserError(message: string): boolean {
+  return /not[_\s-]?found|does not exist|couldn't be found|could not be found/i.test(message);
+}
+
 export async function pushShopifyMarketFixedPrices(
   shop: string,
   accessToken: string,
@@ -229,6 +239,7 @@ export async function pushShopifyMarketFixedPrices(
   currencyCode: string,
   updates: Array<{ variantId: string; price: number; compareAtPrice: number | null }>,
   onBatchApplied?: (variantIds: string[]) => void,
+  options?: { ignoreNotFound?: boolean },
 ): Promise<void> {
   const mutation = `
     mutation PriceListFixedPricesAdd($priceListId: ID!, $prices: [PriceListPriceInput!]!) {
@@ -242,19 +253,21 @@ export async function pushShopifyMarketFixedPrices(
     }
   `;
 
+  const toInput = (u: { variantId: string; price: number; compareAtPrice: number | null }) => ({
+    variantId: u.variantId,
+    price: { amount: formatMoneyAmount(u.price, currencyCode), currencyCode },
+    compareAtPrice:
+      u.compareAtPrice === null
+        ? null
+        : { amount: formatMoneyAmount(u.compareAtPrice, currencyCode), currencyCode },
+  });
+
   const batches: Array<typeof updates> = [];
   for (let i = 0; i < updates.length; i += 100) {
     batches.push(updates.slice(i, i + 100));
   }
   await runConcurrent(batches, 4, async (chunk) => {
-    const prices = chunk.map((u) => ({
-      variantId: u.variantId,
-      price: { amount: formatMoneyAmount(u.price, currencyCode), currencyCode },
-      compareAtPrice:
-        u.compareAtPrice === null
-          ? null
-          : { amount: formatMoneyAmount(u.compareAtPrice, currencyCode), currencyCode },
-    }));
+    const prices = chunk.map(toInput);
     const res = await shopifyGraphql<{
       priceListFixedPricesAdd: {
         userErrors: Array<{ field: string[]; message: string }>;
@@ -262,6 +275,25 @@ export async function pushShopifyMarketFixedPrices(
     }>(shop, accessToken, mutation, { priceListId, prices });
     const errs = res.priceListFixedPricesAdd.userErrors;
     if (errs.length > 0) {
+      if (options?.ignoreNotFound && errs.every((e) => isNotFoundUserError(e.message))) {
+        if (chunk.length === 1) {
+          onBatchApplied?.([chunk[0].variantId]);
+          return;
+        }
+        for (const item of chunk) {
+          const singleRes = await shopifyGraphql<{
+            priceListFixedPricesAdd: {
+              userErrors: Array<{ field: string[]; message: string }>;
+            };
+          }>(shop, accessToken, mutation, { priceListId, prices: [toInput(item)] });
+          const singleErrs = singleRes.priceListFixedPricesAdd.userErrors;
+          if (singleErrs.length > 0 && !singleErrs.every((e) => isNotFoundUserError(e.message))) {
+            throw new Error(singleErrs.map((e) => e.message).join('; '));
+          }
+          onBatchApplied?.([item.variantId]);
+        }
+        return;
+      }
       throw new Error(errs.map((e) => e.message).join('; '));
     }
     onBatchApplied?.(prices.map((p) => p.variantId));
@@ -274,6 +306,7 @@ export async function deleteShopifyMarketFixedPrices(
   priceListId: string,
   variantIds: string[],
   onBatchApplied?: (variantIds: string[]) => void,
+  options?: { ignoreNotFound?: boolean },
 ): Promise<void> {
   const mutation = `
     mutation PriceListFixedPricesDelete($priceListId: ID!, $variantIds: [ID!]!) {
@@ -296,6 +329,25 @@ export async function deleteShopifyMarketFixedPrices(
     }>(shop, accessToken, mutation, { priceListId, variantIds: batch });
     const errs = res.priceListFixedPricesDelete.userErrors;
     if (errs.length > 0) {
+      if (options?.ignoreNotFound && errs.every((e) => isNotFoundUserError(e.message))) {
+        if (batch.length === 1) {
+          onBatchApplied?.(batch);
+          return;
+        }
+        for (const variantId of batch) {
+          const singleRes = await shopifyGraphql<{
+            priceListFixedPricesDelete: {
+              userErrors: Array<{ field: string[]; message: string }>;
+            };
+          }>(shop, accessToken, mutation, { priceListId, variantIds: [variantId] });
+          const singleErrs = singleRes.priceListFixedPricesDelete.userErrors;
+          if (singleErrs.length > 0 && !singleErrs.every((e) => isNotFoundUserError(e.message))) {
+            throw new Error(singleErrs.map((e) => e.message).join('; '));
+          }
+          onBatchApplied?.([variantId]);
+        }
+        return;
+      }
       throw new Error(errs.map((e) => e.message).join('; '));
     }
     onBatchApplied?.(batch);
@@ -411,6 +463,13 @@ export function computeMarketPriceSnapshot(
       marketCurrency,
     );
   }
+  newCompareAt = normalizeCompareAt(
+    newCompareAt,
+    newPrice,
+    rule.compareAtMode,
+    rule.rounding,
+    marketCurrency,
+  );
 
   return {
     productId: variant.productId,

@@ -353,6 +353,7 @@ function createJsonStore(filePath: string): Store {
     },
     async createJob(job) {
       const db = await load();
+      db.jobs = db.jobs.filter((j) => !(j.id === job.id && j.shop === job.shop));
       db.jobs.unshift({
         ...job,
         hasSnapshot: job.hasSnapshot ?? job.snapshots.length > 0,
@@ -1149,7 +1150,7 @@ function createFirestoreStore(): Store {
     async listSchedules(shop) {
       const snap = shop
         ? await db.collection('schedules').where('shop', '==', shop).get()
-        : await db.collection('schedules').get();
+        : await db.collection('schedules').where('status', 'in', ['scheduled', 'active']).get();
       return snap.docs
         .map((doc) => stripScheduleLease(doc.data()))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -1579,7 +1580,18 @@ function createPgStore(connectionString: string): Store {
           `INSERT INTO price_jobs (
              id, shop, kind, title, rule_summary, status, affected_count,
              has_snapshot, snapshot_count, market_meta, config_json, created_at, reverted_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           ON CONFLICT (id) DO UPDATE SET
+             title = EXCLUDED.title,
+             rule_summary = EXCLUDED.rule_summary,
+             status = EXCLUDED.status,
+             affected_count = EXCLUDED.affected_count,
+             has_snapshot = EXCLUDED.has_snapshot,
+             snapshot_count = EXCLUDED.snapshot_count,
+             market_meta = EXCLUDED.market_meta,
+             config_json = EXCLUDED.config_json,
+             created_at = EXCLUDED.created_at,
+             reverted_at = EXCLUDED.reverted_at`,
           [
             job.id,
             job.shop,
@@ -1596,6 +1608,7 @@ function createPgStore(connectionString: string): Store {
             job.revertedAt,
           ],
         );
+        await client.query('DELETE FROM price_snapshots WHERE job_id = $1', [job.id]);
         await insertPgSnapshots(client, job.id, job.snapshots);
         await client.query('COMMIT');
       } catch (err) {
