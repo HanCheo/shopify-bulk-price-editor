@@ -24,6 +24,7 @@ import {
   fetchShopifyMarginAuditDiscounts,
   normalizeMarginAuditAssumptions,
   runMarginAudit,
+  simulateDraftDiscount,
   type CollectionMembershipMap,
   type MarginAuditScanOptions,
 } from './marginAudit.js';
@@ -56,6 +57,8 @@ import {
   ValidationError,
   type CatalogRule,
   type CsvGuardrailOptions,
+  type DiscountDraftInput,
+  type DiscountSimulationResult,
   type FilterSpec,
   type InventoryRule,
   type JobRuleConfig,
@@ -366,6 +369,30 @@ export async function runMarginAuditForShop(
     currencyCode,
     collectionMembership,
   );
+}
+
+export async function simulateDiscountForShop(
+  store: Store,
+  shop: string,
+  draft: DiscountDraftInput,
+  sessionToken?: string,
+): Promise<{ simulation: DiscountSimulationResult; allProductIds: string[] }> {
+  const { variants, currencyCode } = await getCatalogForShop(store, shop, sessionToken);
+  const { discounts, collectionMembership } = await getMarginAuditDiscountsForShop(
+    store,
+    shop,
+    sessionToken,
+    currencyCode,
+  );
+  const simulation = simulateDraftDiscount(
+    variants,
+    discounts,
+    draft,
+    currencyCode,
+    collectionMembership,
+  );
+  const allProductIds = Array.from(new Set(variants.map((v) => v.productId)));
+  return { simulation, allProductIds };
 }
 
 export async function applySafeFloorPricesJob(

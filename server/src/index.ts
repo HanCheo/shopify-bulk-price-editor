@@ -6,11 +6,14 @@ import express from 'express';
 import { previewCsvImport } from './csv.js';
 import {
   activateShopifyAutoDiscount,
+  buildDiscountShareUrl,
   createShopifyAutoDiscount,
+  createShopifyDiscount,
   deactivateShopifyAutoDiscount,
   deleteShopifyAutoDiscount,
   fetchShopifyAutoDiscounts,
   summarizeAutoDiscount,
+  summarizeDiscountDraft,
 } from './discounts.js';
 import {
   buildMarginDriftSummary,
@@ -52,6 +55,7 @@ import {
   revertScheduledSale,
   runMarginAuditForShop,
   runSchedulerTick,
+  simulateDiscountForShop,
   startScheduler,
   syncActiveSchedulesForShop,
 } from './scheduler.js';
@@ -87,6 +91,8 @@ import {
   type CatalogRule,
   type CreateAutoDiscountInput,
   type CsvGuardrailOptions,
+  type DiscountDeliveryMethod,
+  type DiscountDraftInput,
   type FilterSpec,
   type InventoryRule,
   type MarginDriftConfig,
@@ -1845,7 +1851,288 @@ app.get('/api/discounts', requireEmbeddedSession, asyncHandler(async (_req, res)
     const discounts = await store.getDemoDiscounts();
     res.json({ discounts, connected: false });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
+  }
+}));
+
+function validateDiscountDraft(
+  body: DiscountDraftInput,
+  requireCreateFields: boolean,
+): string | null {
+  if (body.type !== 'code' && body.type !== 'automatic' && body.type !== 'bxgy') {
+    return 'Discount type must be code, automatic, or bxgy';
+  }
+  if (body.scope !== 'all' && body.scope !== 'products' && body.scope !== 'collections') {
+    return 'Discount scope must be all, products, or collections';
+  }
+  if (body.type === 'bxgy') {
+    const buyQty = Number(body.buyQuantity ?? 1);
+    const getQty = Number(body.getQuantity ?? 1);
+    const getPct = Number(body.getDiscountPct ?? 100);
+    if (!Number.isInteger(buyQty) || buyQty < 1 || !Number.isInteger(getQty) || getQty < 1) {
+      return 'Buy and get quantities must be whole numbers of 1 or more';
+    }
+    if (!Number.isFinite(getPct) || getPct <= 0 || getPct > 100) {
+      return 'Get discount percentage must be between 1 and 100';
+    }
+  } else {
+    if (body.valueType !== 'percentage' && body.valueType !== 'amount') {
+      return 'Discount valueType must be percentage or amount';
+    }
+    const val = Number(body.value);
+    if (!Number.isFinite(val) || val < 0 || (requireCreateFields && val <= 0)) {
+      return 'Discount value must be a positive number';
+    }
+    if (body.valueType === 'percentage' && val > 100) {
+      return 'Percentage discount must be 100 or less';
+    }
+  }
+
+  if (requireCreateFields) {
+    if (!body.title?.trim()) return 'Discount title is required';
+    const method: DiscountDeliveryMethod =
+      body.type === 'code'
+        ? 'code'
+        : body.type === 'automatic'
+          ? 'automatic'
+          : body.method === 'automatic'
+            ? 'automatic'
+            : 'code';
+    if (method === 'code') {
+      const code = (body.code ?? '').trim();
+      if (code.length < 2 || code.length > 64) {
+        return 'Discount code must be between 2 and 64 characters';
+      }
+      if (/\s/.test(code)) {
+        return 'Discount code cannot contain spaces';
+      }
+    }
+    if (!body.startsAt || Number.isNaN(new Date(body.startsAt).getTime())) {
+      return 'A valid start date and time is required';
+    }
+    if (body.endsAt) {
+      const endsMs = new Date(body.endsAt).getTime();
+      if (Number.isNaN(endsMs) || endsMs <= new Date(body.startsAt).getTime()) {
+        return 'End date must be later than start date';
+      }
+    }
+    if (body.scope === 'products') {
+      const ids = Array.from(new Set(body.productIds ?? []));
+      if (ids.length === 0) return 'Select at least one product';
+      if (ids.length > 250) {
+        return `Discounts support up to 250 specific products (${ids.length} selected). Narrow your selection or choose a collection.`;
+      }
+    }
+    if (body.scope === 'collections' && (body.collections ?? []).length === 0) {
+      return 'Select at least one collection';
+    }
+  }
+  return null;
+}
+
+app.post('/api/discounts/simulate', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const draft = (req.body ?? {}) as DiscountDraftInput;
+  const errMsg = validateDiscountDraft(draft, false);
+  if (errMsg) {
+    res.status(400).json({ error: errMsg });
+    return;
+  }
+  try {
+    const { simulation } = await simulateDiscountForShop(store, shop, draft, sessionToken);
+    res.json(simulation);
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.post('/api/discounts/create', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const draft = (req.body ?? {}) as DiscountDraftInput;
+  const errMsg = validateDiscountDraft(draft, true);
+  if (errMsg) {
+    res.status(400).json({ error: errMsg });
+    return;
+  }
+
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop, { bypassCache: true }) : null;
+    const isLive = Boolean(session);
+    const accessToken = isLive ? await getValidAccessToken(store, shop, sessionToken) : '';
+    const plan = normalizePlan(session?.plan);
+    const limits = PLAN_LIMITS[plan];
+
+    if (isPlanEnforced()) {
+      if (plan === 'free') {
+        if (draft.type !== 'code') {
+          res.status(402).json({
+            error:
+              'Inkbevel Bulk Editor Free supports 1 basic discount code campaign. Upgrade to Growth or higher for automatic discounts and Buy X Get Y deals.',
+          });
+          return;
+        }
+        const existing = isLive
+          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          : await store.getDemoDiscounts();
+        const activeCount = existing.filter((d) => d.status !== 'EXPIRED').length;
+        if (activeCount >= 1) {
+          res.status(402).json({
+            error:
+              'Inkbevel Bulk Editor Free supports up to 1 active discount campaign. Deactivate your current discount or upgrade to Growth for more campaigns.',
+          });
+          return;
+        }
+      } else if (limits.maxAutoDiscounts !== null) {
+        const existing = isLive
+          ? await fetchShopifyAutoDiscounts(shop, accessToken)
+          : await store.getDemoDiscounts();
+        const activeCount = existing.filter((d) => d.status !== 'EXPIRED').length;
+        if (activeCount >= limits.maxAutoDiscounts) {
+          res.status(402).json({
+            error: `${limits.name} supports up to ${limits.maxAutoDiscounts} active or scheduled discount campaigns. Upgrade your plan for higher limits.`,
+          });
+          return;
+        }
+      }
+    }
+
+    let simulation = null;
+    let allProductIds: string[] = [];
+    if (draft.blockIfLoss === true || (draft.type === 'bxgy' && draft.scope === 'all')) {
+      const simRes = await simulateDiscountForShop(store, shop, draft, sessionToken);
+      simulation = simRes.simulation;
+      allProductIds = simRes.allProductIds;
+      if (draft.blockIfLoss === true && simulation.lossMakingItemCount > 0) {
+        const safeHint =
+          draft.type !== 'bxgy' && draft.valueType === 'amount' && simulation.recommendedSafeMaxAmount !== null
+            ? `Recommended safe maximum: ${simulation.recommendedSafeMaxAmount} ${simulation.currencyCode}.`
+            : simulation.recommendedSafeMaxPct !== null
+              ? `Recommended safe maximum: ${simulation.recommendedSafeMaxPct}%.`
+              : 'Lower the discount or raise item prices first.';
+        res.status(422).json({
+          error: `Blocked by margin safety guard: ${simulation.lossMakingItemCount} item(s) would sell at a loss after discount stacking. ${safeHint}`,
+          blockedByMarginGuard: true,
+          simulation,
+        });
+        return;
+      }
+    }
+
+    if (isLive) {
+      const currencyCode = await fetchShopCurrencyCode(shop, accessToken);
+      const discount = await createShopifyDiscount(
+        shop,
+        accessToken,
+        draft,
+        currencyCode,
+        allProductIds,
+      );
+      res.json({
+        id: discount.id,
+        title: discount.title,
+        code: discount.code ?? null,
+        status: discount.status,
+        shareUrl: discount.shareUrl ?? null,
+        discount,
+        simulation,
+      });
+      return;
+    }
+
+    const method: DiscountDeliveryMethod =
+      draft.type === 'code'
+        ? 'code'
+        : draft.type === 'automatic'
+          ? 'automatic'
+          : draft.method === 'automatic'
+            ? 'automatic'
+            : 'code';
+    const cleanCode = method === 'code' ? (draft.code ?? '').trim().toUpperCase() : null;
+    const uniqueProductIds = draft.scope === 'products' ? Array.from(new Set(draft.productIds ?? [])) : [];
+    const uniqueCollections = draft.scope === 'collections' ? Array.from(new Set(draft.collections ?? [])) : [];
+    const startsAtIso = new Date(draft.startsAt ?? Date.now()).toISOString();
+    const endsAtIso = draft.endsAt ? new Date(draft.endsAt).toISOString() : null;
+    const combinesWith = {
+      productDiscounts: Boolean(draft.combinesWith?.productDiscounts),
+      orderDiscounts: Boolean(draft.combinesWith?.orderDiscounts),
+      shippingDiscounts: Boolean(draft.combinesWith?.shippingDiscounts),
+    };
+    const idPrefix =
+      method === 'code'
+        ? 'gid://shopify/DiscountCodeNode/'
+        : 'gid://shopify/DiscountAutomaticNode/';
+    const discount: AutoDiscount = {
+      id: `${idPrefix}${crypto.randomBytes(4).toString('hex')}`,
+      title: (draft.title ?? '').trim(),
+      status: new Date(startsAtIso).getTime() > Date.now() ? 'SCHEDULED' : 'ACTIVE',
+      valueType: draft.type === 'bxgy' ? 'bxgy' : draft.valueType,
+      value: draft.type === 'bxgy' ? Number(draft.getDiscountPct ?? 100) : Number(draft.value),
+      scope: draft.scope,
+      productIds: uniqueProductIds,
+      productCount: uniqueProductIds.length,
+      collections: uniqueCollections,
+      startsAt: startsAtIso,
+      endsAt: endsAtIso,
+      combinesWith,
+      summary: summarizeDiscountDraft(draft, 'USD'),
+      method,
+      category: draft.type === 'bxgy' ? 'bxgy' : 'basic',
+      code: cleanCode,
+      shareUrl: buildDiscountShareUrl(shop, cleanCode),
+      ...(draft.type === 'bxgy'
+        ? {
+            buyQuantity: Math.max(1, Math.round(Number(draft.buyQuantity ?? 1))),
+            getQuantity: Math.max(1, Math.round(Number(draft.getQuantity ?? 1))),
+            getDiscountPct: Math.max(1, Math.min(100, Number(draft.getDiscountPct ?? 100))),
+          }
+        : {}),
+    };
+    const existingDemo = await store.getDemoDiscounts();
+    await store.saveDemoDiscounts([discount, ...existingDemo]);
+    res.json({
+      id: discount.id,
+      title: discount.title,
+      code: discount.code ?? null,
+      status: discount.status,
+      shareUrl: discount.shareUrl ?? null,
+      discount,
+      simulation,
+    });
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.post('/api/discounts/deactivate', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  const body = (req.body ?? {}) as { id?: string; method?: DiscountDeliveryMethod };
+  const id = String(body.id ?? '').trim();
+  if (!id) {
+    res.status(400).json({ error: 'Discount id is required' });
+    return;
+  }
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop, { bypassCache: true }) : null;
+    if (session) {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      await deactivateShopifyAutoDiscount(shop, accessToken, id, body.method);
+      res.json({ ok: true, id, status: 'EXPIRED' });
+      return;
+    }
+    const existing = await store.getDemoDiscounts();
+    const found = existing.some((d) => d.id === id);
+    if (!found) {
+      res.status(404).json({ error: 'Discount not found' });
+      return;
+    }
+    const next = existing.map((d) => (d.id === id ? { ...d, status: 'EXPIRED' as const } : d));
+    await store.saveDemoDiscounts(next);
+    res.json({ ok: true, id, status: 'EXPIRED' });
+  } catch (err) {
+    sendApiError(res, err);
   }
 }));
 
@@ -1872,7 +2159,7 @@ app.get('/api/margin-audit/discounts', requireEmbeddedSession, asyncHandler(asyn
       connected: data.connected,
     });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2058,7 +2345,7 @@ app.post('/api/discounts', requireEmbeddedSession, asyncHandler(async (req, res)
     await store.saveDemoDiscounts([discount, ...existingDemo]);
     res.json({ discount });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2066,7 +2353,10 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   const id = String(req.params.id ?? '');
-  const { action } = (req.body ?? {}) as { action: 'activate' | 'deactivate' | 'delete' };
+  const { action, method } = (req.body ?? {}) as {
+    action: 'activate' | 'deactivate' | 'delete';
+    method?: DiscountDeliveryMethod;
+  };
   if (action !== 'activate' && action !== 'deactivate' && action !== 'delete') {
     res.status(400).json({ error: 'Unsupported action' });
     return;
@@ -2078,33 +2368,46 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
     const accessToken = isLive ? await getValidAccessToken(store, shop, sessionToken) : '';
 
     if (action === 'activate' && isPlanEnforced()) {
-      const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
-      if (limits.maxAutoDiscounts !== null) {
-        if (limits.maxAutoDiscounts <= 0) {
+      const plan = normalizePlan(session?.plan);
+      const limits = PLAN_LIMITS[plan];
+      const existing = isLive
+        ? await fetchShopifyAutoDiscounts(shop, accessToken)
+        : await store.getDemoDiscounts();
+      const target = existing.find((d) => d.id === id);
+      const isCodeBasic =
+        (target?.method === 'code' || method === 'code' || id.includes('DiscountCodeNode')) &&
+        target?.category !== 'bxgy' &&
+        target?.valueType !== 'bxgy';
+      const activeOtherCount = existing.filter(
+        (d) => d.id !== id && d.status !== 'EXPIRED',
+      ).length;
+      if (plan === 'free') {
+        if (!isCodeBasic) {
           res.status(402).json({
-            error: `${limits.name} does not include automatic product discounts. Upgrade to Inkbevel Bulk Editor Growth or higher.`,
+            error:
+              'Inkbevel Bulk Editor Free supports 1 basic discount code campaign. Upgrade to Growth or higher for automatic discounts and Buy X Get Y deals.',
           });
           return;
         }
-        const existing = isLive
-          ? await fetchShopifyAutoDiscounts(shop, accessToken)
-          : await store.getDemoDiscounts();
-        const activeOtherCount = existing.filter(
-          (d) => d.id !== id && d.status !== 'EXPIRED',
-        ).length;
-        if (activeOtherCount >= limits.maxAutoDiscounts) {
+        if (activeOtherCount >= 1) {
           res.status(402).json({
-            error: `${limits.name} supports up to ${limits.maxAutoDiscounts} active or scheduled automatic discounts. Upgrade your plan for higher limits.`,
+            error:
+              'Inkbevel Bulk Editor Free supports up to 1 active discount campaign. Deactivate your current discount or upgrade to Growth for more campaigns.',
           });
           return;
         }
+      } else if (limits.maxAutoDiscounts !== null && activeOtherCount >= limits.maxAutoDiscounts) {
+        res.status(402).json({
+          error: `${limits.name} supports up to ${limits.maxAutoDiscounts} active or scheduled discount campaigns. Upgrade your plan for higher limits.`,
+        });
+        return;
       }
     }
 
     if (isLive) {
-      if (action === 'activate') await activateShopifyAutoDiscount(shop, accessToken, id);
-      else if (action === 'deactivate') await deactivateShopifyAutoDiscount(shop, accessToken, id);
-      else await deleteShopifyAutoDiscount(shop, accessToken, id);
+      if (action === 'activate') await activateShopifyAutoDiscount(shop, accessToken, id, method);
+      else if (action === 'deactivate') await deactivateShopifyAutoDiscount(shop, accessToken, id, method);
+      else await deleteShopifyAutoDiscount(shop, accessToken, id, method);
       res.json({ ok: true });
       return;
     }
@@ -2112,7 +2415,7 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
     const existing = await store.getDemoDiscounts();
     const found = existing.some((d) => d.id === id);
     if (!found) {
-      res.status(404).json({ error: 'Automatic discount not found' });
+      res.status(404).json({ error: 'Discount not found' });
       return;
     }
     const next =
@@ -2126,7 +2429,7 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
     await store.saveDemoDiscounts(next);
     res.json({ ok: true });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 

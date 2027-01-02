@@ -27,8 +27,8 @@ import {
   applySafeFloorPrices,
   cancelSubscription,
   captureOmnibusBaseline,
-  createAutoDiscount,
   createScheduledCampaign,
+  createStudioDiscount,
   fetchJobDetail,
   fetchShopSettings,
   getBillingReturnParams,
@@ -58,8 +58,9 @@ import type {
   BillingInterval,
   CatalogRule,
   ConsoleTab,
-  CreateAutoDiscountInput,
   CsvGuardrailOptions,
+  DiscountDeliveryMethod,
+  DiscountDraftInput,
   FilterSpec,
   InventoryRule,
   JobRuleConfig,
@@ -479,27 +480,70 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     );
   }
 
-  async function handleCreateDiscount(input: CreateAutoDiscountInput) {
-    await withAction(
-      () => createAutoDiscount(input, workspace),
-      t(
-        `Created automatic discount "${input.title}".`,
-        `"${input.title}" 자동 할인을 생성했습니다.`,
-      ),
-    );
+  async function handleCreateDiscount(draft: DiscountDraftInput) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await createStudioDiscount(draft, workspace);
+      setWorkspace(result.workspace);
+      showFeedback(
+        'ok',
+        result.discount.code
+          ? t(
+              `Created discount code "${result.discount.code}".`,
+              `"${result.discount.code}" 할인 코드를 생성했습니다.`,
+            )
+          : t(
+              `Created discount "${result.discount.title}".`,
+              `"${result.discount.title}" 할인을 생성했습니다.`,
+            ),
+      );
+      return { discount: result.discount, shareUrl: result.shareUrl };
+    } catch (err) {
+      const isMissingScope = err instanceof ApiError && err.status === 403 && Boolean(err.missingScope);
+      if (!isMissingScope) {
+        showFeedback(
+          'error',
+          (err as Error).message,
+          err instanceof ApiError && err.status === 402,
+        );
+      }
+      throw err;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleDiscountAction(
     id: string,
     action: 'activate' | 'deactivate' | 'delete',
+    method?: DiscountDeliveryMethod,
   ) {
     const label =
       action === 'activate'
-        ? t('Automatic discount activated.', '자동 할인을 활성화했습니다.')
+        ? t('Discount activated.', '할인을 활성화했습니다.')
         : action === 'deactivate'
-          ? t('Automatic discount deactivated.', '자동 할인을 비활성화했습니다.')
-          : t('Automatic discount deleted.', '자동 할인을 삭제했습니다.');
-    await withAction(() => triggerAutoDiscountAction(id, action, workspace), label);
+          ? t('Discount deactivated.', '할인을 비활성화했습니다.')
+          : t('Discount deleted.', '할인을 삭제했습니다.');
+    setBusy(true);
+    setNotice(null);
+    try {
+      const next = await triggerAutoDiscountAction(id, action, workspace, method);
+      setWorkspace(next);
+      showFeedback('ok', label);
+    } catch (err) {
+      const isMissingScope = err instanceof ApiError && err.status === 403 && Boolean(err.missingScope);
+      if (!isMissingScope) {
+        showFeedback(
+          'error',
+          (err as Error).message,
+          err instanceof ApiError && err.status === 402,
+        );
+      }
+      throw err;
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleApplySafePrices(params: {
@@ -662,7 +706,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     {
       id: 'discounts',
       href: '/discounts',
-      label: t('Auto Discounts', '자동 할인'),
+      label: t('Safe Discounts', '안전 할인'),
       badge: String(activeDiscountsCount),
     },
     {
@@ -947,13 +991,16 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
               )}
               {tab === 'discounts' && (
                 <AutoDiscountsView
+                  shop={workspace.shop}
+                  workspace={workspace}
                   variants={workspace.variants}
                   discounts={workspace.discounts}
                   currencyCode={workspace.currencyCode}
+                  plan={workspace.plan}
                   limits={workspace.limits}
                   mode={workspace.mode}
                   busy={busy}
-                  onCreate={handleCreateDiscount}
+                  onCreateDiscount={handleCreateDiscount}
                   onAction={handleDiscountAction}
                   onOpenPlans={() => setTab('plans')}
                 />

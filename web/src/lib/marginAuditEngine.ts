@@ -8,6 +8,9 @@ import {
 import type {
   AutoDiscount,
   CollectionMembershipMap,
+  DiscountDraftInput,
+  DiscountSimulationResult,
+  DiscountSimulationRiskItem,
   MarginAuditAssumptions,
   MarginAuditDiscountKind,
   MarginAuditItem,
@@ -50,24 +53,30 @@ export function autoDiscountToStoreDiscount(
   d: AutoDiscount,
   currencyCode = 'USD',
 ): StoreDiscount {
-  const kind: MarginAuditDiscountKind = d.scope === 'all' ? 'order' : 'product';
+  const isBxgy = d.category === 'bxgy' || d.valueType === 'bxgy';
+  const kind: MarginAuditDiscountKind = isBxgy
+    ? 'bxgy'
+    : d.scope === 'all'
+      ? 'order'
+      : 'product';
+  const valueType: StoreDiscount['valueType'] = isBxgy ? 'bxgy' : d.valueType;
   return {
     id: d.id,
     title: d.title,
-    code: null,
+    code: d.code ?? null,
     kind,
-    type: 'automatic',
+    type: d.method === 'code' ? 'code' : 'automatic',
     status: d.status,
     startsAt: d.startsAt ?? null,
     endsAt: d.endsAt ?? null,
-    valueType: d.valueType,
-    value: d.value,
-    valueCurrency: d.valueType === 'amount' ? currencyCode : null,
-    valueLabel: formatDiscountValueLabel(d.valueType, d.value, currencyCode),
+    valueType,
+    value: isBxgy ? 0 : d.value,
+    valueCurrency: valueType === 'amount' ? currencyCode : null,
+    valueLabel: formatDiscountValueLabel(valueType, d.value, currencyCode),
     allItems: d.scope === 'all',
     productIds: d.productIds ?? [],
     variantIds: [],
-    collectionIds: [],
+    collectionIds: d.collections ?? [],
     combinesWith: d.combinesWith,
   };
 }
@@ -610,6 +619,375 @@ export function runClientMarginAudit(
     summary,
     discounts: includedDiscounts,
     items,
+  };
+}
+
+function buildClientDraftStoreDiscount(
+  draft: DiscountDraftInput,
+  valueType: 'percentage' | 'amount',
+  value: number,
+  currencyCode: string,
+): StoreDiscount {
+  const method =
+    draft.type === 'code'
+      ? 'code'
+      : draft.type === 'automatic'
+        ? 'automatic'
+        : draft.method === 'automatic'
+          ? 'automatic'
+          : 'code';
+  const combinesWith = {
+    productDiscounts: Boolean(draft.combinesWith?.productDiscounts),
+    orderDiscounts: Boolean(draft.combinesWith?.orderDiscounts),
+    shippingDiscounts: Boolean(draft.combinesWith?.shippingDiscounts),
+  };
+  const productIds =
+    draft.scope === 'products' ? Array.from(new Set(draft.productIds ?? [])) : [];
+  const collectionIds =
+    draft.scope === 'collections' ? Array.from(new Set(draft.collections ?? [])) : [];
+
+  return {
+    id: '__draft_discount__',
+    title: draft.title?.trim() || 'Draft discount',
+    code: method === 'code' ? draft.code?.trim().toUpperCase() || 'DRAFT' : null,
+    kind: 'product',
+    type: method,
+    status: 'ACTIVE',
+    startsAt: draft.startsAt ?? null,
+    endsAt: draft.endsAt ?? null,
+    valueType,
+    value: Math.max(0, value),
+    valueCurrency: valueType === 'amount' ? currencyCode : null,
+    valueLabel: formatDiscountValueLabel(valueType, Math.max(0, value), currencyCode),
+    allItems: draft.scope === 'all',
+    productIds,
+    variantIds: [],
+    collectionIds,
+    combinesWith,
+  };
+}
+
+function evaluateClientVariantForDraftDiscount(
+  variant: ProductVariant,
+  existingDiscounts: StoreDiscount[],
+  draftDiscount: StoreDiscount,
+  assumptions: MarginAuditAssumptions,
+  currencyCode: string,
+  collectionMembership?: CollectionMembershipMap,
+): MarginAuditItem {
+  const price = variant.price;
+  const unitCost = variant.unitCost;
+
+  const eligibleProducts: StoreDiscount[] = [draftDiscount];
+  const eligibleOrders: StoreDiscount[] = [];
+  const eligibleShipping: StoreDiscount[] = [];
+  const bxgyWarnings: string[] = [];
+
+  for (const d of existingDiscounts) {
+    if (!discountMatchesVariant(d, variant, collectionMembership)) continue;
+    if (d.kind === 'bxgy') {
+      bxgyWarnings.push(d.code ? `${d.title} (${d.code})` : d.title);
+    } else if (d.kind === 'product') {
+      if (canDiscountsCombine(draftDiscount, d)) eligibleProducts.push(d);
+    } else if (d.kind === 'order') {
+      if (canDiscountsCombine(draftDiscount, d)) eligibleOrders.push(d);
+    } else if (d.kind === 'shipping') {
+      if (canDiscountsCombine(draftDiscount, d)) eligibleShipping.push(d);
+    }
+  }
+
+  // Evaluate only checkout stacks that actually include the proposed draft discount.
+  const allCandidates = buildValidCandidateStacks(
+    eligibleProducts,
+    eligibleOrders,
+    eligibleShipping,
+    price,
+  );
+  const draftCandidates = allCandidates.filter((c) =>
+    c.productDiscounts.some((d) => d.id === draftDiscount.id),
+  );
+  const candidates =
+    draftCandidates.length > 0
+      ? draftCandidates
+      : [{ productDiscounts: [draftDiscount], orderDiscounts: [], shippingDiscount: null }];
+
+  const worst = selectWorstEvaluation(price, candidates, assumptions, currencyCode);
+  const netProfitRaw = unitCost !== null ? worst.netRevenueAfterFees - unitCost : null;
+  const netMarginRaw =
+    netProfitRaw === null
+      ? null
+      : worst.effectiveCheckoutPrice > 0
+        ? (netProfitRaw / worst.effectiveCheckoutPrice) * 100
+        : netProfitRaw < 0
+          ? -100
+          : 0;
+
+  let riskStatus: MarginAuditRiskStatus;
+  if (unitCost === null) {
+    riskStatus = 'missing_cost';
+  } else if (netProfitRaw !== null && netProfitRaw < -1e-6) {
+    riskStatus = 'loss';
+  } else if (netMarginRaw !== null && netMarginRaw < assumptions.minMarginPct - 1e-6) {
+    riskStatus = 'below_floor';
+  } else {
+    riskStatus = 'healthy';
+  }
+
+  const decimals = getCurrencyDecimals(currencyCode);
+  const factor = 10 ** decimals;
+  const roundSigned = (v: number) => Math.round(v * factor) / factor;
+
+  return {
+    variantId: variant.id,
+    productId: variant.productId,
+    title: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    sku: variant.sku,
+    price,
+    compareAtPrice: variant.compareAtPrice,
+    unitCost,
+    currency: currencyCode,
+    effectiveCheckoutPrice: roundNonNegativeMoney(worst.effectiveCheckoutPrice, currencyCode),
+    stackedDiscountTotal: roundNonNegativeMoney(worst.stackedDiscountTotal, currencyCode),
+    shippingAbsorbed: roundNonNegativeMoney(worst.shippingAbsorbed, currencyCode),
+    paymentFee: roundNonNegativeMoney(worst.paymentFee, currencyCode),
+    netProfit: netProfitRaw !== null ? roundSigned(netProfitRaw) : null,
+    netMarginPct: netMarginRaw !== null ? Number(netMarginRaw.toFixed(2)) : null,
+    worstCaseStack: worst.worstCaseStack,
+    bxgyWarnings,
+    riskStatus,
+    recommendedSafePrice: null,
+  };
+}
+
+export function simulateClientDraftDiscount(
+  variants: ProductVariant[],
+  existingDiscounts: StoreDiscount[],
+  draft: DiscountDraftInput,
+  currencyCode = 'USD',
+  collectionMembership?: CollectionMembershipMap,
+): DiscountSimulationResult {
+  const assumptions = normalizeMarginAuditAssumptions({
+    feePct: draft.feePct,
+    fixedFee: draft.fixedFee,
+    shippingCost: draft.shippingCost,
+    minMarginPct: draft.minMarginPct,
+    includeScheduled: draft.includeScheduled,
+  });
+
+  const includedExisting = existingDiscounts.filter(
+    (d) => d.status === 'ACTIVE' || (assumptions.includeScheduled && d.status === 'SCHEDULED'),
+  );
+
+  const productIdSet = new Set(draft.productIds ?? []);
+  const collectionSet = new Set(draft.collections ?? []);
+  const targetVariants = variants.filter((v) => {
+    if (draft.scope === 'all') return true;
+    if (draft.scope === 'products') return productIdSet.has(v.productId);
+    if (draft.scope === 'collections') {
+      return v.collections.some((c) => collectionSet.has(c));
+    }
+    return false;
+  });
+
+  const buyQty = Math.max(1, Math.round(Number(draft.buyQuantity ?? 1) || 1));
+  const getQty = Math.max(1, Math.round(Number(draft.getQuantity ?? 1) || 1));
+  const getPct = Math.max(0, Math.min(100, Number(draft.getDiscountPct ?? 100) || 0));
+
+  let draftEvalType: 'percentage' | 'amount' = 'percentage';
+  let draftEvalValue = 0;
+  let effectiveDraftPct = 0;
+
+  if (draft.type === 'bxgy') {
+    effectiveDraftPct = Number((((getQty * (getPct / 100)) / (buyQty + getQty)) * 100).toFixed(2));
+    draftEvalType = 'percentage';
+    draftEvalValue = effectiveDraftPct;
+  } else if (draft.valueType === 'amount') {
+    draftEvalType = 'amount';
+    draftEvalValue = Math.max(0, Number(draft.value) || 0);
+    const priced = targetVariants.filter((v) => v.price > 0);
+    effectiveDraftPct =
+      priced.length > 0
+        ? Number(
+            (
+              (priced.reduce((sum, v) => sum + Math.min(v.price, draftEvalValue) / v.price, 0) /
+                priced.length) *
+              100
+            ).toFixed(2),
+          )
+        : 0;
+  } else {
+    draftEvalType = 'percentage';
+    draftEvalValue = Math.max(0, Math.min(100, Number(draft.value) || 0));
+    effectiveDraftPct = Number(draftEvalValue.toFixed(2));
+  }
+
+  const draftDiscount = buildClientDraftStoreDiscount(
+    draft,
+    draftEvalType,
+    draftEvalValue,
+    currencyCode,
+  );
+
+  const evaluated = targetVariants.map((v) =>
+    evaluateClientVariantForDraftDiscount(
+      v,
+      includedExisting,
+      draftDiscount,
+      assumptions,
+      currencyCode,
+      collectionMembership,
+    ),
+  );
+
+  let costedItemCount = 0;
+  let missingCostCount = 0;
+  let safeItemCount = 0;
+  let lossMakingItemCount = 0;
+  let belowFloorItemCount = 0;
+  let worstCaseMarginPct: number | null = null;
+  let minNetProfit = 0;
+
+  const atRiskRaw: MarginAuditItem[] = [];
+  for (const item of evaluated) {
+    if (item.unitCost === null || item.netProfit === null || item.netMarginPct === null) {
+      missingCostCount += 1;
+      continue;
+    }
+    costedItemCount += 1;
+    if (worstCaseMarginPct === null || item.netMarginPct < worstCaseMarginPct) {
+      worstCaseMarginPct = item.netMarginPct;
+    }
+    if (item.netProfit < -1e-6) {
+      lossMakingItemCount += 1;
+      if (item.netProfit < minNetProfit) minNetProfit = item.netProfit;
+      atRiskRaw.push(item);
+    } else {
+      safeItemCount += 1;
+      if (item.netMarginPct < assumptions.minMarginPct - 1e-6) {
+        belowFloorItemCount += 1;
+        atRiskRaw.push(item);
+      }
+    }
+  }
+
+  atRiskRaw.sort((a, b) => {
+    const aLoss = (a.netProfit ?? 0) < -1e-6 ? 0 : 1;
+    const bLoss = (b.netProfit ?? 0) < -1e-6 ? 0 : 1;
+    if (aLoss !== bLoss) return aLoss - bLoss;
+    if (aLoss === 0) return (a.netProfit ?? 0) - (b.netProfit ?? 0);
+    return (a.netMarginPct ?? 0) - (b.netMarginPct ?? 0);
+  });
+
+  const sampleAtRiskItems: DiscountSimulationRiskItem[] = atRiskRaw.slice(0, 8).map((item) => ({
+    variantId: item.variantId,
+    productId: item.productId,
+    title: item.title,
+    variantTitle: item.variantTitle,
+    sku: item.sku,
+    price: item.price,
+    unitCost: item.unitCost ?? 0,
+    effectiveCheckoutPrice: item.effectiveCheckoutPrice,
+    netProfit: item.netProfit ?? 0,
+    netMarginPct: item.netMarginPct ?? 0,
+    stackedWith: item.worstCaseStack
+      .filter((s) => s.id !== '__draft_discount__')
+      .map((s) => (s.code ? `${s.title} (${s.code})` : s.title)),
+  }));
+
+  const costedVariants = targetVariants.filter((v) => v.unitCost !== null);
+  let recommendedSafeMaxPct: number | null = null;
+  let recommendedSafeMaxAmount: number | null = null;
+
+  if (costedVariants.length > 0) {
+    const hasLossAt = (valType: 'percentage' | 'amount', val: number): boolean => {
+      const candidateDraft = buildClientDraftStoreDiscount(draft, valType, val, currencyCode);
+      for (const v of costedVariants) {
+        const res = evaluateClientVariantForDraftDiscount(
+          v,
+          includedExisting,
+          candidateDraft,
+          assumptions,
+          currencyCode,
+          collectionMembership,
+        );
+        if (res.netProfit !== null && res.netProfit < -1e-6) return true;
+      }
+      return false;
+    };
+
+    let safeEffectivePct = 0;
+    if (!hasLossAt('percentage', 0)) {
+      if (!hasLossAt('percentage', 100)) {
+        safeEffectivePct = 100;
+      } else {
+        let lo = 0;
+        let hi = 100;
+        for (let i = 0; i < 14; i++) {
+          const mid = (lo + hi) / 2;
+          if (hasLossAt('percentage', mid)) hi = mid;
+          else lo = mid;
+        }
+        safeEffectivePct = Math.floor(lo);
+        while (safeEffectivePct > 0 && hasLossAt('percentage', safeEffectivePct)) {
+          safeEffectivePct -= 1;
+        }
+      }
+    }
+
+    if (draft.type === 'bxgy') {
+      let maxGetPct = Math.min(100, Math.floor((safeEffectivePct * (buyQty + getQty)) / getQty));
+      while (
+        maxGetPct > 0 &&
+        hasLossAt('percentage', ((getQty * (maxGetPct / 100)) / (buyQty + getQty)) * 100)
+      ) {
+        maxGetPct -= 1;
+      }
+      recommendedSafeMaxPct = Math.max(0, maxGetPct);
+    } else {
+      recommendedSafeMaxPct = safeEffectivePct;
+      if (draft.valueType === 'amount') {
+        const maxPrice = Math.max(...costedVariants.map((v) => v.price), 0);
+        const decimals = getCurrencyDecimals(currencyCode);
+        const factor = 10 ** decimals;
+        if (maxPrice <= 0 || hasLossAt('amount', 0)) {
+          recommendedSafeMaxAmount = 0;
+        } else {
+          let lo = 0;
+          let hi = maxPrice;
+          for (let i = 0; i < 16; i++) {
+            const mid = (lo + hi) / 2;
+            if (hasLossAt('amount', mid)) hi = mid;
+            else lo = mid;
+          }
+          let safeAmt = Math.floor(lo * factor) / factor;
+          const step = 1 / factor;
+          while (safeAmt > 0 && hasLossAt('amount', safeAmt)) {
+            safeAmt = Math.max(0, Math.round((safeAmt - step) * factor) / factor);
+          }
+          recommendedSafeMaxAmount = safeAmt;
+        }
+      }
+    }
+  }
+
+  return {
+    simulatedAt: new Date().toISOString(),
+    currencyCode,
+    affectedItemCount: targetVariants.length,
+    costedItemCount,
+    missingCostCount,
+    safeItemCount,
+    lossMakingItemCount,
+    belowFloorItemCount,
+    worstCaseMarginPct,
+    worstUnitLoss:
+      minNetProfit < 0 ? roundNonNegativeMoney(Math.abs(minNetProfit), currencyCode) : 0,
+    recommendedSafeMaxPct,
+    recommendedSafeMaxAmount,
+    effectiveDraftPct,
+    sampleAtRiskItems,
+    assumptions,
   };
 }
 
