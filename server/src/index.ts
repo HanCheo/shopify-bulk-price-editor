@@ -80,6 +80,13 @@ import {
 } from './shopify.js';
 import { createStore } from './store.js';
 import {
+  fetchWidgetTranslationsFromShopify,
+  getDemoWidgetTranslationsResponse,
+  saveDemoWidgetTranslations,
+  saveWidgetTranslationsToShopify,
+  validateWidgetTranslationsInput,
+} from './widgetTranslations.js';
+import {
   ConflictError,
   MissingScopeError,
   PlanLimitError,
@@ -109,7 +116,7 @@ import {
 const DEFAULT_SHOP = 'demo-sandbox.myshopify.com';
 const SCOPES =
   process.env.SCOPES ||
-  'read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts';
+  'read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts,read_locales';
 const PORT = Number(process.env.PORT) || 8080;
 const WEBHOOK_SYNC_TIMEOUT_MS = 3500;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -1129,6 +1136,42 @@ app.put('/api/settings', requireEmbeddedSession, asyncHandler(async (req, res) =
   }
   const saved = await store.updateShopSettings(shop, settings);
   res.json({ localePreference: saved.localePreference });
+}));
+
+app.get('/api/widget-translations', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
+    if (!session) {
+      res.json(getDemoWidgetTranslationsResponse());
+      return;
+    }
+    const accessToken = await getValidAccessToken(store, shop, sessionToken);
+    const result = await fetchWidgetTranslationsFromShopify(shop, accessToken);
+    res.json(result);
+  } catch (err) {
+    sendApiError(res, err);
+  }
+}));
+
+app.put('/api/widget-translations', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const sanitized = validateWidgetTranslationsInput(req.body);
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop) : null;
+    if (!session) {
+      const saved = saveDemoWidgetTranslations(sanitized);
+      res.json({ ok: true, translations: saved });
+      return;
+    }
+    const accessToken = await getValidAccessToken(store, shop, sessionToken);
+    const saved = await saveWidgetTranslationsToShopify(shop, accessToken, sanitized);
+    res.json({ ok: true, translations: saved });
+  } catch (err) {
+    sendApiError(res, err);
+  }
 }));
 
 app.get('/api/products', requireEmbeddedSession, asyncHandler(async (_req, res) => {
