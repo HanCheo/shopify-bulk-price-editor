@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { getCatalogForShop } from './scheduler.js';
+import { getCatalogForShop, isPlanEnforced } from './scheduler.js';
+import { normalizePlan } from './shopify.js';
 import type { Store } from './store.js';
 import {
   ValidationError,
@@ -477,10 +478,19 @@ export async function runMarginDriftTick(
     return nowMs - lastMs >= config.cadenceHours * 3_600_000;
   });
 
+  const enforced = isPlanEnforced();
   let checked = 0;
   let alertsTriggered = 0;
-  for (const entry of due.slice(0, maxShops)) {
+  for (const entry of due) {
+    if (checked >= maxShops) break;
     try {
+      // Never spend Shopify API/DB/webhook work on Free or downgraded stores.
+      if (enforced) {
+        const session = await store.getShop(entry.shop, { bypassCache: true });
+        if (normalizePlan(session?.plan) === 'free') {
+          continue;
+        }
+      }
       const result = await runMarginDriftCheckForShop(store, entry.shop, {
         existingConfig: entry.config,
       });

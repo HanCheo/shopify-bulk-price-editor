@@ -18,6 +18,7 @@ import {
 } from './discounts.js';
 import {
   buildMarginDriftSummary,
+  createDefaultMarginDriftConfig,
   getMarginDriftStatusForShop,
   runMarginDriftCheckForShop,
   validateAndNormalizeMarginDriftConfig,
@@ -120,6 +121,7 @@ const SCOPES =
 const PORT = Number(process.env.PORT) || 8080;
 const WEBHOOK_SYNC_TIMEOUT_MS = 3500;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+const PUBLIC_RATE_LIMIT_MAX = 240;
 const IP_RATE_LIMIT_MAX = 120;
 const SHOP_RATE_LIMIT_MAX = 60;
 const MAX_RATE_LIMIT_KEYS = 10_000;
@@ -169,6 +171,7 @@ interface RateBucket {
 }
 
 // shortcut: in-memory per-instance window; upgrade to Redis/Cloudflare WAF if max-instances grows
+const publicRateBuckets = new Map<string, RateBucket>();
 const ipRateBuckets = new Map<string, RateBucket>();
 const shopRateBuckets = new Map<string, RateBucket>();
 
@@ -746,7 +749,27 @@ app.use((req, res, next) => {
   next();
 });
 
-// Per-IP rate limit on /api/* before body parsing (exempts /health and HMAC-verified /api/webhooks/*)
+// Per-IP rate limit on non-/api routes (/, /health, /privacy, /terms, /assets/*, SPA fallback)
+app.use((req, res, next) => {
+  if (req.path === '/api' || req.path.startsWith('/api/')) {
+    next();
+    return;
+  }
+  const result = consumeRateLimit(
+    publicRateBuckets,
+    getClientIp(req),
+    PUBLIC_RATE_LIMIT_MAX,
+    RATE_LIMIT_WINDOW_MS,
+  );
+  if (!result.allowed) {
+    res.setHeader('Retry-After', String(result.retryAfterSec));
+    res.status(429).send('Too many requests');
+    return;
+  }
+  next();
+});
+
+// Per-IP rate limit on /api/* before body parsing (exempts HMAC-verified /api/webhooks/*)
 app.use('/api', (req, res, next) => {
   if (req.path === '/webhooks' || req.path.startsWith('/webhooks/')) {
     next();
@@ -1825,6 +1848,17 @@ app.post('/api/markets/margin-lock/apply', requireEmbeddedSession, asyncHandler(
     return;
   }
   try {
+    if (isPlanEnforced() && shop !== DEFAULT_SHOP) {
+      const session = await store.getShop(shop, { bypassCache: true });
+      const limits = PLAN_LIMITS[normalizePlan(session?.plan)];
+      if (!limits.allowMarketPrices) {
+        res.status(403).json({
+          error: 'Shopify Markets Margin-Lock requires Inkbevel Bulk Editor Scale.',
+          code: 'upgrade_required',
+        });
+        return;
+      }
+    }
     const result = await applyMarketsMarginLockJob(store, {
       shop,
       input,
@@ -1849,11 +1883,58 @@ app.get('/api/margin-drift/status', requireEmbeddedSession, asyncHandler(async (
 app.put('/api/margin-drift/config', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   try {
+    const raw = req.body as Partial<MarginDriftConfig> | undefined | null;
+    if (isPlanEnforced() && shop !== DEFAULT_SHOP) {
+      const session = await store.getShop(shop, { bypassCache: true });
+      if (normalizePlan(session?.plan) === 'free') {
+        const upgradeError = {
+          error:
+            'Automated margin drift alerts require a paid Inkbevel Bulk Editor plan (Growth, Pro, or Scale). Upgrade your plan to enable margin drift monitoring.',
+          code: 'upgrade_required',
+        };
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.enabled !== false) {
+          res.status(403).json(upgradeError);
+          return;
+        }
+        const existing = await store.getMarginDriftConfig(shop);
+        const base = existing ?? createDefaultMarginDriftConfig();
+        const clearingWebhook =
+          raw.webhookUrl === null ||
+          (typeof raw.webhookUrl === 'string' && raw.webhookUrl.trim() === '');
+        const updatesPaidSettings =
+          (raw.minMarginPct !== undefined && Number(raw.minMarginPct) !== base.minMarginPct) ||
+          (raw.feePct !== undefined && Number(raw.feePct) !== base.feePct) ||
+          (raw.fixedFee !== undefined && Number(raw.fixedFee) !== base.fixedFee) ||
+          (raw.shippingCost !== undefined && Number(raw.shippingCost) !== base.shippingCost) ||
+          (raw.cadenceHours !== undefined && Number(raw.cadenceHours) !== base.cadenceHours) ||
+          (raw.webhookUrl !== undefined &&
+            !clearingWebhook &&
+            (typeof raw.webhookUrl !== 'string' ||
+              raw.webhookUrl.trim() !== (base.webhookUrl ?? '')));
+        if (updatesPaidSettings) {
+          res.status(403).json(upgradeError);
+          return;
+        }
+        const nextConfig: MarginDriftConfig = {
+          ...base,
+          enabled: false,
+          ...(clearingWebhook ? { webhookUrl: null } : {}),
+        };
+        if (existing && (existing.enabled || (clearingWebhook && existing.webhookUrl !== null))) {
+          await store.saveMarginDriftConfig(shop, nextConfig);
+        }
+        const alerts = await store.listMarginDriftAlerts(shop, 30);
+        res.json({
+          config: nextConfig,
+          alerts,
+          summary: buildMarginDriftSummary(nextConfig, alerts),
+        });
+        return;
+      }
+    }
+
     const existing = await store.getMarginDriftConfig(shop);
-    const config = await validateAndNormalizeMarginDriftConfig(
-      req.body as Partial<MarginDriftConfig>,
-      existing,
-    );
+    const config = await validateAndNormalizeMarginDriftConfig(raw, existing);
     await store.saveMarginDriftConfig(shop, config);
     const alerts = await store.listMarginDriftAlerts(shop, 30);
     res.json({
@@ -1870,6 +1951,17 @@ app.post('/api/margin-drift/run', requireEmbeddedSession, asyncHandler(async (_r
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
   try {
+    if (isPlanEnforced() && shop !== DEFAULT_SHOP) {
+      const session = await store.getShop(shop, { bypassCache: true });
+      if (normalizePlan(session?.plan) === 'free') {
+        res.status(403).json({
+          error:
+            'Running margin drift checks requires a paid Inkbevel Bulk Editor plan (Growth, Pro, or Scale).',
+          code: 'upgrade_required',
+        });
+        return;
+      }
+    }
     const result = await runMarginDriftCheckForShop(store, shop, { sessionToken });
     res.json(result);
   } catch (err) {
