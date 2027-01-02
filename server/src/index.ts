@@ -72,6 +72,7 @@ import {
   ConflictError,
   PlanLimitError,
   ValidationError,
+  parseShopSettingsInput,
   type ActiveSubscriptionInfo,
   type AutoDiscount,
   type BillingInterval,
@@ -983,6 +984,23 @@ app.post('/api/webhooks/:topic', asyncHandler(async (req, res) => {
     }
   }
   res.status(200).json({ ok: true });
+}));
+
+app.get('/api/settings', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const settings = await store.getShopSettings(shop);
+  res.json({ localePreference: settings.localePreference });
+}));
+
+app.put('/api/settings', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const { settings, error } = parseShopSettingsInput(req.body);
+  if (error || !settings) {
+    res.status(400).json({ error: error ?? 'Invalid settings payload' });
+    return;
+  }
+  const saved = await store.updateShopSettings(shop, settings);
+  res.json({ localePreference: saved.localePreference });
 }));
 
 app.get('/api/products', requireEmbeddedSession, asyncHandler(async (_req, res) => {

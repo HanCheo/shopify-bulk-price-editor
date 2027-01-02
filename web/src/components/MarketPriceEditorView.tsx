@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLocale, type UiLocale } from '../lib/i18n';
+import { translate, useLocale, type UiLocale } from '../lib/i18n';
 import {
   computeMarketsMarginLockPreview,
   getDefaultMarketLockPreset,
@@ -68,9 +68,9 @@ const DEFAULT_MARKET_RULE: MarketPriceRule = {
 
 function formatMarketAdjustment(market: MarketCatalogInfo, lang: UiLocale): string {
   const val = market.adjustmentValue ?? 0;
-  if (!val) return lang === 'ko' ? '기준 환율 (+0%)' : 'Base rate (+0%)';
+  if (!val) return translate(lang, 'Base rate (+0%)', '기준 환율 (+0%)');
   const sign = market.adjustmentType === 'PERCENTAGE_DECREASE' ? '-' : '+';
-  return lang === 'ko' ? `자동 ${sign}${val}%` : `Auto ${sign}${val}%`;
+  return translate(lang, `Auto ${sign}${val}%`, `자동 ${sign}${val}%`);
 }
 
 export function MarketPriceEditorView({

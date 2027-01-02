@@ -6,11 +6,18 @@ import { MarginDriftView } from './components/MarginDriftView';
 import { MarketPriceEditorView } from './components/MarketPriceEditorView';
 import { OmnibusComplianceView } from './components/OmnibusComplianceView';
 import { PlansDeployView } from './components/PlansDeployView';
-import { PolarisBanner } from './components/PolarisPrimitives';
+import { PolarisBanner, PolarisSelect } from './components/PolarisPrimitives';
 import { PriceEditorView } from './components/PriceEditorView';
 import { RollbackHistoryView } from './components/RollbackHistoryView';
+import { SettingsView } from './components/SettingsView';
 import { TagEditorView } from './components/TagEditorView';
-import { useLocale } from './lib/i18n';
+import {
+  LOCALE_SHORT_LABELS,
+  reconcileRemoteLocalePreference,
+  SUPPORTED_LOCALES,
+  useLocale,
+  type LocalePreference,
+} from './lib/i18n';
 import type { MarginAuditScanOptions } from './lib/marginAuditEngine';
 import {
   ApiError,
@@ -21,8 +28,10 @@ import {
   createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
+  fetchShopSettings,
   getBillingReturnParams,
   isEmbeddedShopify,
+  isSettingsBackendEnabled,
   loadInitialSandboxWorkspace,
   loadWorkspace,
   resetSandboxState,
@@ -33,6 +42,7 @@ import {
   runMarketPriceEdit,
   runMarketsMarginLock,
   saveMarginDriftConfig,
+  saveShopSettings,
   switchSandboxPlan,
   syncOmnibusMetafields,
   triggerAutoDiscountAction,
@@ -68,6 +78,7 @@ const TAB_PATH_MAP: Record<string, ConsoleTab> = {
   '/rollback': 'history',
   '/tags': 'tags',
   '/plans': 'plans',
+  '/settings': 'settings',
 };
 
 const VALID_TABS: Record<ConsoleTab, true> = {
@@ -81,6 +92,7 @@ const VALID_TABS: Record<ConsoleTab, true> = {
   history: true,
   tags: true,
   plans: true,
+  settings: true,
 };
 
 function getInitialTab(): ConsoleTab {
@@ -136,7 +148,7 @@ function WorkspaceSkeleton() {
 }
 
 export default function App() {
-  const { lang, setLocale, t } = useLocale();
+  const { lang, preference, setPreference, t } = useLocale();
   const [tab, setTab] = useState<ConsoleTab>(getInitialTab);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(() =>
     loadInitialSandboxWorkspace(),
@@ -187,6 +199,20 @@ export default function App() {
         }
       })
       .catch((err: Error) => showFeedback('error', err.message));
+  }, []);
+
+  useEffect(() => {
+    if (!isSettingsBackendEnabled()) return;
+    let cancelled = false;
+    void fetchShopSettings().then((settings) => {
+      if (cancelled || !settings) return;
+      if (settings.localePreference !== 'auto') {
+        reconcileRemoteLocalePreference(settings.localePreference);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function withAction(fn: () => Promise<WorkspaceSnapshot>, okMsg: string) {
@@ -593,6 +619,11 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       href: '/plans',
       label: t('Plans', '플랜'),
     },
+    {
+      id: 'settings',
+      href: '/settings',
+      label: t('Settings', '설정'),
+    },
   ];
 
   const activeNav = navItems.find((item) => item.id === tab) ?? navItems[0];
@@ -694,24 +725,36 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                     </s-badge>
                   )}
 
-                  <s-stack direction="inline" gap="small-200" alignItems="center">
-                    <s-press-button
-                      variant="secondary"
-                      pressed={lang === 'en' || undefined}
-                      accessibilityLabel="Switch language to English"
-                      onClick={() => setLocale('en')}
-                    >
-                      EN
-                    </s-press-button>
-                    <s-press-button
-                      variant="secondary"
-                      pressed={lang === 'ko' || undefined}
-                      accessibilityLabel="한국어로 언어 전환"
-                      onClick={() => setLocale('ko')}
-                    >
-                      한국어
-                    </s-press-button>
-                  </s-stack>
+                  <div className="standalone-lang-select">
+                    <PolarisSelect
+                      id="sandbox-locale-select"
+                      label={t('Display language', '표시 언어')}
+                      labelHidden
+                      value={preference}
+                      options={[
+                        {
+                          value: 'auto',
+                          label: t(
+                            `Auto (${LOCALE_SHORT_LABELS[lang]})`,
+                            `자동 (${LOCALE_SHORT_LABELS[lang]})`,
+                          ),
+                        },
+                        ...SUPPORTED_LOCALES.map((code) => ({
+                          value: code,
+                          label: LOCALE_SHORT_LABELS[code],
+                        })),
+                      ]}
+                      onChange={(next) => {
+                        const nextPref = next as LocalePreference;
+                        setPreference(nextPref);
+                        if (isSettingsBackendEnabled()) {
+                          void saveShopSettings(nextPref).catch(() => {
+                            // Local preference is already applied; Settings tab surfaces retry errors.
+                          });
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
               )}
             </nav>
@@ -875,6 +918,16 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                     workspace.mode === 'sandbox' ? handleSandboxPlanSelect : undefined
                   }
                   onCancelSubscription={handleCancelSubscription}
+                />
+              )}
+              {tab === 'settings' && (
+                <SettingsView
+                  mode={workspace.mode}
+                  shop={workspace.shop}
+                  currencyCode={workspace.currencyCode}
+                  plan={workspace.plan}
+                  limits={workspace.limits}
+                  onOpenPlans={() => setTab('plans')}
                 />
               )}
             </>

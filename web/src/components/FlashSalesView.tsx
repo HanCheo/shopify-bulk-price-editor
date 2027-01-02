@@ -6,6 +6,7 @@ import {
   useLocale,
 } from '../lib/i18n';
 import { checkOmnibusItems } from '../lib/omnibus';
+import { WEEKDAY_LABELS } from '../lib/translations';
 import {
   calcMarginPct,
   computePriceChange,
@@ -65,9 +66,6 @@ interface Props {
   onOpenPlans: () => void;
 }
 
-const WEEKDAY_LABELS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const WEEKDAY_LABELS_KO = ['일', '월', '화', '수', '목', '금', '토'] as const;
-
 const COMMON_TIMEZONES = [
   'UTC',
   'America/New_York',
@@ -103,7 +101,7 @@ export function FlashSalesView({
   onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
-  const weekdayLabels = lang === 'ko' ? WEEKDAY_LABELS_KO : WEEKDAY_LABELS_EN;
+  const weekdayLabels = WEEKDAY_LABELS[lang];
   const [win] = useState(defaultWindow);
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const timezoneOptions = Array.from(new Set([localTz, ...COMMON_TIMEZONES]));
