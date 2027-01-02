@@ -1,6 +1,6 @@
 # Inkbevel Price — Bulk Price Editor
 
-Unified Shopify Embedded App (**Inkbevel Price — Bulk Price Editor**) by [Inkbevel](https://inkbevel.com) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
+Unified Shopify Embedded App (**Inkbevel Price — Bulk Price Editor**) by [Inkbevel Labs](https://inkbevel.com) for **Bulk Price Editing**, **Margin Floor Guardrails**, **Scheduled Flash Sales with Auto-Revert**, **1-Click Rollback**, and **Bulk Tag Editing**.
 
 Support: `support@inkbevel.com`
 

@@ -627,7 +627,7 @@ const PRIVACY_HTML = `<!doctype html>
     <main>
       <h1>Inkbevel Price Privacy Policy</h1>
       <p class="meta">Inkbevel Price — Bulk Price Editor · Effective date: 2026-01-01</p>
-      <p>Inkbevel Price is a Shopify embedded merchant operations app by Inkbevel for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
+      <p>Inkbevel Price is a Shopify embedded merchant operations app by Inkbevel Labs for bulk price editing, scheduled flash sales, rollback snapshots, and bulk tag updates.</p>
       <h2>Data We Store</h2>
       <ul>
         <li>Your Shopify shop domain (<code>*.myshopify.com</code>) and expiring offline OAuth tokens required to call the Shopify Admin API on your behalf.</li>
@@ -665,7 +665,7 @@ const TERMS_HTML = `<!doctype html>
     <main>
       <h1>Inkbevel Price Terms of Service</h1>
       <p class="meta">Inkbevel Price — Bulk Price Editor · Effective date: 2026-01-01</p>
-      <p>By installing or using Inkbevel Price ("the App"), you agree to these Terms of Service between your Shopify store organization ("Merchant") and Inkbevel ("we", "us").</p>
+      <p>By installing or using Inkbevel Price ("the App"), you agree to these Terms of Service between your Shopify store organization ("Merchant") and Inkbevel Labs ("we", "us").</p>
       <h2>Service Scope &amp; Merchant Responsibility</h2>
       <ul>
         <li>The App modifies Shopify catalog prices, compare-at prices, Markets price lists, unit costs, product tags, and native automatic discounts strictly in response to Merchant-configured rules and schedules.</li>
@@ -674,7 +674,7 @@ const TERMS_HTML = `<!doctype html>
       <h2>Plans, Billing &amp; Cancellation</h2>
       <p>Inkbevel Price offers a Free tier and paid Monthly or Annual subscriptions billed exclusively through the Shopify Billing API. Upgrades, downgrades, and cancellations are managed inside Shopify Admin; uninstalling the App automatically cancels recurring billing through Shopify and deletes stored shop data.</p>
       <h2>Rollback Snapshots &amp; Availability</h2>
-      <p>Pre-change rollback snapshots are retained according to your active plan tier (7–90 days) and purged 24 hours after revert. While we design for safe recovery, Inkbevel is not liable for indirect or consequential loss arising from pricing decisions, third-party API outages, or merchant-authored rules.</p>
+      <p>Pre-change rollback snapshots are retained according to your active plan tier (7–90 days) and purged 24 hours after revert. While we design for safe recovery, Inkbevel Labs is not liable for indirect or consequential loss arising from pricing decisions, third-party API outages, or merchant-authored rules.</p>
       <h2>Contact</h2>
       <p>Support or legal inquiries: <a href="mailto:support@inkbevel.com">support@inkbevel.com</a> · <a href="https://inkbevel.com">inkbevel.com</a> · <a href="/privacy">Privacy Policy</a></p>
     </main>
