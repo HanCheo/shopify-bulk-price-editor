@@ -16,10 +16,11 @@
   <meta property="og:url" content="https://inkbevel.com/terms" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
+  <script defer src="/app.js?v=8"></script>
 </head>
-<body>
+<body data-page="terms">
   <div class="inkbevel-page">
     <svg class="ry-svg-defs" width="0" height="0" aria-hidden="true">
       <defs>
@@ -28,6 +29,7 @@
       </defs>
     </svg>
 
+    <!-- Top Navigation (matches Homepage identically) -->
     <header class="ry-header">
       <div class="ry-inner ry-header-row">
         <a class="ry-brand" href="/" aria-label="Inkbevel Labs Home">
@@ -40,9 +42,35 @@
           <span class="ry-domain-pill">inkbevel.com</span>
         </a>
 
+        <nav class="ry-nav" aria-label="Primary">
+          <a href="/#simulator" data-i18n="nav_proof">Price Proof</a>
+          <a href="/#capabilities" data-i18n="nav_capabilities">Capabilities</a>
+          <a href="/#pricing" data-i18n="nav_pricing">Pricing</a>
+          <a href="/margin-calculator/" data-i18n="nav_margin_calc">Margin Calculator</a>
+          <a href="/#studio" data-i18n="nav_studio">Studio</a>
+        </nav>
+
         <div class="ry-nav-actions">
-          <a class="ry-btn ry-btn-secondary ry-btn-sm" href="/">Back to Home</a>
-          <a class="ry-btn ry-btn-primary ry-btn-sm" href="/demo/">Open Live Demo</a>
+          <label class="ry-lang-wrap" for="langSelect">
+            <svg class="ry-lang-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+            <select id="langSelect" class="ry-lang-select" aria-label="Language">
+              <option value="en">EN · English</option>
+              <option value="ko">KO · 한국어</option>
+              <option value="ja">JA · 日本語</option>
+              <option value="de">DE · Deutsch</option>
+              <option value="fr">FR · Français</option>
+              <option value="es">ES · Español</option>
+            </select>
+            <svg class="ry-lang-caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </label>
+          <a class="ry-btn ry-btn-secondary ry-btn-sm ry-header-secondary" href="/#pricing" data-cta-role="header-secondary" data-i18n="cta_view_pricing">View Pricing</a>
+          <a class="ry-btn ry-btn-primary ry-btn-sm ry-header-primary" href="/demo/" data-cta-role="install" data-i18n="cta_demo">Open Live Demo</a>
         </div>
       </div>
     </header>
@@ -89,21 +117,31 @@
       </div>
     </main>
 
+    <!-- Compliance & Footer (matches Homepage identically) -->
     <footer class="ry-footer">
       <div class="ry-inner">
         <div class="ry-trust-bar">
-          <span>Runs natively inside Shopify Admin</span>
-          <span>Isolated per-store security</span>
-          <span>GDPR compliant · Zero customer personal data stored</span>
+          <span data-i18n="trust_auth">Runs natively inside Shopify Admin</span>
+          <span data-i18n="trust_csp">Isolated per-store security</span>
+          <span data-i18n="trust_gdpr">GDPR compliant · Zero customer personal data stored</span>
         </div>
         <div class="ry-footer-row">
-          <span>Inkbevel Labs · inkbevel.com · Built for Shopify merchants</span>
+          <span data-i18n="footer_copy">Inkbevel Labs · inkbevel.com · Built for Shopify merchants</span>
           <div class="ry-footer-links">
-            <a href="/">Home</a>
-            <a href="/demo/">Live Demo</a>
-            <a href="/privacy">Privacy Policy</a>
-            <a href="mailto:support@inkbevel.com">Support</a>
+            <a href="/demo/" data-i18n="link_sandbox">Live Demo</a>
+            <a href="/margin-calculator/" data-i18n="nav_margin_calc">Margin Calculator</a>
+            <a href="/privacy" data-i18n="link_privacy">Privacy Policy</a>
+            <a href="/terms" aria-current="page" data-i18n="link_terms">Terms of Service</a>
+            <a href="mailto:support@inkbevel.com" data-i18n="link_support">Support</a>
           </div>
+        </div>
+        <div class="ry-footer-langs" id="footerLangBar" role="group" aria-label="Switch language">
+          <button type="button" class="ry-lang-chip" data-lang="en" aria-pressed="true">English</button>
+          <button type="button" class="ry-lang-chip" data-lang="ko" aria-pressed="false">한국어</button>
+          <button type="button" class="ry-lang-chip" data-lang="ja" aria-pressed="false">日本語</button>
+          <button type="button" class="ry-lang-chip" data-lang="de" aria-pressed="false">Deutsch</button>
+          <button type="button" class="ry-lang-chip" data-lang="fr" aria-pressed="false">Français</button>
+          <button type="button" class="ry-lang-chip" data-lang="es" aria-pressed="false">Español</button>
         </div>
       </div>
     </footer>
