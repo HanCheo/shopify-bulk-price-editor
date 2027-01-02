@@ -22,7 +22,7 @@ interface Props {
   onRevert: (jobId: string) => Promise<void>;
   onLoadJobDetail: (
     jobId: string,
-    opts?: number | { limit?: number; all?: boolean },
+    opts?: number | { limit?: number; offset?: number; all?: boolean },
   ) => Promise<PriceJob | null>;
   onLoadJobConfig?: (source: {
     kind: PriceJob['kind'];
@@ -61,6 +61,7 @@ export function RollbackHistoryView({
   const [detailsById, setDetailsById] = useState<Record<string, PriceJob>>({});
   const [visibleRowsById, setVisibleRowsById] = useState<Record<string, number>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [loadingMoreId, setLoadingMoreId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [errorById, setErrorById] = useState<Record<string, string>>({});
   const [pendingRevertJob, setPendingRevertJob] = useState<PriceJob | null>(null);
@@ -290,7 +291,7 @@ export function RollbackHistoryView({
       return next;
     });
     try {
-      const detail = await onLoadJobDetail(job.id);
+      const detail = await onLoadJobDetail(job.id, { limit: SNAPSHOT_PAGE_SIZE, offset: 0 });
       if (detail) {
         setDetailsById((prev) => ({ ...prev, [job.id]: detail }));
       } else {
@@ -312,6 +313,55 @@ export function RollbackHistoryView({
       }));
     } finally {
       setLoadingId((current) => (current === job.id ? null : current));
+    }
+  }
+
+  async function handleShowMoreRows(
+    job: PriceJob,
+    currentLoadedCount: number,
+    currentVisibleLimit: number,
+  ) {
+    const nextLimit = currentVisibleLimit + SNAPSHOT_PAGE_SIZE;
+    if (currentLoadedCount >= nextLimit || currentLoadedCount >= job.snapshotCount) {
+      setVisibleRowsById((prev) => ({ ...prev, [job.id]: nextLimit }));
+      return;
+    }
+    setLoadingMoreId(job.id);
+    try {
+      const existing = detailsById[job.id] ?? job;
+      const page = await onLoadJobDetail(job.id, {
+        limit: SNAPSHOT_PAGE_SIZE,
+        offset: currentLoadedCount,
+      });
+      if (page) {
+        const serverIgnoredOffset =
+          currentLoadedCount > 0 &&
+          page.snapshots.length > 0 &&
+          existing.snapshots[0]?.variantId === page.snapshots[0]?.variantId;
+        if (serverIgnoredOffset) {
+          const full = await onLoadJobDetail(job.id, { all: true });
+          if (full) setDetailsById((prev) => ({ ...prev, [job.id]: full }));
+        } else {
+          setDetailsById((prev) => ({
+            ...prev,
+            [job.id]: {
+              ...page,
+              snapshots: [...existing.snapshots, ...page.snapshots],
+            },
+          }));
+        }
+      }
+      setVisibleRowsById((prev) => ({ ...prev, [job.id]: nextLimit }));
+    } catch (err) {
+      setErrorById((prev) => ({
+        ...prev,
+        [job.id]: t(
+          `Unable to load snapshot preview: ${(err as Error).message}`,
+          `스냅샷 미리보기를 불러올 수 없습니다: ${(err as Error).message}`,
+        ),
+      }));
+    } finally {
+      setLoadingMoreId((current) => (current === job.id ? null : current));
     }
   }
 
@@ -604,10 +654,8 @@ export function RollbackHistoryView({
               const currency = job.marketMeta?.currencyCode ?? currencyCode;
               const visibleRowLimit = visibleRowsById[job.id] ?? SNAPSHOT_PAGE_SIZE;
               const shownSnapshots = previewSnapshots.slice(0, visibleRowLimit);
-              const remainingLoadedRows = Math.max(
-                0,
-                previewSnapshots.length - shownSnapshots.length,
-              );
+              const totalSnapshotCount = Math.max(job.snapshotCount, previewSnapshots.length);
+              const remainingRows = Math.max(0, totalSnapshotCount - shownSnapshots.length);
 
               const revertDisabled = busy || !snapshotAvailable || revertQuotaExhausted;
               const revertTooltipId = `revert-tip-${job.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -939,26 +987,29 @@ export function RollbackHistoryView({
                             </s-table-body>
                           </s-table>
 
-                          {remainingLoadedRows > 0 && (
+                          {remainingRows > 0 && (
                             <div className="table-footer-bar">
                               <s-text color="subdued" fontVariantNumeric="tabular-nums">
                                 {t(
-                                  `Showing ${shownSnapshots.length} of ${previewSnapshots.length} loaded rows`,
-                                  `로드된 ${previewSnapshots.length}개 중 ${shownSnapshots.length}개 표시`,
+                                  `Showing ${shownSnapshots.length} of ${totalSnapshotCount.toLocaleString(intlLocale)} variants`,
+                                  `총 ${totalSnapshotCount.toLocaleString(intlLocale)}개 중 ${shownSnapshots.length}개 옵션 표시`,
                                 )}
                               </s-text>
                               <s-button
                                 variant="secondary"
+                                loading={loadingMoreId === job.id || undefined}
+                                disabled={loadingMoreId === job.id || undefined}
                                 onClick={() =>
-                                  setVisibleRowsById((prev) => ({
-                                    ...prev,
-                                    [job.id]: visibleRowLimit + SNAPSHOT_PAGE_SIZE,
-                                  }))
+                                  void handleShowMoreRows(
+                                    job,
+                                    previewSnapshots.length,
+                                    visibleRowLimit,
+                                  )
                                 }
                               >
                                 {t(
-                                  `Show more (+${Math.min(SNAPSHOT_PAGE_SIZE, remainingLoadedRows)})`,
-                                  `더 보기 (+${Math.min(SNAPSHOT_PAGE_SIZE, remainingLoadedRows)})`,
+                                  `Show more (+${Math.min(SNAPSHOT_PAGE_SIZE, remainingRows)})`,
+                                  `더 보기 (+${Math.min(SNAPSHOT_PAGE_SIZE, remainingRows)})`,
                                 )}
                               </s-button>
                             </div>

@@ -91,6 +91,7 @@ export function CatalogInventoryView({
   const [locationsError, setLocationsError] = useState<string | null>(null);
   const [locationId, setLocationId] = useState<string>('');
   const [locationLevels, setLocationLevels] = useState<Record<string, number> | null>(null);
+  const [levelsLoading, setLevelsLoading] = useState(false);
   const [inventoryRule, setInventoryRule] = useState<InventoryRule>(DEFAULT_INVENTORY_RULE);
   const [inventoryValueInput, setInventoryValueInput] = useState<string>('10');
   const [inventoryConfirmOpen, setInventoryConfirmOpen] = useState(false);
@@ -128,14 +129,23 @@ export function CatalogInventoryView({
   }, [subTab]);
 
   useEffect(() => {
-    if (subTab !== 'inventory' || !locationId || missingScope) return;
+    if (subTab !== 'inventory' || !locationId || missingScope) {
+      setLocationLevels(null);
+      setLevelsLoading(false);
+      return;
+    }
     let cancelled = false;
+    setLocationLevels(null);
+    setLevelsLoading(true);
     void fetchInventoryLevels(locationId)
       .then((res) => {
         if (!cancelled) setLocationLevels(res.levels);
       })
       .catch(() => {
         if (!cancelled) setLocationLevels(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLevelsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -143,10 +153,11 @@ export function CatalogInventoryView({
   }, [subTab, locationId, variants, missingScope]);
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
-  const targets = useMemo(
-    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+  const selectedInFilter = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : []),
     [filtered, selectedIds],
   );
+  const targets = selectedInFilter.length > 0 ? selectedInFilter : filtered;
 
   // Deduplicated product list for Catalog tab
   const { filteredProducts, variantIdsByProduct } = useMemo(() => {
@@ -197,6 +208,15 @@ export function CatalogInventoryView({
   function handleFilterChange(next: FilterSpec) {
     setFilter(next);
     setVisibleCount(PREVIEW_PAGE_SIZE);
+    const nextIds = new Set(filterVariants(variants, next).map((v) => v.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (nextIds.has(id)) pruned.add(id);
+      }
+      return pruned.size === prev.size ? prev : pruned;
+    });
   }
 
   function setProductSelected(productId: string, isSelecting: boolean) {
@@ -663,7 +683,14 @@ export function CatalogInventoryView({
                       value: loc.id,
                       label: loc.name,
                     }))}
-                    onChange={setLocationId}
+                    onChange={(nextId) => {
+                      if (nextId !== locationId) {
+                        setLocationLevels(null);
+                        setLevelsLoading(true);
+                        setInventoryConfirmOpen(false);
+                      }
+                      setLocationId(nextId);
+                    }}
                   />
                 )}
 
@@ -728,6 +755,8 @@ export function CatalogInventoryView({
                   loading={busy || undefined}
                   disabled={
                     (busy ||
+                      locationsLoading ||
+                      levelsLoading ||
                       Boolean(missingScope) ||
                       !locationId ||
                       targets.length === 0 ||
@@ -775,7 +804,28 @@ export function CatalogInventoryView({
                   </div>
                 </div>
 
-                {filtered.length === 0 ? (
+                {levelsLoading ? (
+                  <s-table-body>
+                    <s-table-row>
+                      <s-table-cell>
+                        <s-box padding="large">
+                          <s-stack direction="inline" gap="small" alignItems="center">
+                            <s-spinner
+                              size="base"
+                              accessibilityLabel={t('Loading location inventory', '위치 재고 불러오는 중')}
+                            />
+                            <s-text color="subdued">
+                              {t(
+                                'Loading inventory for selected location…',
+                                '선택한 위치의 재고를 불러오는 중…',
+                              )}
+                            </s-text>
+                          </s-stack>
+                        </s-box>
+                      </s-table-cell>
+                    </s-table-row>
+                  </s-table-body>
+                ) : filtered.length === 0 ? (
                   <s-table-body>
                     <s-table-row>
                       <s-table-cell>

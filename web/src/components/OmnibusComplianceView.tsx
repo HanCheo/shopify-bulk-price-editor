@@ -40,7 +40,7 @@ export function OmnibusComplianceView({
   onSyncMetafields,
   onOpenPlans,
 }: Props) {
-  const { lang, t } = useLocale();
+  const { lang, intlLocale, t } = useLocale();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -90,7 +90,7 @@ export function OmnibusComplianceView({
     if (!iso) return '—';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', {
+    return d.toLocaleDateString(intlLocale, {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -280,12 +280,12 @@ export function OmnibusComplianceView({
           <s-paragraph>
             {syncResult.simulated
               ? t(
-                  `Sandbox sync complete: wrote inkbevel.omnibus_30d_lowest_price metafield payload for ${syncResult.syncedCount.toLocaleString()} variants across ${syncResult.batchCount} batch(es) of 25.`,
-                  `샌드박스 동기화 완료: ${syncResult.syncedCount.toLocaleString()}개 옵션에 inkbevel.omnibus_30d_lowest_price 메타필드를 25개 단위 ${syncResult.batchCount}개 배치로 기록했습니다.`,
+                  `Sandbox sync complete: saved 30-day lowest prices for ${syncResult.syncedCount.toLocaleString()} variants across ${syncResult.batchCount} batch(es).`,
+                  `샌드박스 동기화 완료: ${syncResult.syncedCount.toLocaleString()}개 옵션의 30일 최저가를 ${syncResult.batchCount}개 배치로 저장했습니다.`,
                 )
               : t(
-                  `Synced inkbevel.omnibus_30d_lowest_price to ${syncResult.syncedCount.toLocaleString()} Shopify product variants (${syncResult.batchCount} batch(es) of 25).`,
-                  `${syncResult.syncedCount.toLocaleString()}개 Shopify 상품 옵션에 inkbevel.omnibus_30d_lowest_price 메타필드를 동기화했습니다 (25개 단위 ${syncResult.batchCount}개 배치).`,
+                  `Synced 30-day lowest prices to ${syncResult.syncedCount.toLocaleString()} Shopify product variants (${syncResult.batchCount} batch(es)).`,
+                  `${syncResult.syncedCount.toLocaleString()}개 Shopify 상품 옵션에 30일 최저가를 동기화했습니다 (${syncResult.batchCount}개 배치).`,
                 )}
             {syncResult.userErrors.length > 0
               ? ` ${t('Shopify warnings:', 'Shopify 경고:')} ${syncResult.userErrors
@@ -304,8 +304,8 @@ export function OmnibusComplianceView({
         >
           <s-paragraph>
             {t(
-              'Baseline capture, 30-day ledger auditing, and EU audit CSV export are included on Free. Upgrade to Growth, Pro, or Scale to sync 30-day lowest prices directly to Shopify variant metafields (inkbevel.omnibus_30d_lowest_price).',
-              '기준가 캡처, 30일 최저가 원장 진단 및 EU 감사 CSV 내보내기는 무료 플랜에서 이용할 수 있습니다. Shopify 옵션 메타필드(inkbevel.omnibus_30d_lowest_price) 자동 동기화는 유료 플랜(Growth·Pro·Scale)에서 지원됩니다.',
+              'Baseline capture, 30-day ledger auditing, and EU audit CSV export are included on Free. Upgrade to Growth, Pro, or Scale to sync 30-day lowest prices directly to your Shopify storefront.',
+              '기준가 캡처, 30일 최저가 원장 진단 및 EU 감사 CSV 내보내기는 무료 플랜에서 이용할 수 있습니다. Shopify 스토어프런트 자동 동기화는 유료 플랜(Growth·Pro·Scale)에서 지원됩니다.',
             )}
           </s-paragraph>
         </PolarisBanner>
@@ -355,8 +355,8 @@ export function OmnibusComplianceView({
               }}
             >
               {isMetafieldLocked
-                ? t('Unlock Metafield Sync', '메타필드 동기화 잠금 해제')
-                : t('Sync to Shopify Metafields', 'Shopify 메타필드 동기화')}
+                ? t('Unlock Storefront Sync', '스토어프런트 동기화 잠금 해제')
+                : t('Sync to Storefront', '스토어프런트에 동기화')}
             </s-button>
 
             <s-button
@@ -604,9 +604,9 @@ export function OmnibusComplianceView({
       </s-section>
 
       <ConfirmModal
-        id="omnibus-sync-metafields-modal"
+        id="omnibus-sync-storefront-modal"
         open={syncConfirmOpen}
-        title={t('Sync 30-Day Lowest Prices to Shopify Metafields', 'Shopify 메타필드에 30일 최저가 동기화')}
+        title={t('Sync 30-Day Lowest Prices to Storefront', '스토어프런트에 30일 최저가 동기화')}
         confirmLabel={t(
           `Sync ${eligibleForSyncCount.toLocaleString()} variants`,
           `${eligibleForSyncCount.toLocaleString()}개 옵션 동기화`,
@@ -616,19 +616,19 @@ export function OmnibusComplianceView({
         warningText={
           ledger.summary.violationCount > 0
             ? t(
-                `${ledger.summary.violationCount} variant(s) currently have a compare-at price above their 30-day lowest price. Their metafields will be marked compliant: false.`,
-                `${ledger.summary.violationCount}개 옵션의 비교가가 30일 최저가를 초과했습니다. 해당 메타필드는 compliant: false로 기록됩니다.`,
+                `${ledger.summary.violationCount} variant(s) currently have a compare-at price above their 30-day lowest price and will be flagged as non-compliant.`,
+                `${ledger.summary.violationCount}개 옵션의 비교가가 30일 최저가를 초과하여 미준수 상태로 표시됩니다.`,
               )
             : undefined
         }
         summaryLines={[
           t(
-            `Writes JSON metafield inkbevel.omnibus_30d_lowest_price onto ${eligibleForSyncCount.toLocaleString()} ProductVariant record(s) in Shopify batches of 25.`,
-            `Shopify ProductVariant ${eligibleForSyncCount.toLocaleString()}개에 inkbevel.omnibus_30d_lowest_price JSON 메타필드를 25개 단위 배치로 기록합니다.`,
+            `Saves 30-day lowest price records onto ${eligibleForSyncCount.toLocaleString()} Shopify product variant(s) in batches of 25.`,
+            `${eligibleForSyncCount.toLocaleString()}개 Shopify 상품 옵션에 30일 최저가 기록을 25개 단위로 저장합니다.`,
           ),
           t(
-            'Payload fields: lowestPrice30d, currency, recordedAt, compliant, windowDays (30).',
-            '저장 필드: lowestPrice30d, currency, recordedAt, compliant, windowDays (30).',
+            'Saved details: 30-day lowest price, currency, recorded date, compliance status, and 30-day window.',
+            '저장 항목: 30일 최저가, 통화, 기록 일시, 준수 여부, 30일 산정 기간.',
           ),
         ]}
         onCancel={() => {

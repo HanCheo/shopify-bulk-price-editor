@@ -18,7 +18,6 @@ import type {
   MarketPriceRule,
   MarketRoundingMode,
   MarketsMarginLockInput,
-  PlanKey,
   PlanLimits,
   ProductVariant,
 } from '../types';
@@ -38,7 +37,6 @@ interface Props {
   variants: ProductVariant[];
   markets: MarketCatalogInfo[];
   currencyCode: string;
-  plan: PlanKey;
   mode: 'live' | 'sandbox';
   limits: PlanLimits;
   busy: boolean;
@@ -77,7 +75,6 @@ export function MarketPriceEditorView({
   variants,
   markets,
   currencyCode,
-  plan,
   mode,
   limits,
   busy,
@@ -124,10 +121,11 @@ export function MarketPriceEditorView({
   }, [selectedMarket?.priceListId]);
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
-  const activeTargets = useMemo(
-    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+  const selectedInFilter = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : []),
     [filtered, selectedIds],
   );
+  const activeTargets = selectedInFilter.length > 0 ? selectedInFilter : filtered;
 
   const lockInput: MarketsMarginLockInput = useMemo(
     () => ({
@@ -174,6 +172,12 @@ export function MarketPriceEditorView({
     if (!lockPreview) return 0;
     return lockPreview.items.filter(
       (item) => lockTargetIds.has(item.variantId) && !item.missingCost && item.lockedPrice !== null,
+    ).length;
+  }, [lockPreview, lockTargetIds]);
+  const lockMissingCostTargetCount = useMemo(() => {
+    if (!lockPreview) return 0;
+    return lockPreview.items.filter(
+      (item) => lockTargetIds.has(item.variantId) && item.missingCost,
     ).length;
   }, [lockPreview, lockTargetIds]);
 
@@ -227,11 +231,25 @@ export function MarketPriceEditorView({
   }
 
   const visiblePreviews = previews.slice(0, visibleCount);
-  const remainingCount = Math.max(0, previews.length - visiblePreviews.length);
+  const visibleLockItems = lockPreview ? lockPreview.items.slice(0, visibleCount) : [];
+  const totalPreviewCount =
+    editorMode === 'margin_lock' ? (lockPreview?.items.length ?? 0) : previews.length;
+  const visibleRowCount =
+    editorMode === 'margin_lock' ? visibleLockItems.length : visiblePreviews.length;
+  const remainingCount = Math.max(0, totalPreviewCount - visibleRowCount);
 
   function handleFilterChange(next: FilterSpec) {
     setFilter(next);
     setVisibleCount(PREVIEW_PAGE_SIZE);
+    const nextIds = new Set(filterVariants(variants, next).map((v) => v.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (nextIds.has(id)) pruned.add(id);
+      }
+      return pruned.size === prev.size ? prev : pruned;
+    });
   }
 
   const isCrossCurrency =
@@ -255,7 +273,7 @@ export function MarketPriceEditorView({
     visiblePreviews.length > 0 && selectedVisibleCount === visiblePreviews.length;
   const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
 
-  const canApplyMarginLock = mode === 'sandbox' || plan !== 'free';
+  const canApplyMarginLock = mode === 'sandbox' || limits.allowMarketPrices;
   const lockRoundingOptions: Array<{ value: MarketRoundingMode; label: string }> = [
     { value: 'dot99', label: t('Up to .99 (US/EU/UK)', '.99 올림 (미국/유럽)') },
     { value: 'dot95', label: t('Up to .95', '.95 올림') },
@@ -264,7 +282,6 @@ export function MarketPriceEditorView({
     { value: 'jpy980', label: t('Up to JPY 980 ending', 'JPY 980엔 끝자리 올림') },
     { value: 'none', label: t('Exact minimum (no charm)', '정확한 최소가 (반올림 없음)') },
   ];
-  const visibleLockItems = lockPreview ? lockPreview.items.slice(0, visibleCount) : [];
 
   return (
     <s-stack direction="block" gap="base">
@@ -273,14 +290,20 @@ export function MarketPriceEditorView({
           <s-press-button
             variant="secondary"
             pressed={editorMode === 'standard' || undefined}
-            onClick={() => setEditorMode('standard')}
+            onClick={() => {
+              setEditorMode('standard');
+              setVisibleCount(PREVIEW_PAGE_SIZE);
+            }}
           >
             {t('Standard Market Edit', '일반 마켓 가격 편집')}
           </s-press-button>
           <s-press-button
             variant="secondary"
             pressed={editorMode === 'margin_lock' || undefined}
-            onClick={() => setEditorMode('margin_lock')}
+            onClick={() => {
+              setEditorMode('margin_lock');
+              setVisibleCount(PREVIEW_PAGE_SIZE);
+            }}
           >
             {t('VAT · FX · Shipping Margin Lock', 'VAT · 환율 · 배송비 마진 고정')}
           </s-press-button>
@@ -308,8 +331,8 @@ export function MarketPriceEditorView({
         >
           <s-paragraph>
             {t(
-              'Preview VAT, FX, shipping, and upward psychological rounding on any plan. Upgrade to a paid plan to apply locked market prices live.',
-              '모든 플랜에서 VAT·환율·배송비·올림 심리 가격을 미리볼 수 있습니다. 실제 마켓 적용은 유료 플랜에서 가능합니다.',
+              'Preview VAT, FX, shipping, and upward psychological rounding on any plan. Upgrade to Scale to apply locked market prices live.',
+              '모든 플랜에서 VAT·환율·배송비·올림 심리 가격을 미리볼 수 있습니다. 실제 마켓 적용은 Scale 플랜에서 가능합니다.',
             )}
           </s-paragraph>
         </PolarisBanner>
@@ -1008,8 +1031,8 @@ export function MarketPriceEditorView({
               <div className="table-footer-bar">
                 <s-text color="subdued" fontVariantNumeric="tabular-nums">
                   {t(
-                    `Showing ${visiblePreviews.length} of ${previews.length} variants`,
-                    `${previews.length}개 중 ${visiblePreviews.length}개 표시`,
+                    `Showing ${visibleRowCount} of ${totalPreviewCount} variants`,
+                    `${totalPreviewCount}개 중 ${visibleRowCount}개 표시`,
                   )}
                 </s-text>
                 <s-button
@@ -1052,10 +1075,10 @@ export function MarketPriceEditorView({
         loading={busy}
         warningText={
           editorMode === 'margin_lock'
-            ? lockPreview && lockPreview.summary.missingCostCount > 0
+            ? lockMissingCostTargetCount > 0
               ? t(
-                  `${lockPreview.summary.missingCostCount} variant(s) without unit cost (COGS) will be skipped automatically.`,
-                  `원가(COGS)가 없는 ${lockPreview.summary.missingCostCount}개 옵션은 자동으로 건너뛰기 됩니다.`,
+                  `${lockMissingCostTargetCount} variant(s) without unit cost (COGS) will be skipped automatically.`,
+                  `원가(COGS)가 없는 ${lockMissingCostTargetCount}개 옵션은 자동으로 건너뛰기 됩니다.`,
                 )
               : undefined
             : rule.mode === 'apply' && skippedFxCount > 0

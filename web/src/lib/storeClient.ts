@@ -285,7 +285,7 @@ async function apiFetch(path: string, init: RequestInit = {}, retried = false): 
 
 async function readApiError(res: Response): Promise<ApiError> {
   const body = (await res.json().catch(() => ({}))) as { error?: string; missingScope?: string };
-  return new ApiError(body.error || `API error (${res.status})`, res.status, body.missingScope);
+  return new ApiError(body.error || `Request failed (${res.status})`, res.status, body.missingScope);
 }
 
 function normalizeJob(job: PriceJob): PriceJob {
@@ -688,14 +688,21 @@ export async function loadWorkspace(options?: {
 
 export async function fetchJobDetail(
   jobId: string,
-  opts: number | { limit?: number; all?: boolean } = 25,
+  opts: number | { limit?: number; offset?: number; all?: boolean } = 50,
 ): Promise<PriceJob | null> {
   const shop = getShopParam();
   const all = typeof opts === 'object' && Boolean(opts.all);
-  const limit = typeof opts === 'number' ? opts : (opts.limit ?? 25);
+  const limit = typeof opts === 'number' ? opts : (opts.limit ?? 50);
+  const offset = typeof opts === 'object' && typeof opts.offset === 'number' && opts.offset > 0
+    ? Math.floor(opts.offset)
+    : 0;
 
   if (shouldUseBackend()) {
-    const query = all ? 'all=1' : `limit=${limit}`;
+    const query = all
+      ? 'all=1'
+      : offset > 0
+        ? `limit=${limit}&offset=${offset}`
+        : `limit=${limit}`;
     const res = await apiFetch(
       `/api/jobs/${encodeURIComponent(jobId)}?shop=${encodeURIComponent(shop)}&${query}`,
     );
@@ -709,7 +716,9 @@ export async function fetchJobDetail(
   const job = sb.jobs.find((j) => j.id === jobId);
   if (!job) return null;
   const normalized = normalizeJob(job);
-  return all ? normalized : { ...normalized, snapshots: normalized.snapshots.slice(0, limit) };
+  return all
+    ? normalized
+    : { ...normalized, snapshots: normalized.snapshots.slice(offset, offset + limit) };
 }
 
 export function switchSandboxPlan(
@@ -2084,7 +2093,7 @@ export async function subscribeToPlan(
     error?: string;
   };
   if (!res.ok || !data.confirmationUrl || !data.subscriptionId) {
-    throw new Error(data.error || `Billing API error (${res.status})`);
+    throw new Error(data.error || `Billing request failed (${res.status})`);
   }
   return { confirmationUrl: data.confirmationUrl, subscriptionId: data.subscriptionId };
 }

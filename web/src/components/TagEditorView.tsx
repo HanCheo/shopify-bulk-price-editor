@@ -131,10 +131,11 @@ export function TagEditorView({
   const ruleSummary = summarizeTagRule(rule, lang);
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
-  const targets = useMemo(
-    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : filtered),
+  const selectedInFilter = useMemo(
+    () => (selectedIds.size > 0 ? filtered.filter((v) => selectedIds.has(v.id)) : []),
     [filtered, selectedIds],
   );
+  const targets = selectedInFilter.length > 0 ? selectedInFilter : filtered;
 
   const exceedsJobCap = limits.maxVariantsPerJob > 0 && targets.length > limits.maxVariantsPerJob;
   const exceedsMonthlyCap =
@@ -167,6 +168,15 @@ export function TagEditorView({
   function handleFilterChange(next: FilterSpec) {
     setFilter(next);
     setVisibleCount(PREVIEW_PAGE_SIZE);
+    const nextIds = new Set(filterVariants(variants, next).map((v) => v.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (nextIds.has(id)) pruned.add(id);
+      }
+      return pruned.size === prev.size ? prev : pruned;
+    });
   }
 
   function setProductSelected(productId: string, isSelecting: boolean) {

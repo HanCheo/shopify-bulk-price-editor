@@ -9,7 +9,11 @@ import { PolarisCheckbox } from './PolarisPrimitives';
 
 interface Props {
   workspace: WorkspaceSnapshot;
-  auditRiskCount: number | null;
+  auditRiskSummary: {
+    riskCount: number;
+    lossCount: number;
+    belowFloorCount: number;
+  } | null;
   busy: boolean;
   onNavigate: (tab: ConsoleTab) => void;
   onRevertJob: (jobId: string) => Promise<void>;
@@ -66,7 +70,7 @@ function writeSetupState(shop: string, state: SetupGuideState): void {
 
 export function HomeView({
   workspace,
-  auditRiskCount,
+  auditRiskSummary,
   busy,
   onNavigate,
   onRevertJob,
@@ -103,8 +107,11 @@ export function HomeView({
     );
   }, [workspace.variants, workspace.discounts, workspace.currencyCode]);
 
-  const localRiskCount = localAudit.summary.lossCount + localAudit.summary.belowFloorCount;
-  const effectiveRiskCount = auditRiskCount ?? localRiskCount;
+  const effectiveLossCount = auditRiskSummary?.lossCount ?? localAudit.summary.lossCount;
+  const effectiveBelowFloorCount =
+    auditRiskSummary?.belowFloorCount ?? localAudit.summary.belowFloorCount;
+  const effectiveRiskCount =
+    auditRiskSummary?.riskCount ?? effectiveLossCount + effectiveBelowFloorCount;
   const missingCostCount = localAudit.summary.missingCostCount;
 
   const activeDiscountsCount = workspace.discounts.filter(
@@ -170,7 +177,7 @@ export function HomeView({
   }
 
   const marginKpiToneClass =
-    localAudit.summary.lossCount > 0
+    effectiveLossCount > 0
       ? 'home-kpi-value--critical'
       : effectiveRiskCount > 0
         ? 'home-kpi-value--warning'
@@ -178,10 +185,10 @@ export function HomeView({
 
   const marginKpiSubtext =
     effectiveRiskCount > 0
-      ? localAudit.summary.lossCount > 0
+      ? effectiveLossCount > 0
         ? t(
-            `${localAudit.summary.lossCount} loss-making · ${localAudit.summary.belowFloorCount} below floor`,
-            `적자 ${localAudit.summary.lossCount}건 · 하한 미달 ${localAudit.summary.belowFloorCount}건`,
+            `${effectiveLossCount} loss-making · ${effectiveBelowFloorCount} below floor`,
+            `적자 ${effectiveLossCount}건 · 하한 미달 ${effectiveBelowFloorCount}건`,
           )
         : t(
             `${effectiveRiskCount} below target margin`,

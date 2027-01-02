@@ -177,12 +177,27 @@ export default function App() {
     showPlansCta?: boolean;
   } | null>(null);
   const [loadedDraft, setLoadedDraft] = useState<LoadedEditorDraft | null>(null);
-  const [auditRiskCount, setAuditRiskCount] = useState<number | null>(null);
+  const [auditRiskSummary, setAuditRiskSummary] = useState<{
+    riskCount: number;
+    lossCount: number;
+    belowFloorCount: number;
+  } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const embedded = isEmbeddedShopify();
 
-  function showFeedback(kind: 'ok' | 'error', text: string, showPlansCta?: boolean) {
-    if (embedded && !showPlansCta && window.shopify?.toast?.show) {
+  function applyWorkspaceUpdate(next: WorkspaceSnapshot) {
+    setWorkspace(next);
+    setAuditRiskSummary(null);
+  }
+
+  function showFeedback(
+    kind: 'ok' | 'error',
+    text: string,
+    showPlansCta?: boolean,
+    forceBanner?: boolean,
+  ) {
+    if (embedded && !showPlansCta && !forceBanner && workspace && window.shopify?.toast?.show) {
       window.shopify.toast.show(text, { isError: kind === 'error' });
       setNotice(null);
       return;
@@ -190,13 +205,12 @@ export default function App() {
     setNotice({ kind, text, showPlansCta });
   }
 
-  useEffect(() => {
-    const billingReturn = getBillingReturnParams();
-    const fromBilling = Boolean(billingReturn.plan || billingReturn.chargeId);
-    if (workspace && !fromBilling) return;
+  function loadInitialWorkspace(fromBilling: boolean) {
+    setLoadError(null);
     void loadWorkspace({ refreshBilling: fromBilling })
       .then((snap) => {
         setWorkspace(snap);
+        setLoadError(null);
         if (fromBilling && snap.mode === 'live') {
           if (snap.plan !== 'free') {
             showFeedback(
@@ -205,6 +219,8 @@ export default function App() {
                 `${snap.limits.name} is now active.`,
                 `${snap.limits.name} 플랜이 활성화되었습니다.`,
               ),
+              false,
+              true,
             );
           }
           if (typeof window !== 'undefined' && window.history?.replaceState) {
@@ -215,7 +231,18 @@ export default function App() {
           }
         }
       })
-      .catch((err: Error) => showFeedback('error', err.message));
+      .catch((err: Error) => {
+        const message = err.message || t('Unable to load store workspace.', '스토어 작업 공간을 불러올 수 없습니다.');
+        setLoadError(message);
+        showFeedback('error', message, false, true);
+      });
+  }
+
+  useEffect(() => {
+    const billingReturn = getBillingReturnParams();
+    const fromBilling = Boolean(billingReturn.plan || billingReturn.chargeId);
+    if (workspace && !fromBilling) return;
+    loadInitialWorkspace(fromBilling);
   }, []);
 
   useEffect(() => {
@@ -244,7 +271,7 @@ export default function App() {
     setNotice(null);
     try {
       const next = await fn();
-      setWorkspace(next);
+      applyWorkspaceUpdate(next);
       showFeedback('ok', okMsg);
     } catch (err) {
       showFeedback(
@@ -278,7 +305,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
   ) {
     await withAction(async () => {
       let next = await runBulkPriceEdit({ title, targets, rule, configFilter }, workspace);
-      setWorkspace(next);
+      applyWorkspaceUpdate(next);
       const canRunCompanionTags = (next.limits.maxSnapshotJobs ?? 1) > 1;
       if (canRunCompanionTags && isValidCompanionTagRule(tagRule)) {
         next = await runBulkTagEdit(
@@ -464,7 +491,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     setNotice(null);
     try {
       const { workspace: next, alertTriggered } = await runMarginDriftCheck(workspace);
-      setWorkspace(next);
+      applyWorkspaceUpdate(next);
       showFeedback(
         'ok',
         alertTriggered
@@ -478,7 +505,11 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
             ),
       );
     } catch (err) {
-      showFeedback('error', (err as Error).message);
+      showFeedback(
+        'error',
+        (err as Error).message,
+        err instanceof ApiError && (err.status === 402 || err.status === 403),
+      );
     } finally {
       setBusy(false);
     }
@@ -496,7 +527,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     setNotice(null);
     try {
       const result = await createStudioDiscount(draft, workspace);
-      setWorkspace(result.workspace);
+      applyWorkspaceUpdate(result.workspace);
       showFeedback(
         'ok',
         result.discount.code
@@ -540,7 +571,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     setNotice(null);
     try {
       const next = await triggerAutoDiscountAction(id, action, workspace, method);
-      setWorkspace(next);
+      applyWorkspaceUpdate(next);
       showFeedback('ok', label);
     } catch (err) {
       const isMissingScope = err instanceof ApiError && err.status === 403 && Boolean(err.missingScope);
@@ -565,7 +596,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     setNotice(null);
     try {
       const result = await applySafeFloorPrices(params, workspace);
-      setWorkspace(result.workspace);
+      applyWorkspaceUpdate(result.workspace);
       showFeedback(
         'ok',
         t(
@@ -599,7 +630,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     setNotice(null);
     try {
       const { workspace: next, capturedCount } = await captureOmnibusBaseline(workspace);
-      setWorkspace(next);
+      applyWorkspaceUpdate(next);
       showFeedback(
         'ok',
         t(
@@ -626,7 +657,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
         'ok',
         t(
           `Synced EU Omnibus 30-day lowest prices for ${result.syncedCount.toLocaleString()} variants.`,
-          `${result.syncedCount.toLocaleString()}개 옵션의 EU Omnibus 30일 최저가를 메타필드에 동기화했습니다.`,
+          `${result.syncedCount.toLocaleString()}개 옵션의 EU Omnibus 30일 최저가를 스토어프런트에 동기화했습니다.`,
         ),
       );
       return result;
@@ -641,17 +672,17 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
 
   function handleSandboxPlanSelect(plan: PlanKey, interval?: BillingInterval) {
     const updated = switchSandboxPlan(plan, interval);
-    setWorkspace(updated);
+    applyWorkspaceUpdate(updated);
   }
 
   async function handleCancelSubscription() {
     const result = await cancelSubscription(workspace);
-    setWorkspace(result.workspace);
+    applyWorkspaceUpdate(result.workspace);
   }
 
   function handleResetDemo() {
     const fresh = resetSandboxState();
-    setWorkspace(fresh);
+    applyWorkspaceUpdate(fresh);
     showFeedback(
       'ok',
       t(
@@ -707,7 +738,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       href: '/margin-audit',
       label: t('Margin Audit', '적자·할인 중첩 진단'),
       primary: true,
-      ...(auditRiskCount !== null ? { badge: String(auditRiskCount) } : {}),
+      ...(auditRiskSummary !== null ? { badge: String(auditRiskSummary.riskCount) } : {}),
     },
     {
       id: 'markets',
@@ -995,13 +1026,37 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
           )}
 
           {!workspace ? (
-            <WorkspaceSkeleton />
+            loadError ? (
+              <s-section accessibilityLabel={t('Workspace load error', '작업 공간 로드 오류')}>
+                <s-box padding="large">
+                  <s-stack direction="block" gap="base" alignItems="center">
+                    <s-heading>
+                      {t('Unable to load store workspace', '스토어 작업 공간을 불러올 수 없습니다')}
+                    </s-heading>
+                    <s-paragraph color="subdued">{loadError}</s-paragraph>
+                    <s-button
+                      variant="primary"
+                      icon="refresh"
+                      onClick={() => {
+                        setNotice(null);
+                        const billingReturn = getBillingReturnParams();
+                        loadInitialWorkspace(Boolean(billingReturn.plan || billingReturn.chargeId));
+                      }}
+                    >
+                      {t('Retry', '다시 시도')}
+                    </s-button>
+                  </s-stack>
+                </s-box>
+              </s-section>
+            ) : (
+              <WorkspaceSkeleton />
+            )
           ) : (
             <>
               {tab === 'home' && (
                 <HomeView
                   workspace={workspace}
-                  auditRiskCount={auditRiskCount}
+                  auditRiskSummary={auditRiskSummary}
                   busy={busy}
                   onNavigate={navigateToTab}
                   onRevertJob={handleRevertJob}
@@ -1035,7 +1090,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onApplySafePrices={handleApplySafePrices}
                   onOpenPlans={() => navigateToTab('plans')}
-                  onScanSummary={({ riskCount }) => setAuditRiskCount(riskCount)}
+                  onScanSummary={(summary) => setAuditRiskSummary(summary)}
                 />
               )}
               {tab === 'csv' && (
@@ -1080,7 +1135,6 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   variants={workspace.variants}
                   markets={workspace.markets}
                   currencyCode={workspace.currencyCode}
-                  plan={workspace.plan}
                   mode={workspace.mode}
                   limits={workspace.limits}
                   busy={busy}
@@ -1093,11 +1147,13 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                 <MarginDriftView
                   status={workspace.marginDrift}
                   currencyCode={workspace.currencyCode}
+                  plan={workspace.plan}
                   mode={workspace.mode}
                   busy={busy}
                   onSaveConfig={handleSaveDriftConfig}
                   onRunNow={handleRunDriftNow}
                   onAcknowledge={handleAckDriftAlert}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'discounts' && (
