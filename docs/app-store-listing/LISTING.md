@@ -48,7 +48,7 @@ Inkbevel Price helps Shopify merchants run repeatable pricing operations inside 
 - **Primary category:** Store management -> Bulk editor
 - **Secondary category:** Marketing and conversion -> Discounts
 - **App interface languages:** English (`en`), Korean (`ko`)
-- **Developer / Publisher:** Inkbevel
+- **Developer / Publisher:** Inkbevel Labs
 - **Website URL:** `https://inkbevel.com`
 - **Live Interactive Demo URL:** `https://inkbevel.com/demo/`
 - **Privacy policy URL:** `https://inkbevel.com/privacy` *(served directly at `https://inkbevel.com/privacy` and mirrored by the app backend `/privacy` route)*
