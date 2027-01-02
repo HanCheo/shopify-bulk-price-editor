@@ -54,6 +54,7 @@ export interface PlanLimits {
 export interface ProductVariant {
   id: string;
   productId: string;
+  handle?: string;
   productTitle: string;
   variantTitle: string;
   sku: string;
@@ -64,9 +65,69 @@ export interface ProductVariant {
   price: number;
   compareAtPrice: number | null;
   unitCost: number | null;
+  inventoryItemId?: string;
   status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
   inventoryQuantity?: number;
   imageUrl?: string | null;
+}
+
+export interface ShopifyLocation {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface CatalogRule {
+  titleOp: 'keep' | 'prefix' | 'suffix' | 'replace';
+  titleValue: string;
+  titleFind: string;
+  titleReplace: string;
+  status: '' | 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  vendorOp: 'keep' | 'set';
+  vendorValue: string;
+  productTypeOp: 'keep' | 'set';
+  productTypeValue: string;
+}
+
+export interface InventoryRule {
+  op: 'set' | 'increase' | 'decrease';
+  value: number;
+}
+
+export interface CsvGuardrailOptions extends NetCostAssumptions {
+  marginFloorPct?: number | null;
+  marginFloorMode?: MarginFloorMode;
+}
+
+export interface CsvMatchedRow {
+  rowNumber: number;
+  matchedBy: 'variant_id' | 'sku' | 'handle';
+  changed: boolean;
+  changedFields: string[];
+  sku: string;
+  handle: string;
+  snapshot: SnapshotItem;
+  compareAtCleared?: boolean;
+}
+
+export interface CsvUnmatchedRow {
+  rowNumber: number;
+  identifier: string;
+  reason: string;
+}
+
+export interface CsvPreviewResult {
+  totalRows: number;
+  matchedCount: number;
+  changedCount: number;
+  unmatchedCount: number;
+  clampedCount: number;
+  skippedCount: number;
+  headers: string[];
+  detectedColumns: string[];
+  matched: CsvMatchedRow[];
+  unmatched: CsvUnmatchedRow[];
+  currencyCode: string;
 }
 
 export interface FilterSpec {
@@ -190,9 +251,22 @@ export interface SnapshotItem {
   newCost: number | null;
   prevTags: string[];
   newTags: string[];
+  inventoryItemId?: string;
   prevMarketFixed?: boolean;
   newMarketFixed?: boolean;
   fxUnavailable?: boolean;
+  prevTitle?: string;
+  newTitle?: string;
+  prevStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  newStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  prevVendor?: string;
+  newVendor?: string;
+  prevProductType?: string;
+  newProductType?: string;
+  locationId?: string;
+  locationName?: string;
+  prevInventory?: number;
+  newInventory?: number;
 }
 
 export interface JobRuleConfig {
@@ -238,11 +312,22 @@ export interface ProductHistoryEntry {
   prevTags: string[];
   newTags: string[];
   guardrail?: SnapshotItem['guardrail'];
+  prevTitle?: string;
+  newTitle?: string;
+  prevStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  newStatus?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
+  prevVendor?: string;
+  newVendor?: string;
+  prevProductType?: string;
+  newProductType?: string;
+  locationName?: string;
+  prevInventory?: number;
+  newInventory?: number;
 }
 
 export interface PriceJob {
   id: string;
-  kind: 'price' | 'tags' | 'flash_sale' | 'market_price';
+  kind: 'price' | 'tags' | 'flash_sale' | 'market_price' | 'csv_import' | 'catalog' | 'inventory';
   title: string;
   ruleSummary: string;
   status: 'applied' | 'reverted';
@@ -481,6 +566,8 @@ export interface MarginDriftStatus {
 export type ConsoleTab =
   | 'price'
   | 'audit'
+  | 'csv'
+  | 'catalog'
   | 'flash'
   | 'markets'
   | 'drift'

@@ -6,7 +6,7 @@ Inkbevel Bulk Editor ships with `shopify.app.toml`, `Dockerfile`, `infra/terrafo
 1. Open **Shopify Partners -> Apps -> Create app** (manually).
 2. Copy the **Client ID** (`SHOPIFY_API_KEY`) and **Client Secret** (`SHOPIFY_API_SECRET`).
 3. Update `shopify.app.toml` with your `client_id` and production `application_url` / `redirect_urls` (`https://<your-domain>/api/auth/callback`).
-4. Required scopes: `read_products,write_products`. Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`, `app/uninstalled`) are pre-wired in `server/src/index.ts`.
+4. Required scopes: `read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts`. When upgrading an existing Cloud Run deployment (Terraform `shopify_scopes` or `SCOPES` env var), include `read_locations` so `GET /api/locations` and `POST /api/inventory/apply` work after `shopify app deploy` and merchant re-authorization; existing sessions without `read_locations` fall back gracefully with an inline warning in the Inventory tab. Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`, `app/uninstalled`) are pre-wired in `server/src/index.ts`.
 
 ## 2. Deploy Backend + Storage
 

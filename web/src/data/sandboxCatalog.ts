@@ -119,11 +119,13 @@ export function createSandboxCatalog(): ProductVariant[] {
   SEEDS.forEach(
     ([title, vendor, productType, collections, tags, price, compareAtPrice, unitCost, variants], pIdx) => {
       const productId = `gid://shopify/Product/${1000 + pIdx}`;
+      const handle = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       const imageUrl = createProductThumbDataUri(productType, pIdx);
       variants.forEach((variantTitle, vIdx) => {
         out.push({
           id: `gid://shopify/ProductVariant/${5000 + pIdx * 10 + vIdx}`,
           productId,
+          handle,
           productTitle: title,
           variantTitle,
           sku: `PP-${101 + pIdx}-${vIdx + 1}`,
@@ -134,6 +136,7 @@ export function createSandboxCatalog(): ProductVariant[] {
           price,
           compareAtPrice,
           unitCost,
+          inventoryItemId: `gid://shopify/InventoryItem/${8000 + pIdx * 10 + vIdx}`,
           status: pIdx % 7 === 6 ? 'DRAFT' : 'ACTIVE',
           inventoryQuantity: pIdx === 4 && vIdx === 1 ? 0 : ((pIdx * 7 + vIdx * 13) % 45) + 3,
           imageUrl,

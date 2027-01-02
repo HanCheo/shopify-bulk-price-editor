@@ -1,6 +1,8 @@
 import type {
+  CatalogRule,
   CharmRounding,
   FilterSpec,
+  InventoryRule,
   NetCostAssumptions,
   OmnibusObservationInput,
   OmnibusObservationSource,
@@ -594,4 +596,111 @@ export function extractOmnibusObservations(
     });
   }
   return out;
+}
+
+export function computeCatalogChange(variant: ProductVariant, rule: CatalogRule): SnapshotItem {
+  let newTitle = variant.productTitle;
+  const titleOp = rule.titleOp ?? 'keep';
+  if (titleOp === 'prefix' && rule.titleValue) {
+    newTitle = `${rule.titleValue}${variant.productTitle}`;
+  } else if (titleOp === 'suffix' && rule.titleValue) {
+    newTitle = `${variant.productTitle}${rule.titleValue}`;
+  } else if (titleOp === 'replace' && rule.titleFind) {
+    newTitle = variant.productTitle.split(rule.titleFind).join(rule.titleReplace ?? '');
+  }
+  newTitle = newTitle.trim() || variant.productTitle;
+
+  const prevStatus = variant.status ?? 'ACTIVE';
+  const newStatus = rule.status ? rule.status : prevStatus;
+
+  const newVendor =
+    rule.vendorOp === 'set' && rule.vendorValue !== undefined
+      ? rule.vendorValue.trim()
+      : variant.vendor;
+
+  const newProductType =
+    rule.productTypeOp === 'set' && rule.productTypeValue !== undefined
+      ? rule.productTypeValue.trim()
+      : variant.productType;
+
+  return {
+    productId: variant.productId,
+    variantId: variant.id,
+    productTitle: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    prevPrice: variant.price,
+    newPrice: variant.price,
+    prevCompareAt: variant.compareAtPrice,
+    newCompareAt: variant.compareAtPrice,
+    prevCost: variant.unitCost,
+    newCost: variant.unitCost,
+    prevTags: variant.tags,
+    newTags: variant.tags,
+    prevTitle: variant.productTitle,
+    newTitle,
+    prevStatus,
+    newStatus,
+    prevVendor: variant.vendor,
+    newVendor,
+    prevProductType: variant.productType,
+    newProductType,
+  };
+}
+
+export function summarizeCatalogRule(rule: CatalogRule): string {
+  const parts: string[] = [];
+  if (rule.titleOp === 'prefix' && rule.titleValue) parts.push(`Title prefix "${rule.titleValue}"`);
+  else if (rule.titleOp === 'suffix' && rule.titleValue) parts.push(`Title suffix "${rule.titleValue}"`);
+  else if (rule.titleOp === 'replace' && rule.titleFind) {
+    parts.push(`Title "${rule.titleFind}" -> "${rule.titleReplace ?? ''}"`);
+  }
+  if (rule.status) parts.push(`Status -> ${rule.status}`);
+  if (rule.vendorOp === 'set') parts.push(`Vendor -> "${rule.vendorValue ?? ''}"`);
+  if (rule.productTypeOp === 'set') parts.push(`Type -> "${rule.productTypeValue ?? ''}"`);
+  return parts.join(' · ') || 'Bulk catalog update';
+}
+
+export function computeInventoryChange(
+  variant: ProductVariant,
+  rule: InventoryRule,
+  locationId: string,
+  locationName: string,
+  currentQty?: number,
+): SnapshotItem {
+  const prevInventory = Math.max(
+    0,
+    Math.floor(currentQty !== undefined ? currentQty : (variant.inventoryQuantity ?? 0)),
+  );
+  const val = Math.max(0, Math.floor(Number.isFinite(rule.value) ? rule.value : 0));
+  let newInventory = prevInventory;
+  if (rule.op === 'set') newInventory = val;
+  else if (rule.op === 'increase') newInventory = prevInventory + val;
+  else if (rule.op === 'decrease') newInventory = Math.max(0, prevInventory - val);
+
+  return {
+    productId: variant.productId,
+    variantId: variant.id,
+    productTitle: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    prevPrice: variant.price,
+    newPrice: variant.price,
+    prevCompareAt: variant.compareAtPrice,
+    newCompareAt: variant.compareAtPrice,
+    prevCost: variant.unitCost,
+    newCost: variant.unitCost,
+    prevTags: variant.tags,
+    newTags: variant.tags,
+    inventoryItemId: variant.inventoryItemId,
+    locationId,
+    locationName,
+    prevInventory,
+    newInventory,
+  };
+}
+
+export function summarizeInventoryRule(rule: InventoryRule, locationName: string): string {
+  const val = Math.max(0, Math.floor(rule.value));
+  const opStr =
+    rule.op === 'set' ? `Set qty = ${val}` : rule.op === 'increase' ? `Increase +${val}` : `Decrease -${val} (floor 0)`;
+  return `${locationName} · ${opStr}`;
 }

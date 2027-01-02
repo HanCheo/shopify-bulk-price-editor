@@ -9,6 +9,7 @@ import {
   createSeedSchedules,
   createSeedStoreDiscounts,
 } from '../data/sandboxCatalog';
+import { previewCsvImportLocal } from './csv';
 import {
   detectUiLocale,
   normalizeLocalePreference,
@@ -36,6 +37,8 @@ import {
 } from './omnibus';
 import {
   clampToCharmFloor,
+  computeCatalogChange,
+  computeInventoryChange,
   computeMarketPriceSnapshot,
   computePriceChange,
   computeTagChange,
@@ -43,7 +46,9 @@ import {
   getFilterCollections,
   normalizeCompareAt,
   summarizeAutoDiscount,
+  summarizeCatalogRule,
   summarizeFilter,
+  summarizeInventoryRule,
   summarizeMarketPriceRule,
   summarizePriceRule,
   summarizeTagRule,
@@ -53,9 +58,13 @@ import type {
   AutoDiscount,
   BillingInterval,
   BillingTier,
+  CatalogRule,
   CollectionMembershipMap,
   CreateAutoDiscountInput,
+  CsvGuardrailOptions,
+  CsvPreviewResult,
   FilterSpec,
+  InventoryRule,
   JobRuleConfig,
   MarginAuditScanResult,
   MarginDriftAlert,
@@ -77,10 +86,16 @@ import type {
   ProductHistoryEntry,
   ProductVariant,
   ScheduledSale,
+  ShopifyLocation,
   SnapshotItem,
   StoreDiscount,
   TagRule,
 } from '../types';
+
+const SANDBOX_LOCATIONS: ShopifyLocation[] = [
+  { id: 'gid://shopify/Location/7001', name: 'Main Warehouse (Brooklyn)', isActive: true },
+  { id: 'gid://shopify/Location/7002', name: 'SoHo Flagship Store', isActive: true },
+];
 
 const STORAGE_KEY = 'inkbevel_price_sandbox_v1';
 
@@ -115,7 +130,7 @@ function sandboxLimitsForPlan(plan: PlanKey): PlanLimits {
     monthlyPrice: plan === 'growth' ? 9.99 : plan === 'pro' ? 19.99 : plan === 'scale' ? 39.99 : 0,
     annualPrice: plan === 'growth' ? 84 : plan === 'pro' ? 168 : plan === 'scale' ? 336 : 0,
     trialDays: 0,
-    maxVariantsPerJob: 5000,
+    maxVariantsPerJob: 15000,
     monthlyVariantLimit: null,
     maxMonthlyReverts: plan === 'free' ? 1 : null,
     maxActiveSchedules: 50,
@@ -126,7 +141,7 @@ function sandboxLimitsForPlan(plan: PlanKey): PlanLimits {
     allowMarketPrices: true,
     maxSnapshotJobs: 25,
     snapshotRetentionDays: retentionByPlan[plan],
-    maxSnapshotRows: 125000,
+    maxSnapshotRows: 375000,
   };
 }
 
@@ -160,11 +175,13 @@ interface SandboxState {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly missingScope?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, missingScope?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.missingScope = missingScope;
   }
 }
 
@@ -234,8 +251,8 @@ async function apiFetch(path: string, init: RequestInit = {}, retried = false): 
 }
 
 async function readApiError(res: Response): Promise<ApiError> {
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  return new ApiError(body.error || `API error (${res.status})`, res.status);
+  const body = (await res.json().catch(() => ({}))) as { error?: string; missingScope?: string };
+  return new ApiError(body.error || `API error (${res.status})`, res.status, body.missingScope);
 }
 
 function normalizeJob(job: PriceJob): PriceJob {
@@ -823,6 +840,17 @@ export async function fetchProductHistory(options: {
         prevTags: s.prevTags,
         newTags: s.newTags,
         ...(s.guardrail ? { guardrail: s.guardrail } : {}),
+        ...(s.prevTitle !== undefined ? { prevTitle: s.prevTitle } : {}),
+        ...(s.newTitle !== undefined ? { newTitle: s.newTitle } : {}),
+        ...(s.prevStatus !== undefined ? { prevStatus: s.prevStatus } : {}),
+        ...(s.newStatus !== undefined ? { newStatus: s.newStatus } : {}),
+        ...(s.prevVendor !== undefined ? { prevVendor: s.prevVendor } : {}),
+        ...(s.newVendor !== undefined ? { newVendor: s.newVendor } : {}),
+        ...(s.prevProductType !== undefined ? { prevProductType: s.prevProductType } : {}),
+        ...(s.newProductType !== undefined ? { newProductType: s.newProductType } : {}),
+        ...(s.locationName !== undefined ? { locationName: s.locationName } : {}),
+        ...(s.prevInventory !== undefined ? { prevInventory: s.prevInventory } : {}),
+        ...(s.newInventory !== undefined ? { newInventory: s.newInventory } : {}),
       });
       if (entries.length >= limit) {
         truncated = true;
@@ -1124,6 +1152,50 @@ export async function revertHistoryJob(
           }
         }
         return { ...m, fixedPrices: nextFixed };
+      });
+    } else if (job.kind === 'catalog') {
+      const byProductId = new Map<string, (typeof job.snapshots)[number]>();
+      for (const s of job.snapshots) {
+        if (!byProductId.has(s.productId)) byProductId.set(s.productId, s);
+      }
+      sb.variants = sb.variants.map((v) => {
+        const s = byProductId.get(v.productId);
+        if (!s) return v;
+        return {
+          ...v,
+          productTitle: s.prevTitle ?? v.productTitle,
+          status: s.prevStatus ?? v.status,
+          vendor: s.prevVendor ?? v.vendor,
+          productType: s.prevProductType ?? v.productType,
+        };
+      });
+    } else if (job.kind === 'inventory') {
+      const byId = new Map(job.snapshots.map((s) => [s.variantId, s]));
+      sb.variants = sb.variants.map((v) => {
+        const s = byId.get(v.id);
+        return s && s.prevInventory !== undefined
+          ? { ...v, inventoryQuantity: s.prevInventory }
+          : v;
+      });
+    } else if (job.kind === 'csv_import') {
+      const byId = new Map(job.snapshots.map((s) => [s.variantId, s]));
+      const byProductId = new Map<string, (typeof job.snapshots)[number]>();
+      for (const s of job.snapshots) {
+        if (!byProductId.has(s.productId)) byProductId.set(s.productId, s);
+      }
+      sb.variants = sb.variants.map((v) => {
+        const s = byId.get(v.id);
+        const p = byProductId.get(v.productId);
+        if (!s && !p) return v;
+        return {
+          ...v,
+          ...(s
+            ? { price: s.prevPrice, compareAtPrice: s.prevCompareAt, unitCost: s.prevCost }
+            : {}),
+          ...(p?.prevTitle !== undefined ? { productTitle: p.prevTitle } : {}),
+          ...(p?.prevStatus !== undefined ? { status: p.prevStatus } : {}),
+          ...(p ? { tags: p.prevTags } : {}),
+        };
       });
     } else {
       const byId = new Map(job.snapshots.map((s) => [s.variantId, s]));
@@ -2176,4 +2248,250 @@ export async function syncOmnibusMetafields(
     syncedAt: new Date().toISOString(),
     simulated: true,
   };
+}
+
+export async function previewCsvImport(
+  params: { csv: string; guardrail?: CsvGuardrailOptions },
+  current?: WorkspaceSnapshot | null,
+): Promise<CsvPreviewResult> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/csv/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, csv: params.csv, guardrail: params.guardrail }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as CsvPreviewResult;
+  }
+  const sb = loadSandbox();
+  const variants = current?.variants ?? sb.variants;
+  const currencyCode = current?.currencyCode || 'USD';
+  return previewCsvImportLocal(variants, params.csv, params.guardrail ?? {}, currencyCode);
+}
+
+export async function runCsvImportApply(
+  params: { title?: string; csv: string; guardrail?: CsvGuardrailOptions },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/csv/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shop,
+        title: params.title,
+        csv: params.csv,
+        guardrail: params.guardrail,
+      }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return refreshWorkspace(current, ['products', 'jobs', 'omnibus', 'billing']);
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const preview = previewCsvImportLocal(sb.variants, params.csv, params.guardrail ?? {}, currencyCode);
+  const changed = preview.matched.filter((m) => m.changed);
+  if (changed.length === 0) {
+    throw new Error('No changed variants found in this CSV import.');
+  }
+  const snapshots = changed.map((m) => m.snapshot);
+  const byVariantId = new Map(snapshots.map((s) => [s.variantId, s]));
+  const productPatchById = new Map<
+    string,
+    { title?: string; status?: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; tags?: string[] }
+  >();
+  for (const s of snapshots) {
+    const patch = productPatchById.get(s.productId) ?? {};
+    if (s.newTitle !== undefined && s.newTitle !== s.prevTitle) patch.title = s.newTitle;
+    if (s.newStatus !== undefined && s.newStatus !== s.prevStatus) patch.status = s.newStatus;
+    if (s.newTags.join('|') !== s.prevTags.join('|')) patch.tags = s.newTags;
+    productPatchById.set(s.productId, patch);
+  }
+  sb.variants = sb.variants.map((v) => {
+    const s = byVariantId.get(v.id);
+    const pPatch = productPatchById.get(v.productId);
+    if (!s && !pPatch) return v;
+    return {
+      ...v,
+      ...(s ? { price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost } : {}),
+      ...(pPatch?.title !== undefined ? { productTitle: pPatch.title } : {}),
+      ...(pPatch?.status !== undefined ? { status: pPatch.status } : {}),
+      ...(pPatch?.tags !== undefined ? { tags: pPatch.tags } : {}),
+    };
+  });
+
+  const job: PriceJob = {
+    id: `job_${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'csv_import',
+    title: params.title?.trim() || 'CSV Bulk Import',
+    ruleSummary: `CSV import · ${snapshots.length} variants · fields: ${preview.detectedColumns.join(', ')}`,
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    snapshots,
+  };
+  sb.jobs.unshift(job);
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function runBulkCatalogEdit(
+  params: { title: string; targets: ProductVariant[]; rule: CatalogRule },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/catalog/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shop,
+        title: params.title,
+        filter: { variantIds: params.targets.map((v) => v.id) },
+        rule: params.rule,
+      }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return refreshWorkspace(current, ['products', 'jobs', 'billing']);
+  }
+
+  const sb = loadSandbox();
+  const snapshots = params.targets
+    .map((v) => computeCatalogChange(v, params.rule))
+    .filter(
+      (s) =>
+        s.newTitle !== s.prevTitle ||
+        s.newStatus !== s.prevStatus ||
+        s.newVendor !== s.prevVendor ||
+        s.newProductType !== s.prevProductType,
+    );
+  if (snapshots.length === 0) {
+    throw new Error('No catalog fields would change for the selected products.');
+  }
+  const byProductId = new Map<string, (typeof snapshots)[number]>();
+  for (const s of snapshots) {
+    if (!byProductId.has(s.productId)) byProductId.set(s.productId, s);
+  }
+  sb.variants = sb.variants.map((v) => {
+    const s = byProductId.get(v.productId);
+    if (!s) return v;
+    return {
+      ...v,
+      productTitle: s.newTitle ?? v.productTitle,
+      status: s.newStatus ?? v.status,
+      vendor: s.newVendor ?? v.vendor,
+      productType: s.newProductType ?? v.productType,
+    };
+  });
+  const job: PriceJob = {
+    id: `job_${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'catalog',
+    title: params.title || 'Bulk Catalog Update',
+    ruleSummary: summarizeCatalogRule(params.rule, detectUiLocale()),
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    snapshots,
+  };
+  sb.jobs.unshift(job);
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function fetchLocations(): Promise<{ locations: ShopifyLocation[]; connected: boolean }> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch(`/api/locations?shop=${encodeURIComponent(shop)}`);
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as { locations: ShopifyLocation[]; connected: boolean };
+  }
+  return { locations: SANDBOX_LOCATIONS, connected: false };
+}
+
+export async function fetchInventoryLevels(
+  locationId: string,
+): Promise<{ levels: Record<string, number>; connected: boolean }> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch(
+      `/api/inventory/levels?shop=${encodeURIComponent(shop)}&locationId=${encodeURIComponent(locationId)}`,
+    );
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as { levels: Record<string, number>; connected: boolean };
+  }
+  const sb = loadSandbox();
+  const levels: Record<string, number> = {};
+  for (const v of sb.variants) levels[v.id] = v.inventoryQuantity ?? 0;
+  return { levels, connected: false };
+}
+
+export async function runBulkInventoryEdit(
+  params: {
+    title: string;
+    locationId: string;
+    locationName: string;
+    targets: ProductVariant[];
+    rule: InventoryRule;
+    levels?: Record<string, number>;
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/inventory/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shop,
+        title: params.title,
+        locationId: params.locationId,
+        locationName: params.locationName,
+        filter: { variantIds: params.targets.map((v) => v.id) },
+        rule: params.rule,
+      }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return refreshWorkspace(current, ['products', 'jobs', 'billing']);
+  }
+
+  const sb = loadSandbox();
+  const snapshots = params.targets.map((v) =>
+    computeInventoryChange(
+      v,
+      params.rule,
+      params.locationId,
+      params.locationName,
+      params.levels?.[v.id],
+    ),
+  );
+  const byId = new Map(snapshots.map((s) => [s.variantId, s]));
+  sb.variants = sb.variants.map((v) => {
+    const s = byId.get(v.id);
+    return s && s.newInventory !== undefined ? { ...v, inventoryQuantity: s.newInventory } : v;
+  });
+  const job: PriceJob = {
+    id: `job_${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'inventory',
+    title: params.title || 'Bulk Inventory Update',
+    ruleSummary: summarizeInventoryRule(params.rule, params.locationName, detectUiLocale()),
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    snapshots,
+  };
+  sb.jobs.unshift(job);
+  saveSandbox(sb);
+  return loadWorkspace();
 }

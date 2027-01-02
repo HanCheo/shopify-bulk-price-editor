@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REGION="${REGION:-us-east4}"
-SCOPES="${SCOPES:-read_products,write_products,read_inventory,write_inventory,read_markets,write_markets,read_discounts,write_discounts}"
+SCOPES="${SCOPES:-read_products,write_products,read_inventory,write_inventory,read_locations,read_markets,write_markets,read_discounts,write_discounts}"
 # Default * * * * * suits Firestore or always-on Supabase Postgres.
 # For Neon free tier (compute-hour auto-suspend), set SCHEDULER_CRON="*/15 * * * *".
 SCHEDULER_CRON="${SCHEDULER_CRON:-* * * * *}"

@@ -1,8 +1,10 @@
 import { translate, type UiLocale } from './i18n';
 import type {
+  CatalogRule,
   CharmRounding,
   CreateAutoDiscountInput,
   FilterSpec,
+  InventoryRule,
   MarketCatalogInfo,
   MarketPriceRule,
   NetCostAssumptions,
@@ -891,6 +893,125 @@ export function summarizeTagRule(rule: TagRule, lang: UiLocale = 'en'): string {
   return rule.op === 'add'
     ? translate(lang, `Add [${rule.tagsInput}]`, `추가 [${rule.tagsInput}]`)
     : translate(lang, `Remove [${rule.tagsInput}]`, `제거 [${rule.tagsInput}]`);
+}
+
+export function computeCatalogChange(variant: ProductVariant, rule: CatalogRule): SnapshotItem {
+  let newTitle = variant.productTitle;
+  if (rule.titleOp === 'prefix' && rule.titleValue) {
+    newTitle = `${rule.titleValue}${variant.productTitle}`;
+  } else if (rule.titleOp === 'suffix' && rule.titleValue) {
+    newTitle = `${variant.productTitle}${rule.titleValue}`;
+  } else if (rule.titleOp === 'replace' && rule.titleFind) {
+    newTitle = variant.productTitle.split(rule.titleFind).join(rule.titleReplace ?? '');
+  }
+  newTitle = newTitle.trim() || variant.productTitle;
+
+  const prevStatus = variant.status ?? 'ACTIVE';
+  const newStatus = rule.status ? rule.status : prevStatus;
+  const newVendor = rule.vendorOp === 'set' ? rule.vendorValue.trim() : variant.vendor;
+  const newProductType =
+    rule.productTypeOp === 'set' ? rule.productTypeValue.trim() : variant.productType;
+
+  return {
+    productId: variant.productId,
+    variantId: variant.id,
+    productTitle: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    prevPrice: variant.price,
+    newPrice: variant.price,
+    prevCompareAt: variant.compareAtPrice,
+    newCompareAt: variant.compareAtPrice,
+    prevCost: variant.unitCost,
+    newCost: variant.unitCost,
+    prevTags: variant.tags,
+    newTags: variant.tags,
+    prevTitle: variant.productTitle,
+    newTitle,
+    prevStatus,
+    newStatus,
+    prevVendor: variant.vendor,
+    newVendor,
+    prevProductType: variant.productType,
+    newProductType,
+  };
+}
+
+export function summarizeCatalogRule(rule: CatalogRule, lang: UiLocale = 'en'): string {
+  const parts: string[] = [];
+  if (rule.titleOp === 'prefix' && rule.titleValue) {
+    parts.push(translate(lang, `Title prefix "${rule.titleValue}"`, `제목 접두어 "${rule.titleValue}"`));
+  } else if (rule.titleOp === 'suffix' && rule.titleValue) {
+    parts.push(translate(lang, `Title suffix "${rule.titleValue}"`, `제목 접미어 "${rule.titleValue}"`));
+  } else if (rule.titleOp === 'replace' && rule.titleFind) {
+    parts.push(
+      translate(
+        lang,
+        `Title "${rule.titleFind}" -> "${rule.titleReplace}"`,
+        `제목 치환 "${rule.titleFind}" → "${rule.titleReplace}"`,
+      ),
+    );
+  }
+  if (rule.status) parts.push(translate(lang, `Status -> ${rule.status}`, `상태 → ${rule.status}`));
+  if (rule.vendorOp === 'set') {
+    parts.push(translate(lang, `Vendor -> "${rule.vendorValue}"`, `공급업체 → "${rule.vendorValue}"`));
+  }
+  if (rule.productTypeOp === 'set') {
+    parts.push(translate(lang, `Type -> "${rule.productTypeValue}"`, `유형 → "${rule.productTypeValue}"`));
+  }
+  return parts.join(' · ') || translate(lang, 'Bulk catalog update', '대량 카탈로그 수정');
+}
+
+export function computeInventoryChange(
+  variant: ProductVariant,
+  rule: InventoryRule,
+  locationId: string,
+  locationName: string,
+  currentQty?: number,
+): SnapshotItem {
+  const prevInventory = Math.max(
+    0,
+    Math.floor(currentQty !== undefined ? currentQty : (variant.inventoryQuantity ?? 0)),
+  );
+  const val = Math.max(0, Math.floor(Number.isFinite(rule.value) ? rule.value : 0));
+  let newInventory = prevInventory;
+  if (rule.op === 'set') newInventory = val;
+  else if (rule.op === 'increase') newInventory = prevInventory + val;
+  else if (rule.op === 'decrease') newInventory = Math.max(0, prevInventory - val);
+
+  return {
+    productId: variant.productId,
+    variantId: variant.id,
+    productTitle: variant.productTitle,
+    variantTitle: variant.variantTitle,
+    prevPrice: variant.price,
+    newPrice: variant.price,
+    prevCompareAt: variant.compareAtPrice,
+    newCompareAt: variant.compareAtPrice,
+    prevCost: variant.unitCost,
+    newCost: variant.unitCost,
+    prevTags: variant.tags,
+    newTags: variant.tags,
+    inventoryItemId: variant.inventoryItemId,
+    locationId,
+    locationName,
+    prevInventory,
+    newInventory,
+  };
+}
+
+export function summarizeInventoryRule(
+  rule: InventoryRule,
+  locationName: string,
+  lang: UiLocale = 'en',
+): string {
+  const val = Math.max(0, Math.floor(rule.value));
+  const opStr =
+    rule.op === 'set'
+      ? translate(lang, `Set qty = ${val}`, `재고 = ${val}`)
+      : rule.op === 'increase'
+        ? translate(lang, `Increase +${val}`, `재고 +${val}`)
+        : translate(lang, `Decrease -${val} (floor 0)`, `재고 -${val} (최소 0)`);
+  return `${locationName} · ${opStr}`;
 }
 
 export function escapeCsvCell(val: string | number | null | undefined): string {

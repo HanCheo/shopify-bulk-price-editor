@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AutoDiscountsView } from './components/AutoDiscountsView';
+import { CatalogInventoryView } from './components/CatalogInventoryView';
+import { CsvImportView } from './components/CsvImportView';
 import { FlashSalesView } from './components/FlashSalesView';
 import { MarginAuditView } from './components/MarginAuditView';
 import { MarginDriftView } from './components/MarginDriftView';
@@ -36,8 +38,11 @@ import {
   loadWorkspace,
   resetSandboxState,
   revertHistoryJob,
+  runBulkCatalogEdit,
+  runBulkInventoryEdit,
   runBulkPriceEdit,
   runBulkTagEdit,
+  runCsvImportApply,
   runMarginDriftCheck,
   runMarketPriceEdit,
   runMarketsMarginLock,
@@ -51,9 +56,12 @@ import {
 } from './lib/storeClient';
 import type {
   BillingInterval,
+  CatalogRule,
   ConsoleTab,
   CreateAutoDiscountInput,
+  CsvGuardrailOptions,
   FilterSpec,
+  InventoryRule,
   JobRuleConfig,
   LoadedEditorDraft,
   MarginDriftConfig,
@@ -70,6 +78,8 @@ import type {
 const TAB_PATH_MAP: Record<string, ConsoleTab> = {
   '/': 'price',
   '/margin-audit': 'audit',
+  '/csv-import': 'csv',
+  '/catalog': 'catalog',
   '/flash-sales': 'flash',
   '/markets': 'markets',
   '/margin-drift': 'drift',
@@ -84,6 +94,8 @@ const TAB_PATH_MAP: Record<string, ConsoleTab> = {
 const VALID_TABS: Record<ConsoleTab, true> = {
   price: true,
   audit: true,
+  csv: true,
+  catalog: true,
   flash: true,
   markets: true,
   drift: true,
@@ -285,6 +297,52 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       t(
         `Updated tags across ${targets.length} variants with rollback snapshot.`,
         `${targets.length}개 옵션의 태그를 수정하고 복원 스냅샷을 저장했습니다.`,
+      ),
+    );
+  }
+
+  async function handleCsvImportApply(params: {
+    title: string;
+    csv: string;
+    guardrail: CsvGuardrailOptions;
+  }) {
+    await withAction(
+      () => runCsvImportApply(params, workspace),
+      t(
+        'Applied CSV bulk import and recorded full rollback snapshot.',
+        'CSV 대량 가져오기를 적용하고 전체 복원 스냅샷을 저장했습니다.',
+      ),
+    );
+  }
+
+  async function handleCatalogApply(
+    title: string,
+    targets: ProductVariant[],
+    rule: CatalogRule,
+  ) {
+    const productCount = new Set(targets.map((v) => v.productId)).size;
+    await withAction(
+      () => runBulkCatalogEdit({ title, targets, rule }, workspace),
+      t(
+        `Updated catalog fields for ${productCount} products with rollback snapshot.`,
+        `${productCount}개 상품의 카탈로그 정보를 수정하고 복원 스냅샷을 저장했습니다.`,
+      ),
+    );
+  }
+
+  async function handleInventoryApply(params: {
+    title: string;
+    locationId: string;
+    locationName: string;
+    targets: ProductVariant[];
+    rule: InventoryRule;
+    levels?: Record<string, number>;
+  }) {
+    await withAction(
+      () => runBulkInventoryEdit(params, workspace),
+      t(
+        `Updated inventory quantities for ${params.targets.length} variants with rollback snapshot.`,
+        `${params.targets.length}개 옵션의 재고 수량을 수정하고 복원 스냅샷을 저장했습니다.`,
       ),
     );
   }
@@ -574,6 +632,16 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       ...(auditRiskCount !== null ? { badge: String(auditRiskCount) } : {}),
     },
     {
+      id: 'csv',
+      href: '/csv-import',
+      label: t('CSV Import', 'CSV 가져오기'),
+    },
+    {
+      id: 'catalog',
+      href: '/catalog',
+      label: t('Catalog & Inventory', '카탈로그 · 재고'),
+    },
+    {
       id: 'flash',
       href: '/flash-sales',
       label: t('Scheduled Flash Sales', '타임세일 예약'),
@@ -813,6 +881,28 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   onApplySafePrices={handleApplySafePrices}
                   onOpenPlans={() => setTab('plans')}
                   onScanSummary={({ riskCount }) => setAuditRiskCount(riskCount)}
+                />
+              )}
+              {tab === 'csv' && (
+                <CsvImportView
+                  variants={workspace.variants}
+                  currencyCode={workspace.currencyCode}
+                  limits={workspace.limits}
+                  monthlyVariantCount={workspace.monthlyVariantCount}
+                  busy={busy}
+                  onApply={handleCsvImportApply}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'catalog' && (
+                <CatalogInventoryView
+                  variants={workspace.variants}
+                  limits={workspace.limits}
+                  monthlyVariantCount={workspace.monthlyVariantCount}
+                  busy={busy}
+                  onApplyCatalog={handleCatalogApply}
+                  onApplyInventory={handleInventoryApply}
+                  onOpenPlans={() => setTab('plans')}
                 />
               )}
               {tab === 'flash' && (
