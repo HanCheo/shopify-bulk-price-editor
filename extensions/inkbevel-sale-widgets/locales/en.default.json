@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Save {{ percent }}%",
+    "save_amount": "Save {{ amount }}",
+    "save_both": "Save {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Preview only — displays automatically when a product is on sale."
+  },
+  "countdown_timer": {
+    "default_headline": "Sale ends in",
+    "default_expired_message": "This offer has ended",
+    "days": "Days",
+    "hours": "Hrs",
+    "minutes": "Min",
+    "seconds": "Sec",
+    "days_short": "d",
+    "hours_short": "h",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Set a sale end date in block settings (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Invalid date format. Use YYYY-MM-DD HH:MM (for example, 2027-12-31 23:59).",
+    "editor_expired_note": "This end date has passed. Update it to display on your storefront.",
+    "editor_only_on_sale_note": "Preview only — displays automatically on discounted products."
+  }
+}

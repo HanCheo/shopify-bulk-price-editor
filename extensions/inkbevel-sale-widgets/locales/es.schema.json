@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Etiqueta de oferta",
+      "settings": {
+        "product": {
+          "label": "Producto",
+          "info": "Opcional. Usa automáticamente el producto actual en las páginas de producto."
+        },
+        "style": {
+          "label": "Estilo de etiqueta",
+          "options": {
+            "pill": "Cápsula",
+            "tag": "Etiqueta minimalista",
+            "outline": "Contorno"
+          }
+        },
+        "format": {
+          "label": "Formato de ahorro",
+          "options": {
+            "percent": "Porcentaje de descuento (ej. Ahorra 20%)",
+            "amount": "Importe ahorrado (ej. Ahorra $10)",
+            "both": "Ambos (ej. Ahorra 20% ($10))"
+          }
+        },
+        "label_prefix": {
+          "label": "Prefijo de etiqueta",
+          "info": "Texto breve opcional antes del ahorro (ej. Oferta, Tiempo limitado)."
+        },
+        "bg_color": {
+          "label": "Color de fondo",
+          "info": "También se usa para el borde y el texto en el estilo Contorno."
+        },
+        "text_color": {
+          "label": "Color del texto",
+          "info": "Se aplica a los estilos Cápsula y Etiqueta minimalista."
+        },
+        "corner_radius": {
+          "label": "Radio de esquinas",
+          "info": "Se aplica a los estilos Etiqueta minimalista y Contorno."
+        },
+        "alignment": {
+          "label": "Alineación",
+          "options": {
+            "left": "Izquierda",
+            "center": "Centro",
+            "right": "Derecha"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Temporizador de oferta",
+      "settings": {
+        "product": {
+          "label": "Producto",
+          "info": "Opcional. Se usa al activar 'Solo en productos con descuento' fuera de páginas de producto."
+        },
+        "headline": {
+          "label": "Titular",
+          "info": "Déjalo vacío para usar el texto predeterminado del idioma de la tienda."
+        },
+        "end_datetime": {
+          "label": "Fecha y hora de fin",
+          "info": "Usa YYYY-MM-DD HH:MM en formato de 24 horas de la tienda (ej. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Solo mostrar en productos con descuento",
+          "info": "Se muestra únicamente cuando el precio anterior es mayor que el precio actual."
+        },
+        "show_expired_message": {
+          "label": "Mostrar mensaje al finalizar",
+          "info": "Si está desactivado, el temporizador se oculta automáticamente al terminar."
+        },
+        "expired_message": {
+          "label": "Mensaje de oferta finalizada",
+          "info": "Déjalo vacío para usar el texto predeterminado del idioma de la tienda."
+        },
+        "size": {
+          "label": "Tamaño",
+          "options": {
+            "standard": "Estándar",
+            "compact": "Compacto"
+          }
+        },
+        "bg_color": {
+          "label": "Color de fondo"
+        },
+        "border_color": {
+          "label": "Color del borde"
+        },
+        "text_color": {
+          "label": "Color del texto"
+        },
+        "accent_color": {
+          "label": "Color de acento",
+          "info": "Color de los dígitos de la cuenta atrás."
+        },
+        "corner_radius": {
+          "label": "Radio de esquinas"
+        },
+        "alignment": {
+          "label": "Alineación",
+          "options": {
+            "left": "Izquierda",
+            "center": "Centro",
+            "right": "Derecha"
+          }
+        }
+      }
+    }
+  }
+}

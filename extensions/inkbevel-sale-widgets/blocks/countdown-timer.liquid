@@ -1,0 +1,241 @@
+{%- assign end_datetime = block.settings.end_datetime | strip -%}
+{%- assign target_product = block.settings.product | default: product -%}
+{%- assign is_on_sale = false -%}
+
+{%- if block.settings.only_on_sale -%}
+  {%- if target_product != blank -%}
+    {%- assign current_variant = target_product.selected_or_first_available_variant -%}
+    {%- if current_variant != blank -%}
+      {%- assign compare_price = current_variant.compare_at_price -%}
+      {%- assign active_price = current_variant.price -%}
+    {%- else -%}
+      {%- assign compare_price = target_product.compare_at_price -%}
+      {%- assign active_price = target_product.price -%}
+    {%- endif -%}
+    {%- if compare_price != blank and active_price != blank and compare_price > active_price and compare_price > 0 -%}
+      {%- assign is_on_sale = true -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endif -%}
+
+{%- assign blocked_by_sale_filter = false -%}
+{%- if block.settings.only_on_sale and is_on_sale == false -%}
+  {%- assign blocked_by_sale_filter = true -%}
+{%- endif -%}
+
+{%- assign should_render = true -%}
+{%- if blocked_by_sale_filter and request.design_mode == false -%}
+  {%- assign should_render = false -%}
+{%- elsif end_datetime == blank and request.design_mode == false -%}
+  {%- assign should_render = false -%}
+{%- endif -%}
+
+{%- if should_render -%}
+  {%- assign headline_text = block.settings.headline | strip -%}
+  {%- if headline_text == blank -%}
+    {%- assign headline_text = 'countdown_timer.default_headline' | t -%}
+  {%- endif -%}
+
+  {%- assign expired_text = block.settings.expired_message | strip -%}
+  {%- if expired_text == blank -%}
+    {%- assign expired_text = 'countdown_timer.default_expired_message' | t -%}
+  {%- endif -%}
+
+  {%- assign is_compact = false -%}
+  {%- if block.settings.size == 'compact' -%}
+    {%- assign is_compact = true -%}
+  {%- endif -%}
+
+  {%- assign editor_note = '' -%}
+  {%- if request.design_mode -%}
+    {%- if end_datetime == blank -%}
+      {%- assign editor_note = 'countdown_timer.editor_no_date' | t -%}
+    {%- elsif blocked_by_sale_filter -%}
+      {%- assign editor_note = 'countdown_timer.editor_only_on_sale_note' | t -%}
+    {%- endif -%}
+  {%- endif -%}
+
+  <div
+    class="ibw-timer-wrap ibw-align--{{ block.settings.alignment }}"
+    style="--ibw-bg: {{ block.settings.bg_color }}; --ibw-border: {{ block.settings.border_color }}; --ibw-fg: {{ block.settings.text_color }}; --ibw-accent: {{ block.settings.accent_color }}; --ibw-radius: {{ block.settings.corner_radius }}px;"
+    data-ibw-countdown
+    data-end-datetime="{{ end_datetime | escape }}"
+    data-store-tz="{{ 'now' | date: '%z' }}"
+    data-show-expired="{{ block.settings.show_expired_message }}"
+    data-design-mode="{{ request.design_mode }}"
+    data-invalid-date-msg="{{ 'countdown_timer.editor_invalid_date' | t | escape }}"
+    data-expired-note-msg="{{ 'countdown_timer.editor_expired_note' | t | escape }}"
+    {{ block.shopify_attributes }}
+  >
+    <div
+      class="ibw-timer ibw-timer--{{ block.settings.size }}"
+      role="timer"
+      aria-live="off"
+      aria-label="{{ headline_text | escape }}"
+    >
+      <p class="ibw-timer__headline" data-ibw-headline>{{ headline_text | escape }}</p>
+
+      <div class="ibw-timer__grid" data-ibw-grid>
+        <div class="ibw-timer__unit">
+          <span class="ibw-timer__value" data-ibw-unit="days">{%- if request.design_mode and end_datetime == blank -%}02{%- else -%}--{%- endif -%}</span>
+          <span class="ibw-timer__label">
+            {%- if is_compact -%}{{ 'countdown_timer.days_short' | t }}{%- else -%}{{ 'countdown_timer.days' | t }}{%- endif -%}
+          </span>
+        </div>
+        <span class="ibw-timer__sep" aria-hidden="true">:</span>
+        <div class="ibw-timer__unit">
+          <span class="ibw-timer__value" data-ibw-unit="hours">{%- if request.design_mode and end_datetime == blank -%}14{%- else -%}--{%- endif -%}</span>
+          <span class="ibw-timer__label">
+            {%- if is_compact -%}{{ 'countdown_timer.hours_short' | t }}{%- else -%}{{ 'countdown_timer.hours' | t }}{%- endif -%}
+          </span>
+        </div>
+        <span class="ibw-timer__sep" aria-hidden="true">:</span>
+        <div class="ibw-timer__unit">
+          <span class="ibw-timer__value" data-ibw-unit="minutes">{%- if request.design_mode and end_datetime == blank -%}36{%- else -%}--{%- endif -%}</span>
+          <span class="ibw-timer__label">
+            {%- if is_compact -%}{{ 'countdown_timer.minutes_short' | t }}{%- else -%}{{ 'countdown_timer.minutes' | t }}{%- endif -%}
+          </span>
+        </div>
+        <span class="ibw-timer__sep" aria-hidden="true">:</span>
+        <div class="ibw-timer__unit">
+          <span class="ibw-timer__value" data-ibw-unit="seconds">{%- if request.design_mode and end_datetime == blank -%}00{%- else -%}--{%- endif -%}</span>
+          <span class="ibw-timer__label">
+            {%- if is_compact -%}{{ 'countdown_timer.seconds_short' | t }}{%- else -%}{{ 'countdown_timer.seconds' | t }}{%- endif -%}
+          </span>
+        </div>
+      </div>
+
+      <p class="ibw-timer__expired" data-ibw-expired hidden>{{ expired_text | escape }}</p>
+    </div>
+
+    {%- if request.design_mode -%}
+      <p
+        class="ibw-editor-note"
+        data-ibw-editor-note
+        data-default-note="{{ editor_note | escape }}"
+        {%- if editor_note == blank -%} hidden{%- endif -%}
+      >{{ editor_note }}</p>
+    {%- endif -%}
+  </div>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "t:blocks.countdown_timer.name",
+  "target": "section",
+  "stylesheet": "inkbevel-widgets.css",
+  "javascript": "inkbevel-countdown.js",
+  "settings": [
+    {
+      "type": "product",
+      "id": "product",
+      "label": "t:blocks.countdown_timer.settings.product.label",
+      "info": "t:blocks.countdown_timer.settings.product.info",
+      "autofill": true
+    },
+    {
+      "type": "text",
+      "id": "headline",
+      "label": "t:blocks.countdown_timer.settings.headline.label",
+      "info": "t:blocks.countdown_timer.settings.headline.info"
+    },
+    {
+      "type": "text",
+      "id": "end_datetime",
+      "label": "t:blocks.countdown_timer.settings.end_datetime.label",
+      "info": "t:blocks.countdown_timer.settings.end_datetime.info"
+    },
+    {
+      "type": "checkbox",
+      "id": "only_on_sale",
+      "label": "t:blocks.countdown_timer.settings.only_on_sale.label",
+      "info": "t:blocks.countdown_timer.settings.only_on_sale.info",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "show_expired_message",
+      "label": "t:blocks.countdown_timer.settings.show_expired_message.label",
+      "info": "t:blocks.countdown_timer.settings.show_expired_message.info",
+      "default": false
+    },
+    {
+      "type": "text",
+      "id": "expired_message",
+      "label": "t:blocks.countdown_timer.settings.expired_message.label",
+      "info": "t:blocks.countdown_timer.settings.expired_message.info"
+    },
+    {
+      "type": "select",
+      "id": "size",
+      "label": "t:blocks.countdown_timer.settings.size.label",
+      "default": "standard",
+      "options": [
+        {
+          "value": "standard",
+          "label": "t:blocks.countdown_timer.settings.size.options.standard"
+        },
+        {
+          "value": "compact",
+          "label": "t:blocks.countdown_timer.settings.size.options.compact"
+        }
+      ]
+    },
+    {
+      "type": "color",
+      "id": "bg_color",
+      "label": "t:blocks.countdown_timer.settings.bg_color.label",
+      "default": "#FAF8F4"
+    },
+    {
+      "type": "color",
+      "id": "border_color",
+      "label": "t:blocks.countdown_timer.settings.border_color.label",
+      "default": "#DDD7CB"
+    },
+    {
+      "type": "color",
+      "id": "text_color",
+      "label": "t:blocks.countdown_timer.settings.text_color.label",
+      "default": "#12211B"
+    },
+    {
+      "type": "color",
+      "id": "accent_color",
+      "label": "t:blocks.countdown_timer.settings.accent_color.label",
+      "info": "t:blocks.countdown_timer.settings.accent_color.info",
+      "default": "#114232"
+    },
+    {
+      "type": "range",
+      "id": "corner_radius",
+      "label": "t:blocks.countdown_timer.settings.corner_radius.label",
+      "min": 0,
+      "max": 24,
+      "step": 2,
+      "unit": "px",
+      "default": 10
+    },
+    {
+      "type": "select",
+      "id": "alignment",
+      "label": "t:blocks.countdown_timer.settings.alignment.label",
+      "default": "left",
+      "options": [
+        {
+          "value": "left",
+          "label": "t:blocks.countdown_timer.settings.alignment.options.left"
+        },
+        {
+          "value": "center",
+          "label": "t:blocks.countdown_timer.settings.alignment.options.center"
+        },
+        {
+          "value": "right",
+          "label": "t:blocks.countdown_timer.settings.alignment.options.right"
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

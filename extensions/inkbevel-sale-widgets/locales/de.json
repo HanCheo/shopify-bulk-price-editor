@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "{{ percent }}% sparen",
+    "save_amount": "{{ amount }} sparen",
+    "save_both": "{{ percent }}% sparen ({{ amount }})",
+    "editor_preview_note": "Nur Vorschau — wird automatisch bei reduzierten Produkten angezeigt."
+  },
+  "countdown_timer": {
+    "default_headline": "Angebot endet in",
+    "default_expired_message": "Dieses Angebot ist beendet",
+    "days": "Tage",
+    "hours": "Std",
+    "minutes": "Min",
+    "seconds": "Sek",
+    "days_short": "T",
+    "hours_short": "Std",
+    "minutes_short": "Min",
+    "seconds_short": "Sek",
+    "editor_no_date": "Lege ein Enddatum in den Blockeinstellungen fest (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Ungültiges Datumsformat. Verwende YYYY-MM-DD HH:MM (z. B. 2027-12-31 23:59).",
+    "editor_expired_note": "Dieses Enddatum ist abgelaufen. Aktualisiere es für die Anzeige im Shop.",
+    "editor_only_on_sale_note": "Nur Vorschau — wird automatisch bei reduzierten Produkten angezeigt."
+  }
+}
