@@ -52,6 +52,7 @@ import {
   getMarginAuditDiscountsForShop,
   getMarketsForShop,
   getProductHistoryForShop,
+  invalidateCatalogCache,
   isPlanEnforced,
   revertJob,
   revertScheduledSale,
@@ -1101,6 +1102,7 @@ app.post('/api/webhooks/:topic', asyncHandler(async (req, res) => {
   const topic = req.params.topic;
   if ((topic === 'uninstalled' || topic === 'shop-redact') && shop) {
     billingPlanCache.delete(shop);
+    invalidateCatalogCache(shop);
     await store.deleteShop(shop);
   } else if (topic === 'app-subscriptions-update' && shop) {
     billingPlanCache.delete(shop);
@@ -1126,6 +1128,7 @@ app.post('/api/webhooks/:topic', asyncHandler(async (req, res) => {
       console.error(`[webhook:${topic}] subscription sync failed for ${shop}:`, err);
     }
   } else if ((topic === 'products-create' || topic === 'products-update') && shop) {
+    invalidateCatalogCache(shop);
     const syncPromise = syncActiveSchedulesForShop(store, shop).catch((err) => {
       console.error(`[webhook:${topic}] schedule sync failed for ${shop}:`, err);
     });
@@ -1197,11 +1200,12 @@ app.put('/api/widget-translations', requireEmbeddedSession, asyncHandler(async (
   }
 }));
 
-app.get('/api/products', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+app.get('/api/products', requireEmbeddedSession, asyncHandler(async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
   try {
-    const data = await getCatalogForShop(store, shop, sessionToken);
+    const data = await getCatalogForShop(store, shop, sessionToken, { forceRefresh });
     res.json({ shop, ...data });
   } catch (err) {
     sendApiError(res, err);
