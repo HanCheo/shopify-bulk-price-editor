@@ -2,6 +2,8 @@ import {
   createSandboxCatalog,
   createSeedDiscounts,
   createSeedJobs,
+  createSeedMarginDriftAlerts,
+  createSeedMarginDriftConfig,
   createSeedMarkets,
   createSeedOmnibusLedger,
   createSeedSchedules,
@@ -15,6 +17,12 @@ import {
   runClientMarginAudit,
   type MarginAuditScanOptions,
 } from './marginAuditEngine';
+import {
+  buildMarginDriftStatus,
+  computeMarketsMarginLockPreview,
+  evaluateSandboxMarginDrift,
+  validateClientWebhookUrl,
+} from './marginTools';
 import {
   OMNIBUS_METAFIELD_BATCH_SIZE,
   buildOmnibusLedgerResponse,
@@ -46,8 +54,12 @@ import type {
   FilterSpec,
   JobRuleConfig,
   MarginAuditScanResult,
+  MarginDriftAlert,
+  MarginDriftConfig,
+  MarginDriftStatus,
   MarketCatalogInfo,
   MarketPriceRule,
+  MarketsMarginLockInput,
   OmnibusCheckItemInput,
   OmnibusCheckResponse,
   OmnibusLedgerRecord,
@@ -134,6 +146,8 @@ interface SandboxState {
   markets?: MarketCatalogInfo[];
   discounts?: AutoDiscount[];
   omnibusLedger?: OmnibusLedgerRecord[];
+  marginDriftConfig?: MarginDriftConfig;
+  marginDriftAlerts?: MarginDriftAlert[];
   plan?: PlanKey;
   billingInterval?: BillingInterval | null;
   monthlyRevertCount?: number;
@@ -160,6 +174,7 @@ export interface WorkspaceSnapshot {
   markets: MarketCatalogInfo[];
   discounts: AutoDiscount[];
   omnibusLedger: OmnibusLedgerResponse;
+  marginDrift: MarginDriftStatus;
   plan: PlanKey;
   subscription: ActiveSubscriptionInfo | null;
   limits: PlanLimits;
@@ -259,6 +274,8 @@ function loadSandbox(): SandboxState {
         markets: parsed.markets ?? createSeedMarkets(),
         discounts: parsed.discounts ?? createSeedDiscounts(),
         omnibusLedger: parsed.omnibusLedger ?? createSeedOmnibusLedger(variants, getShopParam(), 'USD'),
+        marginDriftConfig: parsed.marginDriftConfig ?? createSeedMarginDriftConfig(),
+        marginDriftAlerts: parsed.marginDriftAlerts ?? createSeedMarginDriftAlerts(variants),
         plan: parsed.plan ?? getPlanParam() ?? 'free',
         monthlyRevertCount: parsed.monthlyRevertCount ?? 0,
         revertUsageMonth: parsed.revertUsageMonth ?? null,
@@ -275,6 +292,8 @@ function loadSandbox(): SandboxState {
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
     omnibusLedger: createSeedOmnibusLedger(initialVariants, getShopParam(), 'USD'),
+    marginDriftConfig: createSeedMarginDriftConfig(),
+    marginDriftAlerts: createSeedMarginDriftAlerts(initialVariants),
     plan: getPlanParam() ?? 'free',
     monthlyRevertCount: 0,
     revertUsageMonth: null,
@@ -335,7 +354,15 @@ function saveSandbox(state: SandboxState): void {
   }
 }
 
-type WorkspaceScope = 'products' | 'jobs' | 'schedules' | 'markets' | 'discounts' | 'omnibus' | 'billing';
+type WorkspaceScope =
+  | 'products'
+  | 'jobs'
+  | 'schedules'
+  | 'markets'
+  | 'discounts'
+  | 'omnibus'
+  | 'billing'
+  | 'drift';
 
 async function refreshWorkspace(
   current: WorkspaceSnapshot | null | undefined,
@@ -429,6 +456,14 @@ async function refreshWorkspace(
       }),
     );
   }
+  if (scopeSet.has('drift')) {
+    tasks.push(
+      apiFetch(`/api/margin-drift/status?shop=${shop}`).then(async (res) => {
+        if (!res.ok) throw await readApiError(res);
+        next.marginDrift = (await res.json()) as MarginDriftStatus;
+      }),
+    );
+  }
 
   await Promise.all(tasks);
   return next;
@@ -465,6 +500,10 @@ function buildSandboxWorkspace(shop: string): WorkspaceSnapshot {
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
     omnibusLedger: buildOmnibusLedgerResponse(ledgerRecords, 'USD'),
+    marginDrift: buildMarginDriftStatus(
+      sb.marginDriftConfig ?? createSeedMarginDriftConfig(),
+      sb.marginDriftAlerts ?? createSeedMarginDriftAlerts(sb.variants),
+    ),
     plan,
     subscription: buildSandboxSubscription(plan, sb.billingInterval),
     limits: sandboxLimitsForPlan(plan),
@@ -498,15 +537,17 @@ export async function loadWorkspace(options?: {
 
   if (canUseBackend()) {
     try {
-      const [prodRes, jobsRes, schedRes, marketsRes, discountsRes, omnibusRes, billingRes] = await Promise.all([
-        apiFetch(`/api/products?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/jobs?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/schedules?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/markets?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/discounts?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/omnibus/ledger?shop=${encodeURIComponent(shop)}`),
-        apiFetch(`/api/billing/status?shop=${encodeURIComponent(shop)}${billingRefreshQuery}`),
-      ]);
+      const [prodRes, jobsRes, schedRes, marketsRes, discountsRes, omnibusRes, billingRes, driftRes] =
+        await Promise.all([
+          apiFetch(`/api/products?shop=${encodeURIComponent(shop)}`),
+          apiFetch(`/api/jobs?shop=${encodeURIComponent(shop)}`),
+          apiFetch(`/api/schedules?shop=${encodeURIComponent(shop)}`),
+          apiFetch(`/api/markets?shop=${encodeURIComponent(shop)}`),
+          apiFetch(`/api/discounts?shop=${encodeURIComponent(shop)}`),
+          apiFetch(`/api/omnibus/ledger?shop=${encodeURIComponent(shop)}`),
+          apiFetch(`/api/billing/status?shop=${encodeURIComponent(shop)}${billingRefreshQuery}`),
+          apiFetch(`/api/margin-drift/status?shop=${encodeURIComponent(shop)}`),
+        ]);
       const isJson = (prodRes.headers.get('content-type') ?? '').includes('application/json');
       if (prodRes.ok && jobsRes.ok && schedRes.ok && isJson) {
         backendAvailable = true;
@@ -543,6 +584,23 @@ export async function loadWorkspace(options?: {
               monthlyRevertCount: 0,
             };
 
+        const driftData: MarginDriftStatus = driftRes.ok
+          ? ((await driftRes.json()) as MarginDriftStatus)
+          : buildMarginDriftStatus(
+              {
+                enabled: false,
+                minMarginPct: 20,
+                feePct: 2.9,
+                fixedFee: 0.3,
+                shippingCost: 0,
+                cadenceHours: 24,
+                webhookUrl: null,
+                lastCheckedAt: null,
+                lastAlertAt: null,
+              },
+              [],
+            );
+
         return {
           mode: prodData.connected ? 'live' : 'sandbox',
           shop: prodData.shop || shop,
@@ -553,6 +611,7 @@ export async function loadWorkspace(options?: {
           markets: marketsData.markets,
           discounts: discountsData.discounts,
           omnibusLedger: omnibusData,
+          marginDrift: driftData,
           plan: billingData.plan,
           subscription: billingData.subscription ?? null,
           limits: billingData.limits,
@@ -622,6 +681,10 @@ export function switchSandboxPlan(
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
     omnibusLedger: buildOmnibusLedgerResponse(ledgerRecords, 'USD'),
+    marginDrift: buildMarginDriftStatus(
+      sb.marginDriftConfig ?? createSeedMarginDriftConfig(),
+      sb.marginDriftAlerts ?? createSeedMarginDriftAlerts(sb.variants),
+    ),
     plan,
     subscription: buildSandboxSubscription(plan, sb.billingInterval),
     limits: sandboxLimitsForPlan(plan),
@@ -641,6 +704,8 @@ export function resetSandboxState(): WorkspaceSnapshot {
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
     omnibusLedger: freshLedger,
+    marginDriftConfig: createSeedMarginDriftConfig(),
+    marginDriftAlerts: createSeedMarginDriftAlerts(freshVariants),
     plan: 'free',
     billingInterval: null,
     monthlyRevertCount: 0,
@@ -657,6 +722,10 @@ export function resetSandboxState(): WorkspaceSnapshot {
     markets: fresh.markets ?? [],
     discounts: fresh.discounts ?? [],
     omnibusLedger: buildOmnibusLedgerResponse(freshLedger, 'USD'),
+    marginDrift: buildMarginDriftStatus(
+      fresh.marginDriftConfig!,
+      fresh.marginDriftAlerts ?? [],
+    ),
     plan: 'free',
     subscription: null,
     limits: sandboxLimitsForPlan('free'),
@@ -1175,6 +1244,240 @@ export async function runMarketPriceEdit(
     snapshots,
   };
   sb.jobs.unshift(job);
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function runMarketsMarginLock(
+  params: {
+    input: MarketsMarginLockInput;
+    targets: ProductVariant[];
+  },
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+  const payload: MarketsMarginLockInput = {
+    ...params.input,
+    filter: {
+      ...(params.input.filter ?? {}),
+      variantIds: params.targets.map((v) => v.id),
+    },
+  };
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/markets/margin-lock/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, ...payload }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return refreshWorkspace(current, ['markets', 'jobs', 'billing']);
+  }
+
+  const sb = loadSandbox();
+  const markets = sb.markets ?? createSeedMarkets();
+  const market = markets.find(
+    (m) => m.priceListId === payload.priceListId || m.id === payload.marketId,
+  );
+  if (!market) throw new Error('Selected market price list was not found');
+
+  const storeCurrency = current?.currencyCode || 'USD';
+  const preview = computeMarketsMarginLockPreview(params.targets, payload, market, storeCurrency);
+  if (preview.error) throw new ApiError(preview.error, 400);
+
+  const lockable = preview.items.filter((item) => !item.missingCost && item.lockedPrice !== null);
+  if (lockable.length === 0) {
+    throw new ApiError('No matching variants with unit cost (COGS) were found.', 400);
+  }
+
+  const variantById = new Map(params.targets.map((v) => [v.id, v]));
+  const snapshots = lockable.map((item) => {
+    const v = variantById.get(item.variantId)!;
+    const existing = market.fixedPrices[v.id];
+    const prevMarketFixed = existing?.originType === 'FIXED';
+    const prevPrice = existing ? existing.price : (item.currentMarketPrice ?? 0);
+    const prevCompareAt = existing ? existing.compareAtPrice : null;
+    const newCompareAt =
+      prevCompareAt !== null && prevCompareAt > item.lockedPrice! ? prevCompareAt : null;
+    return {
+      productId: v.productId,
+      variantId: v.id,
+      productTitle: v.productTitle,
+      variantTitle: v.variantTitle,
+      prevPrice,
+      newPrice: item.lockedPrice!,
+      prevCompareAt,
+      newCompareAt,
+      prevCost: v.unitCost,
+      newCost: v.unitCost,
+      prevTags: v.tags,
+      newTags: v.tags,
+      prevMarketFixed,
+      newMarketFixed: true,
+    };
+  });
+
+  sb.markets = markets.map((m) => {
+    if (m.priceListId !== market.priceListId) return m;
+    const nextFixed = { ...m.fixedPrices };
+    for (const s of snapshots) {
+      nextFixed[s.variantId] = {
+        variantId: s.variantId,
+        price: s.newPrice,
+        compareAtPrice: s.newCompareAt,
+        originType: 'FIXED',
+      };
+    }
+    return { ...m, fixedPrices: nextFixed };
+  });
+
+  const taxLabel = payload.taxInclusive
+    ? `VAT ${payload.vatPct}% incl.`
+    : `VAT ${payload.vatPct}% excl.`;
+  const job: PriceJob = {
+    id: `job_${Math.random().toString(36).slice(2, 10)}`,
+    kind: 'market_price',
+    title:
+      payload.title?.trim() ||
+      `${market.title} Margin Lock (>=${payload.targetNetMarginPct}%)`,
+    ruleSummary: `${market.title} (${market.currencyCode}) · Margin Lock >=${payload.targetNetMarginPct}% · FX ${payload.fxRate} · ${taxLabel}${payload.rounding !== 'none' ? ` · ${payload.rounding}` : ''}`,
+    status: 'applied',
+    affectedCount: snapshots.length,
+    hasSnapshot: snapshots.length > 0,
+    snapshotCount: snapshots.length,
+    createdAt: new Date().toISOString(),
+    revertedAt: null,
+    marketMeta: {
+      priceListId: market.priceListId,
+      marketTitle: market.title,
+      currencyCode: market.currencyCode,
+    },
+    snapshots,
+  };
+  sb.jobs.unshift(job);
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function saveMarginDriftConfig(
+  patch: Partial<MarginDriftConfig>,
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch(`/api/margin-drift/config?shop=${encodeURIComponent(shop)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as MarginDriftStatus;
+    if (current) {
+      return { ...current, marginDrift: data };
+    }
+    return loadWorkspace();
+  }
+
+  if (patch.webhookUrl) {
+    const urlErr = validateClientWebhookUrl(patch.webhookUrl);
+    if (urlErr) throw new ApiError(urlErr, 400);
+  }
+  const sb = loadSandbox();
+  const base = sb.marginDriftConfig ?? createSeedMarginDriftConfig();
+  sb.marginDriftConfig = {
+    ...base,
+    ...patch,
+    webhookUrl:
+      patch.webhookUrl === undefined
+        ? base.webhookUrl
+        : patch.webhookUrl?.trim() || null,
+  };
+  saveSandbox(sb);
+  return loadWorkspace();
+}
+
+export async function runMarginDriftCheck(
+  current?: WorkspaceSnapshot | null,
+): Promise<{ workspace: WorkspaceSnapshot; alertTriggered: boolean }> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch(`/api/margin-drift/run?shop=${encodeURIComponent(shop)}`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as MarginDriftStatus & { alert: MarginDriftAlert | null };
+    const workspace = current
+      ? {
+          ...current,
+          marginDrift: {
+            config: data.config,
+            alerts: data.alerts,
+            summary: data.summary,
+          },
+        }
+      : await loadWorkspace();
+    return { workspace, alertTriggered: Boolean(data.alert) };
+  }
+
+  const sb = loadSandbox();
+  const config = sb.marginDriftConfig ?? createSeedMarginDriftConfig();
+  const nowIso = new Date().toISOString();
+  const scan = evaluateSandboxMarginDrift(sb.variants, config, nowIso);
+  let alertTriggered = false;
+  if (scan.lossCount > 0 || scan.belowFloorCount > 0) {
+    alertTriggered = true;
+    const alert: MarginDriftAlert = {
+      id: `drift_${Math.random().toString(36).slice(2, 10)}`,
+      checkedAt: scan.checkedAt,
+      lossCount: scan.lossCount,
+      belowFloorCount: scan.belowFloorCount,
+      missingCostCount: scan.missingCostCount,
+      worstUnitLoss: scan.worstUnitLoss,
+      topRisks: scan.topRisks,
+      webhookStatus: config.webhookUrl ? 'sent' : 'none',
+      acknowledged: false,
+    };
+    sb.marginDriftAlerts = [alert, ...(sb.marginDriftAlerts ?? [])].slice(0, 50);
+    sb.marginDriftConfig = { ...config, lastCheckedAt: nowIso, lastAlertAt: nowIso };
+  } else {
+    sb.marginDriftConfig = { ...config, lastCheckedAt: nowIso };
+  }
+  saveSandbox(sb);
+  return { workspace: await loadWorkspace(), alertTriggered };
+}
+
+export async function acknowledgeMarginDriftAlert(
+  alertId: string,
+  current?: WorkspaceSnapshot | null,
+): Promise<WorkspaceSnapshot> {
+  const shop = getShopParam();
+
+  if (shouldUseBackend()) {
+    const res = await apiFetch(
+      `/api/margin-drift/alerts/${encodeURIComponent(alertId)}/ack?shop=${encodeURIComponent(shop)}`,
+      { method: 'POST' },
+    );
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as MarginDriftStatus;
+    if (current) {
+      return {
+        ...current,
+        marginDrift: {
+          config: data.config,
+          alerts: data.alerts,
+          summary: data.summary,
+        },
+      };
+    }
+    return loadWorkspace();
+  }
+
+  const sb = loadSandbox();
+  sb.marginDriftAlerts = (sb.marginDriftAlerts ?? []).map((a) =>
+    a.id === alertId ? { ...a, acknowledged: true } : a,
+  );
   saveSandbox(sb);
   return loadWorkspace();
 }

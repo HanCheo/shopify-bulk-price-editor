@@ -133,3 +133,36 @@ CREATE TABLE IF NOT EXISTS omnibus_price_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_omnibus_ledger_shop
   ON omnibus_price_ledger (shop);
+
+CREATE TABLE IF NOT EXISTS margin_drift_configs (
+  shop TEXT PRIMARY KEY,
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  min_margin_pct DOUBLE PRECISION NOT NULL DEFAULT 20,
+  fee_pct DOUBLE PRECISION NOT NULL DEFAULT 2.9,
+  fixed_fee DOUBLE PRECISION NOT NULL DEFAULT 0.3,
+  shipping_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+  cadence_hours INTEGER NOT NULL DEFAULT 24 CHECK (cadence_hours IN (6, 12, 24)),
+  webhook_url TEXT,
+  last_checked_at TIMESTAMPTZ,
+  last_alert_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_margin_drift_configs_enabled
+  ON margin_drift_configs (enabled, last_checked_at);
+
+CREATE TABLE IF NOT EXISTS margin_drift_alerts (
+  id TEXT PRIMARY KEY,
+  shop TEXT NOT NULL,
+  checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  loss_count INTEGER NOT NULL DEFAULT 0,
+  below_floor_count INTEGER NOT NULL DEFAULT 0,
+  missing_cost_count INTEGER NOT NULL DEFAULT 0,
+  worst_unit_loss DOUBLE PRECISION NOT NULL DEFAULT 0,
+  top_risks_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  webhook_status TEXT NOT NULL DEFAULT 'none' CHECK (webhook_status IN ('none', 'sent', 'failed', 'blocked')),
+  acknowledged BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_margin_drift_alerts_shop_checked
+  ON margin_drift_alerts (shop, checked_at DESC);

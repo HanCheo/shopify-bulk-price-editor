@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AutoDiscountsView } from './components/AutoDiscountsView';
 import { FlashSalesView } from './components/FlashSalesView';
 import { MarginAuditView } from './components/MarginAuditView';
+import { MarginDriftView } from './components/MarginDriftView';
 import { MarketPriceEditorView } from './components/MarketPriceEditorView';
 import { OmnibusComplianceView } from './components/OmnibusComplianceView';
 import { PlansDeployView } from './components/PlansDeployView';
@@ -13,6 +14,7 @@ import { useLocale } from './lib/i18n';
 import type { MarginAuditScanOptions } from './lib/marginAuditEngine';
 import {
   ApiError,
+  acknowledgeMarginDriftAlert,
   applySafeFloorPrices,
   cancelSubscription,
   captureOmnibusBaseline,
@@ -27,7 +29,10 @@ import {
   revertHistoryJob,
   runBulkPriceEdit,
   runBulkTagEdit,
+  runMarginDriftCheck,
   runMarketPriceEdit,
+  runMarketsMarginLock,
+  saveMarginDriftConfig,
   switchSandboxPlan,
   syncOmnibusMetafields,
   triggerAutoDiscountAction,
@@ -41,7 +46,9 @@ import type {
   FilterSpec,
   JobRuleConfig,
   LoadedEditorDraft,
+  MarginDriftConfig,
   MarketPriceRule,
+  MarketsMarginLockInput,
   OmnibusMetafieldSyncResult,
   PlanKey,
   PriceJob,
@@ -55,6 +62,7 @@ const TAB_PATH_MAP: Record<string, ConsoleTab> = {
   '/margin-audit': 'audit',
   '/flash-sales': 'flash',
   '/markets': 'markets',
+  '/margin-drift': 'drift',
   '/discounts': 'discounts',
   '/omnibus': 'omnibus',
   '/rollback': 'history',
@@ -67,6 +75,7 @@ const VALID_TABS: Record<ConsoleTab, true> = {
   audit: true,
   flash: true,
   markets: true,
+  drift: true,
   discounts: true,
   omnibus: true,
   history: true,
@@ -334,6 +343,58 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     );
   }
 
+  async function handleMarketsMarginLockApply(params: {
+    input: MarketsMarginLockInput;
+    targets: ProductVariant[];
+  }) {
+    await withAction(
+      () => runMarketsMarginLock(params, workspace),
+      t(
+        'Applied VAT · FX · Shipping Margin Lock and recorded 1-Click Rollback snapshot.',
+        'VAT · 환율 · 배송비 마진 고정가를 적용하고 1-클릭 복원 스냅샷을 저장했습니다.',
+      ),
+    );
+  }
+
+  async function handleSaveDriftConfig(patch: Partial<MarginDriftConfig>) {
+    await withAction(
+      () => saveMarginDriftConfig(patch, workspace),
+      t('Saved Margin Drift Guard settings.', '상시 마진 감시 설정을 저장했습니다.'),
+    );
+  }
+
+  async function handleRunDriftNow() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { workspace: next, alertTriggered } = await runMarginDriftCheck(workspace);
+      setWorkspace(next);
+      showFeedback(
+        'ok',
+        alertTriggered
+          ? t(
+              'Margin scan complete — drift alert recorded below.',
+              '마진 점검 완료 — 이탈 알림이 아래에 기록되었습니다.',
+            )
+          : t(
+              'Margin scan complete — all costed SKUs meet your floor margin.',
+              '마진 점검 완료 — 원가가 입력된 모든 SKU가 목표 마진을 충족합니다.',
+            ),
+      );
+    } catch (err) {
+      showFeedback('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAckDriftAlert(alertId: string) {
+    await withAction(
+      () => acknowledgeMarginDriftAlert(alertId, workspace),
+      t('Margin drift alert acknowledged.', '마진 이탈 알림을 확인 처리했습니다.'),
+    );
+  }
+
   async function handleCreateDiscount(input: CreateAutoDiscountInput) {
     await withAction(
       () => createAutoDiscount(input, workspace),
@@ -497,6 +558,12 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       href: '/markets',
       label: t('Markets', '마켓 가격'),
       badge: String(workspace?.markets.length ?? 0),
+    },
+    {
+      id: 'drift',
+      href: '/margin-drift',
+      label: t('Margin Drift Guard', '상시 마진 감시'),
+      badge: String(workspace?.marginDrift.summary.openAlerts ?? 0),
     },
     {
       id: 'discounts',
@@ -725,10 +792,24 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   variants={workspace.variants}
                   markets={workspace.markets}
                   currencyCode={workspace.currencyCode}
+                  plan={workspace.plan}
+                  mode={workspace.mode}
                   limits={workspace.limits}
                   busy={busy}
                   onApply={handleMarketPriceApply}
+                  onApplyMarginLock={handleMarketsMarginLockApply}
                   onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'drift' && (
+                <MarginDriftView
+                  status={workspace.marginDrift}
+                  currencyCode={workspace.currencyCode}
+                  mode={workspace.mode}
+                  busy={busy}
+                  onSaveConfig={handleSaveDriftConfig}
+                  onRunNow={handleRunDriftNow}
+                  onAcknowledge={handleAckDriftAlert}
                 />
               )}
               {tab === 'discounts' && (

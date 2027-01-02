@@ -22,6 +22,7 @@ import {
   type CollectionMembershipMap,
   type MarginAuditScanOptions,
 } from './marginAudit.js';
+import { runMarginDriftTick } from './marginDriftMonitor.js';
 import {
   computeMarketPriceSnapshot,
   deleteShopifyMarketFixedPrices,
@@ -1807,6 +1808,8 @@ export async function syncActiveSchedulesForShop(
 export async function runSchedulerTick(store: Store): Promise<{
   started: number;
   reverted: number;
+  driftChecked: number;
+  driftAlerts: number;
   checkedAt: string;
 }> {
   const now = Date.now();
@@ -1951,7 +1954,16 @@ export async function runSchedulerTick(store: Store): Promise<{
       console.error(`[scheduler] prune failed for ${shop}:`, err);
     }
   }
-  return { started, reverted, checkedAt: nowDate.toISOString() };
+  let driftChecked = 0;
+  let driftAlerts = 0;
+  try {
+    const drift = await runMarginDriftTick(store);
+    driftChecked = drift.checked;
+    driftAlerts = drift.alertsTriggered;
+  } catch (err) {
+    console.error('[scheduler] margin drift tick failed:', err);
+  }
+  return { started, reverted, driftChecked, driftAlerts, checkedAt: nowDate.toISOString() };
 }
 
 export function startScheduler(store: Store): NodeJS.Timeout {
