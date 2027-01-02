@@ -5,12 +5,14 @@ import {
   clampToCharmFloor,
   computePriceChange,
   computeTagChange,
+  extractOmnibusObservations,
   filterVariants,
   getFilterCollections,
   normalizeCompareAt,
   summarizePriceRule,
   summarizeTagRule,
 } from './engine.js';
+import { safeRecordOmnibusObservations } from './omnibusLedger.js';
 import {
   autoDiscountToStoreDiscount,
   evaluateVariantWithDiscounts,
@@ -746,6 +748,20 @@ export async function applyBulkPriceJob(
   if (!params.skipPrune) {
     await pruneShopSnapshots(store, params.shop);
   }
+  if (pendingSnapshots.length > 0) {
+    const skuByVariantId = new Map(variants.map((v) => [v.id, v.sku]));
+    await safeRecordOmnibusObservations(
+      store,
+      params.shop,
+      extractOmnibusObservations(pendingSnapshots, {
+        source: params.kind === 'flash_sale' ? 'flash_sale' : 'bulk_edit',
+        direction: 'apply',
+        currency: currencyCode,
+        recordedAt: job.createdAt,
+        skuByVariantId,
+      }),
+    );
+  }
   return job;
 }
 
@@ -920,6 +936,20 @@ export async function applyMarketPriceJob(
   };
   await store.createJob(job, limits.snapshotRetentionDays);
   await pruneShopSnapshots(store, params.shop);
+  if (params.rule.mode === 'apply' && snapshots.length > 0) {
+    const skuByVariantId = new Map(variants.map((v) => [v.id, v.sku]));
+    await safeRecordOmnibusObservations(
+      store,
+      params.shop,
+      extractOmnibusObservations(snapshots, {
+        source: 'bulk_edit',
+        direction: 'apply',
+        currency: market.currencyCode,
+        recordedAt: job.createdAt,
+        skuByVariantId,
+      }),
+    );
+  }
   return job;
 }
 
@@ -1156,6 +1186,9 @@ export async function revertJob(
       }
     }
 
+    let revertCurrency: string | undefined = job.marketMeta?.currencyCode;
+    let revertSkuByVariantId: Map<string, string> | undefined;
+
     if (job.kind === 'market_price' && job.marketMeta && job.snapshots.length > 0) {
       const isLive = job.shop !== 'demo-sandbox.myshopify.com' && Boolean(await store.getShop(job.shop));
       if (isLive) {
@@ -1242,6 +1275,8 @@ export async function revertJob(
       }
     } else {
       const { variants, connected, currencyCode } = await getCatalogForShop(store, job.shop, sessionToken);
+      revertCurrency = currencyCode;
+      revertSkuByVariantId = new Map(variants.map((v) => [v.id, v.sku]));
       if (connected && job.snapshots.length > 0) {
         const accessToken = await getValidAccessToken(store, job.shop, sessionToken);
         if (job.kind === 'tags') {
@@ -1410,6 +1445,19 @@ export async function revertJob(
     await store.markJobReverted(job.shop, job.id, revertedAt);
     reservedRevertMonth = null;
     await pruneShopSnapshots(store, job.shop);
+    if (job.kind !== 'tags' && job.snapshots.length > 0) {
+      await safeRecordOmnibusObservations(
+        store,
+        job.shop,
+        extractOmnibusObservations(job.snapshots, {
+          source: 'revert',
+          direction: 'revert',
+          currency: revertCurrency,
+          recordedAt: revertedAt,
+          skuByVariantId: revertSkuByVariantId,
+        }),
+      );
+    }
     return { ...job, status: 'reverted', revertedAt };
   } catch (err) {
     if (reservedRevertMonth) {
@@ -1732,6 +1780,17 @@ export async function syncActiveSchedulesForShop(
 
       await store.appendJobSnapshots(shop, job.id, newSnapshots);
       totalSynced += newSnapshots.length;
+      const skuByVariantId = new Map(workingVariants.map((v) => [v.id, v.sku]));
+      await safeRecordOmnibusObservations(
+        store,
+        shop,
+        extractOmnibusObservations(newSnapshots, {
+          source: 'flash_sale',
+          direction: 'apply',
+          currency: currencyCode,
+          skuByVariantId,
+        }),
+      );
     } catch (err) {
       console.error(`[scheduler] sync failed for schedule ${current?.id ?? sale.id} (${shop}):`, err);
     } finally {

@@ -410,3 +410,94 @@ export interface MarginAuditScanResult {
   discounts: StoreDiscount[];
   items: MarginAuditItem[];
 }
+
+export type OmnibusObservationSource = 'baseline' | 'bulk_edit' | 'flash_sale' | 'revert';
+
+export type OmnibusComplianceStatus =
+  | 'compliant'
+  | 'violation'
+  | 'no_sale'
+  | 'insufficient_history';
+
+export interface OmnibusPriceEntry {
+  price: number;
+  recordedAt: string;
+  source: OmnibusObservationSource;
+}
+
+export interface OmnibusLedgerRecord {
+  shop: string;
+  variantId: string;
+  productId: string;
+  currency: string;
+  title: string;
+  variantTitle: string;
+  sku: string;
+  lowestPrice30d: number | null;
+  lowestRecordedAt: string | null;
+  latestPrice: number;
+  latestCompareAtPrice: number | null;
+  observationCount: number;
+  entries: OmnibusPriceEntry[];
+  updatedAt?: string;
+}
+
+export interface OmnibusObservationInput {
+  variantId: string;
+  productId: string;
+  currency?: string | null;
+  title: string;
+  variantTitle: string;
+  sku?: string;
+  price: number;
+  compareAtPrice: number | null;
+  recordedAt: string;
+  source: OmnibusObservationSource;
+}
+
+export interface OmnibusEvaluation {
+  variantId: string;
+  currency: string;
+  price: number;
+  compareAtPrice: number | null;
+  lowestPrice30d: number | null;
+  lowestRecordedAt: string | null;
+  observationCount: number;
+  status: OmnibusComplianceStatus;
+  compliantCompareAtPrice: number | null;
+  explanation: string;
+}
+
+export interface OmnibusLedgerViewRecord extends OmnibusLedgerRecord {
+  status: OmnibusComplianceStatus;
+  compliantCompareAtPrice: number | null;
+  explanation: string;
+}
+
+export interface OmnibusLedgerSummary {
+  totalTracked: number;
+  compliantCount: number;
+  violationCount: number;
+  noSaleCount: number;
+  insufficientHistoryCount: number;
+}
+
+export interface OmnibusLedgerResponse {
+  currency: string;
+  lastBaselineAt: string | null;
+  summary: OmnibusLedgerSummary;
+  records: OmnibusLedgerViewRecord[];
+}
+
+export interface OmnibusCheckItemInput {
+  variantId: string;
+  price: number;
+  compareAtPrice?: number | null;
+  currency?: string;
+}
+
+export interface OmnibusMetafieldSyncResult {
+  syncedCount: number;
+  batchCount: number;
+  userErrors: Array<{ field?: string[]; message: string }>;
+}

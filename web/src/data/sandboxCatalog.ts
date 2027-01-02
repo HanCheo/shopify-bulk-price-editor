@@ -1,6 +1,13 @@
+import {
+  computeOmnibusWindowStats,
+  normalizeOmnibusCurrency,
+  pruneOmnibusEntries,
+} from '../lib/omnibus';
 import type {
   AutoDiscount,
   MarketCatalogInfo,
+  OmnibusLedgerRecord,
+  OmnibusPriceEntry,
   PriceJob,
   ProductVariant,
   ScheduledSale,
@@ -490,4 +497,65 @@ export function createSeedStoreDiscounts(): StoreDiscount[] {
       },
     },
   ];
+}
+
+export function createSeedOmnibusLedger(
+  variants: readonly ProductVariant[],
+  shop = 'demo-sandbox.myshopify.com',
+  currency = 'USD',
+  nowMs = Date.now(),
+): OmnibusLedgerRecord[] {
+  const DAY_MS = 86_400_000;
+  const daysAgo = (days: number) => new Date(nowMs - days * DAY_MS).toISOString();
+  const normalizedCurrency = normalizeOmnibusCurrency(currency);
+
+  let saleIdx = 0;
+  return variants.map((v, idx) => {
+    const entries: OmnibusPriceEntry[] = [];
+    const onSale = v.compareAtPrice !== null && v.compareAtPrice > v.price;
+
+    if (onSale) {
+      const bucket = saleIdx % 5;
+      saleIdx += 1;
+      if (bucket === 0 || bucket === 1) {
+        // Intentional EU Omnibus violation: compare-at price exceeds lowest price offered in last 30d
+        const priorDip = Number(Math.max(1, v.price * 0.94).toFixed(2));
+        entries.push(
+          { price: v.compareAtPrice!, recordedAt: daysAgo(27), source: 'baseline' },
+          { price: priorDip, recordedAt: daysAgo(14), source: 'flash_sale' },
+          { price: v.price, recordedAt: daysAgo(2), source: 'bulk_edit' },
+        );
+      } else if (bucket === 2 || bucket === 3) {
+        // Compliant sale: compare-at equals 30-day lowest prior price before current reduction
+        entries.push(
+          { price: v.compareAtPrice!, recordedAt: daysAgo(25), source: 'baseline' },
+          { price: v.compareAtPrice!, recordedAt: daysAgo(9), source: 'baseline' },
+        );
+      } else {
+        // Insufficient 30d history: only observation is 38 days old (inside 45d retention, outside 30d window)
+        entries.push({ price: v.compareAtPrice!, recordedAt: daysAgo(38), source: 'baseline' });
+      }
+    } else {
+      entries.push({ price: v.price, recordedAt: daysAgo(22 - (idx % 15)), source: 'baseline' });
+    }
+
+    const pruned = pruneOmnibusEntries(entries, nowMs);
+    const stats = computeOmnibusWindowStats(pruned, nowMs);
+    return {
+      shop,
+      variantId: v.id,
+      productId: v.productId,
+      currency: normalizedCurrency,
+      title: v.productTitle,
+      variantTitle: v.variantTitle,
+      sku: v.sku,
+      lowestPrice30d: stats.lowestPrice30d,
+      lowestRecordedAt: stats.lowestRecordedAt,
+      latestPrice: v.price,
+      latestCompareAtPrice: v.compareAtPrice,
+      observationCount: stats.observationCount,
+      entries: pruned,
+      updatedAt: new Date(nowMs).toISOString(),
+    };
+  });
 }

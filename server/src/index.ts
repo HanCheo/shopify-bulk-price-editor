@@ -12,6 +12,15 @@ import {
   summarizeAutoDiscount,
 } from './discounts.js';
 import {
+  OMNIBUS_METAFIELD_BATCH_SIZE,
+  buildOmnibusLedgerResponse,
+  buildOmnibusMetafieldsSetInputs,
+  checkOmnibusItems,
+  chunkArray,
+  recordOmnibusObservations,
+  syncOmnibusMetafieldsToShopify,
+} from './omnibusLedger.js';
+import {
   activateScheduledSale,
   applyBulkPriceJob,
   applyBulkTagJob,
@@ -60,6 +69,7 @@ import {
   type CreateAutoDiscountInput,
   type FilterSpec,
   type MarketPriceRule,
+  type OmnibusCheckItemInput,
   type PlanKey,
   type PriceRule,
   type ScheduledSale,
@@ -1268,6 +1278,177 @@ app.post('/api/jobs/market-price', requireEmbeddedSession, asyncHandler(async (r
       sessionToken,
     });
     res.json({ job });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+async function resolveShopCurrency(
+  shop: string,
+  sessionToken: string | undefined,
+  fallbackCurrency?: string,
+): Promise<string> {
+  if (shop !== DEFAULT_SHOP) {
+    const session = await store.getShop(shop);
+    if (session) {
+      try {
+        const accessToken = await getValidAccessToken(store, shop, sessionToken);
+        return await fetchShopCurrencyCode(shop, accessToken);
+      } catch {
+        // Fall back to stored ledger currency or USD when Shopify currency lookup fails
+      }
+    }
+  }
+  return fallbackCurrency && fallbackCurrency !== 'DEFAULT' ? fallbackCurrency : 'USD';
+}
+
+app.get('/api/omnibus/ledger', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const records = await store.listOmnibusLedger(shop);
+    const firstCurrency = records.find((r) => r.currency && r.currency !== 'DEFAULT')?.currency;
+    const currency = await resolveShopCurrency(shop, sessionToken, firstCurrency);
+    res.json(buildOmnibusLedgerResponse(records, currency));
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/omnibus/check', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const body = (req.body ?? {}) as { items?: unknown; currency?: unknown };
+  if (!Array.isArray(body.items)) {
+    res.status(400).json({ error: 'items array is required' });
+    return;
+  }
+  if (body.items.length > 5000) {
+    res.status(400).json({ error: 'Up to 5,000 items may be checked per request' });
+    return;
+  }
+  const normalizedItems: OmnibusCheckItemInput[] = [];
+  for (const raw of body.items) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      res.status(400).json({ error: 'Each item must be an object with variantId and price' });
+      return;
+    }
+    const item = raw as Record<string, unknown>;
+    if (typeof item.variantId !== 'string' || !item.variantId.trim()) {
+      res.status(400).json({ error: 'Each item requires a non-empty variantId' });
+      return;
+    }
+    if (typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price < 0) {
+      res.status(400).json({ error: `Invalid price for variant ${item.variantId}` });
+      return;
+    }
+    if (
+      item.compareAtPrice !== undefined &&
+      item.compareAtPrice !== null &&
+      (typeof item.compareAtPrice !== 'number' ||
+        !Number.isFinite(item.compareAtPrice) ||
+        item.compareAtPrice < 0)
+    ) {
+      res.status(400).json({ error: `Invalid compareAtPrice for variant ${item.variantId}` });
+      return;
+    }
+    normalizedItems.push({
+      variantId: item.variantId.trim(),
+      price: item.price,
+      compareAtPrice:
+        item.compareAtPrice === undefined || item.compareAtPrice === null
+          ? null
+          : item.compareAtPrice,
+      currency: typeof item.currency === 'string' && item.currency.trim() ? item.currency.trim() : undefined,
+    });
+  }
+
+  try {
+    const records = await store.listOmnibusLedger(shop);
+    const defaultCurrency =
+      typeof body.currency === 'string' && body.currency.trim()
+        ? body.currency.trim()
+        : (records.find((r) => r.currency && r.currency !== 'DEFAULT')?.currency ?? 'DEFAULT');
+    res.json(checkOmnibusItems(normalizedItems, records, defaultCurrency));
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/omnibus/snapshot-baseline', requireEmbeddedSession, asyncHandler(async (_req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const { variants, currencyCode } = await getCatalogForShop(store, shop, sessionToken);
+    const nowMs = Date.now();
+    const recordedAt = new Date(nowMs).toISOString();
+    const observations = variants.map((v) => ({
+      variantId: v.id,
+      productId: v.productId,
+      currency: currencyCode,
+      title: v.productTitle,
+      variantTitle: v.variantTitle,
+      sku: v.sku,
+      price: v.price,
+      compareAtPrice: v.compareAtPrice,
+      recordedAt,
+      source: 'baseline' as const,
+    }));
+    await recordOmnibusObservations(store, shop, observations, nowMs);
+    const allRecords = await store.listOmnibusLedger(shop);
+    const ledger = buildOmnibusLedgerResponse(allRecords, currencyCode, nowMs);
+    res.json({ ...ledger, capturedCount: observations.length });
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+}));
+
+app.post('/api/omnibus/sync-metafields', requireEmbeddedSession, asyncHandler(async (req, res) => {
+  const shop = res.locals.shop as string;
+  const sessionToken = res.locals.sessionToken as string | undefined;
+  try {
+    const session = shop !== DEFAULT_SHOP ? await store.getShop(shop, { bypassCache: true }) : null;
+    const plan = normalizePlan(session?.plan);
+    if (isPlanEnforced() && plan === 'free') {
+      res.status(403).json({
+        error:
+          'Syncing 30-day lowest prices to Shopify metafields requires a paid plan (Growth, Pro, or Scale). Upgrade your plan to unlock automated storefront sync.',
+        code: 'upgrade_required',
+      });
+      return;
+    }
+
+    const body = (req.body ?? {}) as { variantIds?: unknown };
+    const variantIdFilter =
+      Array.isArray(body.variantIds) && body.variantIds.length > 0
+        ? new Set(body.variantIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+        : null;
+
+    const records = await store.listOmnibusLedger(shop);
+    const firstCurrency = records.find((r) => r.currency && r.currency !== 'DEFAULT')?.currency;
+    const currency = await resolveShopCurrency(shop, sessionToken, firstCurrency);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const ledger = buildOmnibusLedgerResponse(records, currency, nowMs);
+    const targetRecords = variantIdFilter
+      ? ledger.records.filter((r) => variantIdFilter.has(r.variantId))
+      : ledger.records;
+
+    if (session) {
+      const accessToken = await getValidAccessToken(store, shop, sessionToken);
+      const result = await syncOmnibusMetafieldsToShopify(shop, accessToken, targetRecords, nowIso);
+      res.json({ ...result, syncedAt: nowIso });
+      return;
+    }
+
+    const inputs = buildOmnibusMetafieldsSetInputs(targetRecords, nowIso);
+    const batches = chunkArray(inputs, OMNIBUS_METAFIELD_BATCH_SIZE);
+    res.json({
+      syncedCount: inputs.length,
+      batchCount: batches.length,
+      userErrors: [],
+      syncedAt: nowIso,
+      simulated: true,
+    });
   } catch (err) {
     res.status(errorStatus(err)).json({ error: (err as Error).message });
   }

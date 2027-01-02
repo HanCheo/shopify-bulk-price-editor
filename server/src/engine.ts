@@ -2,6 +2,8 @@ import type {
   CharmRounding,
   FilterSpec,
   NetCostAssumptions,
+  OmnibusObservationInput,
+  OmnibusObservationSource,
   PriceRule,
   ProductVariant,
   SnapshotItem,
@@ -559,4 +561,37 @@ export function summarizeTagRule(rule: TagRule): string {
   }
   const tags = Array.isArray(rule.tags) ? rule.tags : [];
   return `${rule.op === 'add' ? 'Add' : 'Remove'} tags: ${tags.join(', ')}`;
+}
+
+export function extractOmnibusObservations(
+  snapshots: readonly SnapshotItem[],
+  options: {
+    source: OmnibusObservationSource;
+    direction: 'apply' | 'revert';
+    currency?: string | null;
+    recordedAt?: string;
+    skuByVariantId?: ReadonlyMap<string, string>;
+  },
+): OmnibusObservationInput[] {
+  const recordedAt = options.recordedAt ?? new Date().toISOString();
+  const out: OmnibusObservationInput[] = [];
+  for (const s of snapshots) {
+    if (options.direction === 'apply' && s.guardrail === 'skipped') continue;
+    const price = options.direction === 'apply' ? s.newPrice : s.prevPrice;
+    const compareAtPrice = options.direction === 'apply' ? s.newCompareAt : s.prevCompareAt;
+    if (!Number.isFinite(price) || price < 0) continue;
+    out.push({
+      variantId: s.variantId,
+      productId: s.productId,
+      currency: options.currency,
+      title: s.productTitle,
+      variantTitle: s.variantTitle,
+      sku: options.skuByVariantId?.get(s.variantId) ?? '',
+      price,
+      compareAtPrice,
+      recordedAt,
+      source: options.source,
+    });
+  }
+  return out;
 }

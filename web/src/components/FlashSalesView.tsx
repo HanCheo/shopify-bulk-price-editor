@@ -5,6 +5,7 @@ import {
   toDatetimeLocalInputValue,
   useLocale,
 } from '../lib/i18n';
+import { checkOmnibusItems } from '../lib/omnibus';
 import {
   calcMarginPct,
   computePriceChange,
@@ -16,7 +17,14 @@ import {
   summarizeFilter,
   summarizePriceRule,
 } from '../lib/priceEngine';
-import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, ScheduledSale } from '../types';
+import type {
+  FilterSpec,
+  OmnibusLedgerResponse,
+  PlanLimits,
+  PriceRule,
+  ProductVariant,
+  ScheduledSale,
+} from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
 import {
@@ -31,6 +39,7 @@ import { SearchableSelect } from './SearchableSelect';
 interface Props {
   variants: ProductVariant[];
   schedules: ScheduledSale[];
+  omnibusLedger?: OmnibusLedgerResponse;
   currencyCode: string;
   limits: PlanLimits;
   mode: 'live' | 'sandbox';
@@ -52,6 +61,7 @@ interface Props {
     autoRevert: boolean;
   }) => Promise<void>;
   onAction: (id: string, action: 'start' | 'revert' | 'delete') => Promise<void>;
+  onOpenOmnibus?: () => void;
   onOpenPlans: () => void;
 }
 
@@ -82,12 +92,14 @@ function defaultWindow() {
 export function FlashSalesView({
   variants,
   schedules,
+  omnibusLedger,
   currencyCode,
   limits,
   mode,
   busy,
   onCreate,
   onAction,
+  onOpenOmnibus,
   onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
@@ -110,6 +122,7 @@ export function FlashSalesView({
   const [startsAt, setStartsAt] = useState(win.start);
   const [endsAt, setEndsAt] = useState(win.end);
   const [autoRevert, setAutoRevert] = useState(true);
+  const [omnibusCheckEnabled, setOmnibusCheckEnabled] = useState(true);
   const [lastMarginFloorPct, setLastMarginFloorPct] = useState(20);
   const [pendingAction, setPendingAction] = useState<{
     sale: ScheduledSale;
@@ -170,6 +183,20 @@ export function FlashSalesView({
       missingCostCount: missingCost,
     };
   }, [targets, rule, currencyCode, netCosts]);
+
+  const omnibusViolationCount = useMemo(() => {
+    if (!omnibusCheckEnabled || !omnibusLedger || omnibusLedger.records.length === 0) return 0;
+    return checkOmnibusItems(
+      previewItems.map(({ variant, diff }) => ({
+        variantId: variant.id,
+        price: diff.newPrice,
+        compareAtPrice: diff.newCompareAt,
+        currency: currencyCode,
+      })),
+      omnibusLedger.records,
+      currencyCode,
+    ).violationCount;
+  }, [omnibusCheckEnabled, omnibusLedger, previewItems, currencyCode]);
 
   const parsedStart = parseLocalDatetime(startsAt);
   const parsedEnd = parseLocalDatetime(endsAt);
@@ -549,6 +576,15 @@ export function FlashSalesView({
                 onChange={setAutoRevert}
               />
 
+              <PolarisCheckbox
+                label={t(
+                  'EU Omnibus 30d reference-price check',
+                  'EU Omnibus 30일 기준가 준수 확인',
+                )}
+                checked={omnibusCheckEnabled}
+                onChange={setOmnibusCheckEnabled}
+              />
+
               <div className="table-toolbar-row">
                 <PolarisCheckbox
                   label={t(
@@ -640,6 +676,14 @@ export function FlashSalesView({
                           {t(`${negativeMarginCount} negative margin`, `역마진 ${negativeMarginCount}건`)}
                         </s-badge>
                       )}
+                      {omnibusCheckEnabled && omnibusViolationCount > 0 && (
+                        <s-badge tone="critical" icon="alert-triangle">
+                          {t(
+                            `${omnibusViolationCount} EU Omnibus violation(s)`,
+                            `EU Omnibus 위반 ${omnibusViolationCount}건`,
+                          )}
+                        </s-badge>
+                      )}
                     </s-stack>
                   </div>
                   {marginFloorEnabled && missingCostCount > 0 && (
@@ -649,6 +693,28 @@ export function FlashSalesView({
                           {t(
                             `${missingCostCount} target variant(s) have no unit cost set in Shopify and cannot be protected by the margin floor.`,
                             `대상 옵션 중 ${missingCostCount}개에 원가가 설정되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+                          )}
+                        </s-paragraph>
+                      </PolarisBanner>
+                    </s-box>
+                  )}
+                  {omnibusCheckEnabled && omnibusViolationCount > 0 && (
+                    <s-box padding="small">
+                      <PolarisBanner
+                        tone="critical"
+                        action={
+                          onOpenOmnibus
+                            ? {
+                                content: t('Review EU Omnibus Ledger', 'EU 30일 최저가 보기'),
+                                onAction: onOpenOmnibus,
+                              }
+                            : undefined
+                        }
+                      >
+                        <s-paragraph>
+                          {t(
+                            `EU Omnibus Article 6a alert: ${omnibusViolationCount} variant(s) in this flash sale have a proposed compare-at price exceeding their 30-day lowest price.`,
+                            `EU Omnibus 제6a조 경고: 이 타임세일 대상 옵션 중 ${omnibusViolationCount}개의 비교가가 30일 최저가를 초과합니다.`,
                           )}
                         </s-paragraph>
                       </PolarisBanner>

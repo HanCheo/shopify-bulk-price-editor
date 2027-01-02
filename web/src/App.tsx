@@ -3,6 +3,7 @@ import { AutoDiscountsView } from './components/AutoDiscountsView';
 import { FlashSalesView } from './components/FlashSalesView';
 import { MarginAuditView } from './components/MarginAuditView';
 import { MarketPriceEditorView } from './components/MarketPriceEditorView';
+import { OmnibusComplianceView } from './components/OmnibusComplianceView';
 import { PlansDeployView } from './components/PlansDeployView';
 import { PolarisBanner } from './components/PolarisPrimitives';
 import { PriceEditorView } from './components/PriceEditorView';
@@ -14,6 +15,7 @@ import {
   ApiError,
   applySafeFloorPrices,
   cancelSubscription,
+  captureOmnibusBaseline,
   createAutoDiscount,
   createScheduledCampaign,
   fetchJobDetail,
@@ -27,6 +29,7 @@ import {
   runBulkTagEdit,
   runMarketPriceEdit,
   switchSandboxPlan,
+  syncOmnibusMetafields,
   triggerAutoDiscountAction,
   triggerScheduleAction,
   type WorkspaceSnapshot,
@@ -39,6 +42,7 @@ import type {
   JobRuleConfig,
   LoadedEditorDraft,
   MarketPriceRule,
+  OmnibusMetafieldSyncResult,
   PlanKey,
   PriceJob,
   PriceRule,
@@ -52,6 +56,7 @@ const TAB_PATH_MAP: Record<string, ConsoleTab> = {
   '/flash-sales': 'flash',
   '/markets': 'markets',
   '/discounts': 'discounts',
+  '/omnibus': 'omnibus',
   '/rollback': 'history',
   '/tags': 'tags',
   '/plans': 'plans',
@@ -63,6 +68,7 @@ const VALID_TABS: Record<ConsoleTab, true> = {
   flash: true,
   markets: true,
   discounts: true,
+  omnibus: true,
   history: true,
   tags: true,
   plans: true,
@@ -388,6 +394,51 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     );
   }
 
+  async function handleCaptureOmnibusBaseline() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { workspace: next, capturedCount } = await captureOmnibusBaseline(workspace);
+      setWorkspace(next);
+      showFeedback(
+        'ok',
+        t(
+          `Captured EU Omnibus 30-day baseline for ${capturedCount.toLocaleString()} variants.`,
+          `${capturedCount.toLocaleString()}개 옵션의 EU Omnibus 30일 기준가를 캡처했습니다.`,
+        ),
+      );
+    } catch (err) {
+      showFeedback(
+        'error',
+        (err as Error).message,
+        err instanceof ApiError && (err.status === 402 || err.status === 403),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSyncOmnibusMetafields(): Promise<OmnibusMetafieldSyncResult | null> {
+    setNotice(null);
+    try {
+      const result = await syncOmnibusMetafields(workspace);
+      showFeedback(
+        'ok',
+        t(
+          `Synced EU Omnibus 30-day lowest prices for ${result.syncedCount.toLocaleString()} variants.`,
+          `${result.syncedCount.toLocaleString()}개 옵션의 EU Omnibus 30일 최저가를 메타필드에 동기화했습니다.`,
+        ),
+      );
+      return result;
+    } catch (err) {
+      const apiErr = err instanceof ApiError ? err : null;
+      if (apiErr && (apiErr.status === 402 || apiErr.status === 403)) {
+        showFeedback('error', apiErr.message, true);
+      }
+      throw err;
+    }
+  }
+
   function handleSandboxPlanSelect(plan: PlanKey, interval?: BillingInterval) {
     const updated = switchSandboxPlan(plan, interval);
     setWorkspace(updated);
@@ -415,6 +466,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     0;
   const activeDiscountsCount =
     workspace?.discounts.filter((d) => d.status !== 'EXPIRED').length ?? 0;
+  const omnibusViolationsCount = workspace?.omnibusLedger.summary.violationCount ?? 0;
   const appliedJobsCount = workspace?.jobs.filter((j) => j.status === 'applied').length ?? 0;
 
   const navItems: Array<{
@@ -451,6 +503,12 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       href: '/discounts',
       label: t('Auto Discounts', '자동 할인'),
       badge: String(activeDiscountsCount),
+    },
+    {
+      id: 'omnibus',
+      href: '/omnibus',
+      label: t('EU Omnibus', 'EU 30일 최저가'),
+      badge: omnibusViolationsCount > 0 ? String(omnibusViolationsCount) : undefined,
     },
     {
       id: 'history',
@@ -621,6 +679,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   shop={workspace.shop}
                   variants={workspace.variants}
                   jobs={workspace.jobs}
+                  omnibusLedger={workspace.omnibusLedger}
                   currencyCode={workspace.currencyCode}
                   limits={workspace.limits}
                   monthlyVariantCount={workspace.monthlyVariantCount}
@@ -628,6 +687,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   loadedDraft={loadedDraft}
                   onApply={handlePriceApply}
                   onLoadJobConfig={handleLoadJobConfig}
+                  onOpenOmnibus={() => setTab('omnibus')}
                   onOpenPlans={() => setTab('plans')}
                 />
               )}
@@ -649,12 +709,14 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                 <FlashSalesView
                   variants={workspace.variants}
                   schedules={workspace.schedules}
+                  omnibusLedger={workspace.omnibusLedger}
                   currencyCode={workspace.currencyCode}
                   limits={workspace.limits}
                   mode={workspace.mode}
                   busy={busy}
                   onCreate={handleScheduleCreate}
                   onAction={handleScheduleAction}
+                  onOpenOmnibus={() => setTab('omnibus')}
                   onOpenPlans={() => setTab('plans')}
                 />
               )}
@@ -679,6 +741,19 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onCreate={handleCreateDiscount}
                   onAction={handleDiscountAction}
+                  onOpenPlans={() => setTab('plans')}
+                />
+              )}
+              {tab === 'omnibus' && (
+                <OmnibusComplianceView
+                  ledger={workspace.omnibusLedger}
+                  variants={workspace.variants}
+                  currencyCode={workspace.currencyCode}
+                  mode={workspace.mode}
+                  plan={workspace.plan}
+                  busy={busy}
+                  onCaptureBaseline={handleCaptureOmnibusBaseline}
+                  onSyncMetafields={handleSyncOmnibusMetafields}
                   onOpenPlans={() => setTab('plans')}
                 />
               )}

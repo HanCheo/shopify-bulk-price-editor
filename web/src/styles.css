@@ -536,3 +536,81 @@ html {
   flex-direction: column;
   gap: 3px;
 }
+
+/* EU Omnibus compliance summary strip (flat single-layer grid, zero nested cards) */
+.omnibus-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .omnibus-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .omnibus-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.omnibus-metric-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  min-width: 0;
+}
+
+.omnibus-metric-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #616161;
+  line-height: 1.3;
+}
+
+.omnibus-metric-figure {
+  font-size: 1.625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: #1a1a1a;
+}
+
+.omnibus-metric-figure--success {
+  color: #0c5132;
+}
+
+.omnibus-metric-figure--critical {
+  color: #c70a24;
+}
+
+.omnibus-metric-date {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #1a1a1a;
+  padding-block: 4px 2px;
+}
+
+.omnibus-metric-sub {
+  font-size: 0.75rem;
+  color: #616161;
+  line-height: 1.35;
+}
+
+.omnibus-search-slot {
+  width: 260px;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .omnibus-search-slot {
+    width: 100%;
+  }
+}
