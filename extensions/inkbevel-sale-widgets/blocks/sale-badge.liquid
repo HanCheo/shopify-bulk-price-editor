@@ -1,0 +1,175 @@
+{%- assign target_product = block.settings.product | default: product -%}
+{%- assign is_on_sale = false -%}
+{%- assign savings_percent = 0 -%}
+{%- assign formatted_savings = '' -%}
+
+{%- if target_product != blank -%}
+  {%- assign current_variant = target_product.selected_or_first_available_variant -%}
+  {%- if current_variant != blank -%}
+    {%- assign compare_price = current_variant.compare_at_price -%}
+    {%- assign active_price = current_variant.price -%}
+  {%- else -%}
+    {%- assign compare_price = target_product.compare_at_price -%}
+    {%- assign active_price = target_product.price -%}
+  {%- endif -%}
+
+  {%- if compare_price != blank and active_price != blank and compare_price > active_price and compare_price > 0 -%}
+    {%- assign is_on_sale = true -%}
+    {%- assign savings_amount = compare_price | minus: active_price -%}
+    {%- assign savings_percent = savings_amount | times: 100.0 | divided_by: compare_price | round -%}
+    {%- assign formatted_savings = savings_amount | money_without_trailing_zeros -%}
+  {%- endif -%}
+{%- endif -%}
+
+{%- assign show_preview = false -%}
+{%- if is_on_sale == false and request.design_mode -%}
+  {%- assign show_preview = true -%}
+  {%- assign savings_percent = 20 -%}
+  {%- assign formatted_savings = 2000 | money_without_trailing_zeros -%}
+{%- endif -%}
+
+{%- if is_on_sale or show_preview -%}
+  {%- case block.settings.format -%}
+    {%- when 'amount' -%}
+      {%- assign savings_text = 'sale_badge.save_amount' | t: amount: formatted_savings -%}
+    {%- when 'both' -%}
+      {%- if savings_percent >= 1 -%}
+        {%- assign savings_text = 'sale_badge.save_both' | t: percent: savings_percent, amount: formatted_savings -%}
+      {%- else -%}
+        {%- assign savings_text = 'sale_badge.save_amount' | t: amount: formatted_savings -%}
+      {%- endif -%}
+    {%- else -%}
+      {%- if savings_percent >= 1 -%}
+        {%- assign savings_text = 'sale_badge.save_percent' | t: percent: savings_percent -%}
+      {%- else -%}
+        {%- assign savings_text = 'sale_badge.save_amount' | t: amount: formatted_savings -%}
+      {%- endif -%}
+  {%- endcase -%}
+
+  {%- assign prefix_text = block.settings.label_prefix | strip -%}
+
+  <div
+    class="ibw-badge-wrap ibw-align--{{ block.settings.alignment }}"
+    style="--ibw-bg: {{ block.settings.bg_color }}; --ibw-fg: {{ block.settings.text_color }}; --ibw-radius: {{ block.settings.corner_radius }}px;"
+    {{ block.shopify_attributes }}
+  >
+    <span class="ibw-badge ibw-badge--{{ block.settings.style }}">
+      {%- if prefix_text != blank -%}
+        <span class="ibw-badge__prefix">{{ prefix_text | escape }}</span>
+        <span class="ibw-badge__sep" aria-hidden="true"></span>
+      {%- endif -%}
+      <span class="ibw-badge__savings">{{ savings_text }}</span>
+    </span>
+    {%- if show_preview -%}
+      <p class="ibw-editor-note">{{ 'sale_badge.editor_preview_note' | t }}</p>
+    {%- endif -%}
+  </div>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "t:blocks.sale_badge.name",
+  "target": "section",
+  "stylesheet": "inkbevel-widgets.css",
+  "settings": [
+    {
+      "type": "product",
+      "id": "product",
+      "label": "t:blocks.sale_badge.settings.product.label",
+      "info": "t:blocks.sale_badge.settings.product.info",
+      "autofill": true
+    },
+    {
+      "type": "select",
+      "id": "style",
+      "label": "t:blocks.sale_badge.settings.style.label",
+      "default": "pill",
+      "options": [
+        {
+          "value": "pill",
+          "label": "t:blocks.sale_badge.settings.style.options.pill"
+        },
+        {
+          "value": "tag",
+          "label": "t:blocks.sale_badge.settings.style.options.tag"
+        },
+        {
+          "value": "outline",
+          "label": "t:blocks.sale_badge.settings.style.options.outline"
+        }
+      ]
+    },
+    {
+      "type": "select",
+      "id": "format",
+      "label": "t:blocks.sale_badge.settings.format.label",
+      "default": "percent",
+      "options": [
+        {
+          "value": "percent",
+          "label": "t:blocks.sale_badge.settings.format.options.percent"
+        },
+        {
+          "value": "amount",
+          "label": "t:blocks.sale_badge.settings.format.options.amount"
+        },
+        {
+          "value": "both",
+          "label": "t:blocks.sale_badge.settings.format.options.both"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "id": "label_prefix",
+      "label": "t:blocks.sale_badge.settings.label_prefix.label",
+      "info": "t:blocks.sale_badge.settings.label_prefix.info"
+    },
+    {
+      "type": "color",
+      "id": "bg_color",
+      "label": "t:blocks.sale_badge.settings.bg_color.label",
+      "info": "t:blocks.sale_badge.settings.bg_color.info",
+      "default": "#114232"
+    },
+    {
+      "type": "color",
+      "id": "text_color",
+      "label": "t:blocks.sale_badge.settings.text_color.label",
+      "info": "t:blocks.sale_badge.settings.text_color.info",
+      "default": "#FAF8F4"
+    },
+    {
+      "type": "range",
+      "id": "corner_radius",
+      "label": "t:blocks.sale_badge.settings.corner_radius.label",
+      "info": "t:blocks.sale_badge.settings.corner_radius.info",
+      "min": 0,
+      "max": 24,
+      "step": 2,
+      "unit": "px",
+      "default": 6
+    },
+    {
+      "type": "select",
+      "id": "alignment",
+      "label": "t:blocks.sale_badge.settings.alignment.label",
+      "default": "left",
+      "options": [
+        {
+          "value": "left",
+          "label": "t:blocks.sale_badge.settings.alignment.options.left"
+        },
+        {
+          "value": "center",
+          "label": "t:blocks.sale_badge.settings.alignment.options.center"
+        },
+        {
+          "value": "right",
+          "label": "t:blocks.sale_badge.settings.alignment.options.right"
+        }
+      ]
+    }
+  ]
+}
+{% endschema %}

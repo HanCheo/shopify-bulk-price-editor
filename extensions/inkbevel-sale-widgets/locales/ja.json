@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "{{ percent }}% OFF",
+    "save_amount": "{{ amount }} お得",
+    "save_both": "{{ percent }}% OFF（{{ amount }} お得）",
+    "editor_preview_note": "プレビュー表示 — セール対象商品にのみ自動で表示されます。"
+  },
+  "countdown_timer": {
+    "default_headline": "セール終了まで",
+    "default_expired_message": "このセールは終了しました",
+    "days": "日",
+    "hours": "時間",
+    "minutes": "分",
+    "seconds": "秒",
+    "days_short": "日",
+    "hours_short": "時間",
+    "minutes_short": "分",
+    "seconds_short": "秒",
+    "editor_no_date": "ブロック設定でセール終了日時を入力してください（YYYY-MM-DD HH:MM）。",
+    "editor_invalid_date": "日付の形式が正しくありません。YYYY-MM-DD HH:MM の形式で入力してください（例: 2027-12-31 23:59）。",
+    "editor_expired_note": "終了日時を過ぎています。ストアに表示するには日時を更新してください。",
+    "editor_only_on_sale_note": "プレビュー表示 — セール対象商品にのみ自動で表示されます。"
+  }
+}

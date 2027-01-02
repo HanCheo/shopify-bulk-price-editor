@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "セールバッジ・割引表示",
+      "settings": {
+        "product": {
+          "label": "商品",
+          "info": "任意です。商品ページでは現在の商品が自動的に使用されます。"
+        },
+        "style": {
+          "label": "バッジスタイル",
+          "options": {
+            "pill": "ピル",
+            "tag": "ミニマルタグ",
+            "outline": "アウトライン"
+          }
+        },
+        "format": {
+          "label": "割引表示形式",
+          "options": {
+            "percent": "割引率（例: 20% OFF）",
+            "amount": "割引額（例: ¥1,000 お得）",
+            "both": "割引率と割引額（例: 20% OFF（¥1,000 お得））"
+          }
+        },
+        "label_prefix": {
+          "label": "先頭ラベル",
+          "info": "割引表示の前に付ける短いラベルです（例: セール、期間限定）。"
+        },
+        "bg_color": {
+          "label": "背景色",
+          "info": "アウトラインスタイルでは枠線と文字色にも使用されます。"
+        },
+        "text_color": {
+          "label": "文字色",
+          "info": "ピルおよびミニマルタグスタイルに適用されます。"
+        },
+        "corner_radius": {
+          "label": "角丸",
+          "info": "ミニマルタグおよびアウトラインスタイルに適用されます。"
+        },
+        "alignment": {
+          "label": "配置",
+          "options": {
+            "left": "左揃え",
+            "center": "中央揃え",
+            "right": "右揃え"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "セールカウントダウン",
+      "settings": {
+        "product": {
+          "label": "商品",
+          "info": "任意です。商品ページ以外で「割引商品のみ表示」を有効にする際に使用します。"
+        },
+        "headline": {
+          "label": "見出し",
+          "info": "空欄の場合はストア言語の既定文言（例: セール終了まで）が表示されます。"
+        },
+        "end_datetime": {
+          "label": "セール終了日時",
+          "info": "ストアの24時間表記で YYYY-MM-DD HH:MM を入力してください（例: 2027-12-31 23:59）。"
+        },
+        "only_on_sale": {
+          "label": "割引商品のみに表示",
+          "info": "割引前価格が販売価格より高い商品にのみ表示されます。"
+        },
+        "show_expired_message": {
+          "label": "終了後にメッセージを表示",
+          "info": "オフの場合、カウントダウン終了後にタイマーは自動で非表示になります。"
+        },
+        "expired_message": {
+          "label": "終了後メッセージ",
+          "info": "空欄の場合はストア言語の既定文言（例: このセールは終了しました）が表示されます。"
+        },
+        "size": {
+          "label": "サイズ",
+          "options": {
+            "standard": "標準",
+            "compact": "コンパクト"
+          }
+        },
+        "bg_color": {
+          "label": "背景色"
+        },
+        "border_color": {
+          "label": "枠線の色"
+        },
+        "text_color": {
+          "label": "文字色"
+        },
+        "accent_color": {
+          "label": "アクセント色",
+          "info": "カウントダウンの数字に使用される色です。"
+        },
+        "corner_radius": {
+          "label": "角丸"
+        },
+        "alignment": {
+          "label": "配置",
+          "options": {
+            "left": "左揃え",
+            "center": "中央揃え",
+            "right": "右揃え"
+          }
+        }
+      }
+    }
+  }
+}

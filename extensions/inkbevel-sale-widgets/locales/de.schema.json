@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Rabatt-Badge",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Optional. Verwendet auf Produktseiten automatisch das aktuelle Produkt."
+        },
+        "style": {
+          "label": "Badge-Stil",
+          "options": {
+            "pill": "Pille",
+            "tag": "Minimal-Tag",
+            "outline": "Umriss"
+          }
+        },
+        "format": {
+          "label": "Ersparnis-Format",
+          "options": {
+            "percent": "Prozentrabatt (z. B. 20% sparen)",
+            "amount": "Gesparter Betrag (z. B. 10 € sparen)",
+            "both": "Beides (z. B. 20% sparen (10 €))"
+          }
+        },
+        "label_prefix": {
+          "label": "Vorangestellter Text",
+          "info": "Optionales kurzes Label vor der Ersparnis (z. B. Sale, Zeitlich begrenzt)."
+        },
+        "bg_color": {
+          "label": "Hintergrundfarbe",
+          "info": "Wird beim Stil Umriss auch für Rahmen und Text verwendet."
+        },
+        "text_color": {
+          "label": "Textfarbe",
+          "info": "Wird bei den Stilen Pille und Minimal-Tag verwendet."
+        },
+        "corner_radius": {
+          "label": "Eckenradius",
+          "info": "Gilt für die Stile Minimal-Tag und Umriss."
+        },
+        "alignment": {
+          "label": "Ausrichtung",
+          "options": {
+            "left": "Links",
+            "center": "Zentriert",
+            "right": "Rechts"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Sale-Countdown",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Optional. Wird außerhalb von Produktseiten genutzt, wenn nur reduzierte Produkte aktiv ist."
+        },
+        "headline": {
+          "label": "Überschrift",
+          "info": "Leer lassen, um den Standardtext in der Shopsprache zu verwenden."
+        },
+        "end_datetime": {
+          "label": "Enddatum und Uhrzeit",
+          "info": "Format YYYY-MM-DD HH:MM im 24-Stunden-Format der Shop-Zeit (z. B. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Nur bei reduzierten Produkten anzeigen",
+          "info": "Wird nur angezeigt, wenn der Vergleichspreis höher als der Verkaufspreis ist."
+        },
+        "show_expired_message": {
+          "label": "Hinweis nach Ablauf anzeigen",
+          "info": "Wenn deaktiviert, wird der Timer nach Ablauf automatisch ausgeblendet."
+        },
+        "expired_message": {
+          "label": "Ablauf-Hinweis",
+          "info": "Leer lassen, um den Standardtext in der Shopsprache zu verwenden."
+        },
+        "size": {
+          "label": "Größe",
+          "options": {
+            "standard": "Standard",
+            "compact": "Kompakt"
+          }
+        },
+        "bg_color": {
+          "label": "Hintergrundfarbe"
+        },
+        "border_color": {
+          "label": "Rahmenfarbe"
+        },
+        "text_color": {
+          "label": "Textfarbe"
+        },
+        "accent_color": {
+          "label": "Akzentfarbe",
+          "info": "Farbe der Countdown-Ziffern."
+        },
+        "corner_radius": {
+          "label": "Eckenradius"
+        },
+        "alignment": {
+          "label": "Ausrichtung",
+          "options": {
+            "left": "Links",
+            "center": "Zentriert",
+            "right": "Rechts"
+          }
+        }
+      }
+    }
+  }
+}

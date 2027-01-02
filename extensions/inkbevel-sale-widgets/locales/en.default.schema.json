@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Sale Badge & Savings",
+      "settings": {
+        "product": {
+          "label": "Product",
+          "info": "Optional. Uses the current product automatically on product pages."
+        },
+        "style": {
+          "label": "Badge style",
+          "options": {
+            "pill": "Pill",
+            "tag": "Minimal tag",
+            "outline": "Outline"
+          }
+        },
+        "format": {
+          "label": "Savings format",
+          "options": {
+            "percent": "Percentage off (e.g. Save 20%)",
+            "amount": "Amount saved (e.g. Save $10)",
+            "both": "Both (e.g. Save 20% ($10))"
+          }
+        },
+        "label_prefix": {
+          "label": "Label prefix",
+          "info": "Optional short label shown before savings (e.g. Sale, Limited Offer)."
+        },
+        "bg_color": {
+          "label": "Background color",
+          "info": "Also used for the border and text in Outline style."
+        },
+        "text_color": {
+          "label": "Text color",
+          "info": "Used on Pill and Minimal tag styles."
+        },
+        "corner_radius": {
+          "label": "Corner radius",
+          "info": "Applies to Minimal tag and Outline styles."
+        },
+        "alignment": {
+          "label": "Alignment",
+          "options": {
+            "left": "Left",
+            "center": "Center",
+            "right": "Right"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Sale Countdown Timer",
+      "settings": {
+        "product": {
+          "label": "Product",
+          "info": "Optional. Used when 'Only show on discounted products' is enabled outside product pages."
+        },
+        "headline": {
+          "label": "Headline",
+          "info": "Leave blank to use your store language default (e.g. Sale ends in)."
+        },
+        "end_datetime": {
+          "label": "Sale end date & time",
+          "info": "Enter YYYY-MM-DD HH:MM in 24-hour store time (e.g. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Only show on discounted products",
+          "info": "Displays only when the product has a higher compare-at price."
+        },
+        "show_expired_message": {
+          "label": "Show message after sale ends",
+          "info": "When unchecked, the timer hides automatically once the countdown finishes."
+        },
+        "expired_message": {
+          "label": "Expired message",
+          "info": "Leave blank to use your store language default (e.g. This offer has ended)."
+        },
+        "size": {
+          "label": "Size",
+          "options": {
+            "standard": "Standard",
+            "compact": "Compact"
+          }
+        },
+        "bg_color": {
+          "label": "Background color"
+        },
+        "border_color": {
+          "label": "Border color"
+        },
+        "text_color": {
+          "label": "Text color"
+        },
+        "accent_color": {
+          "label": "Accent color",
+          "info": "Color for the countdown digits."
+        },
+        "corner_radius": {
+          "label": "Corner radius"
+        },
+        "alignment": {
+          "label": "Alignment",
+          "options": {
+            "left": "Left",
+            "center": "Center",
+            "right": "Right"
+          }
+        }
+      }
+    }
+  }
+}

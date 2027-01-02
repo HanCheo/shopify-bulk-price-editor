@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "할인 배지 및 절감액",
+      "settings": {
+        "product": {
+          "label": "상품",
+          "info": "선택 사항입니다. 상품 페이지에서는 현재 상품을 자동으로 사용합니다."
+        },
+        "style": {
+          "label": "배지 스타일",
+          "options": {
+            "pill": "필(둥근 캡슐)",
+            "tag": "미니멀 태그",
+            "outline": "아웃라인"
+          }
+        },
+        "format": {
+          "label": "할인 표시 형식",
+          "options": {
+            "percent": "할인율 (예: 20% 할인)",
+            "amount": "할인 금액 (예: ₩10,000 절약)",
+            "both": "할인율 + 금액 (예: 20% 할인 (₩10,000 절약))"
+          }
+        },
+        "label_prefix": {
+          "label": "앞 라벨 문구",
+          "info": "할인 정보 앞에 표시할 짧은 문구입니다 (예: 세일, 기간 한정)."
+        },
+        "bg_color": {
+          "label": "배경 색상",
+          "info": "아웃라인 스타일에서는 테두리와 글자 색상으로 사용됩니다."
+        },
+        "text_color": {
+          "label": "글자 색상",
+          "info": "필 및 미니멀 태그 스타일에 적용됩니다."
+        },
+        "corner_radius": {
+          "label": "모서리 둥글기",
+          "info": "미니멀 태그 및 아웃라인 스타일에 적용됩니다."
+        },
+        "alignment": {
+          "label": "정렬",
+          "options": {
+            "left": "왼쪽",
+            "center": "가운데",
+            "right": "오른쪽"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "할인 카운트다운 타이머",
+      "settings": {
+        "product": {
+          "label": "상품",
+          "info": "선택 사항입니다. 상품 페이지 밖에서 '할인 상품에만 표시'를 켤 때 사용됩니다."
+        },
+        "headline": {
+          "label": "제목 문구",
+          "info": "비워 두면 스토어 언어 기본 문구(예: 할인 종료까지)를 사용합니다."
+        },
+        "end_datetime": {
+          "label": "할인 종료 일시",
+          "info": "스토어 시간 기준 24시간 형식 YYYY-MM-DD HH:MM으로 입력하세요 (예: 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "할인 상품에만 표시",
+          "info": "비교 가격이 판매 가격보다 높은 상품에서만 표시됩니다."
+        },
+        "show_expired_message": {
+          "label": "종료 후 안내 문구 표시",
+          "info": "선택하지 않으면 카운트다운이 끝날 때 타이머가 자동으로 숨겨집니다."
+        },
+        "expired_message": {
+          "label": "종료 안내 문구",
+          "info": "비워 두면 스토어 언어 기본 문구(예: 이 행사는 종료되었습니다)를 사용합니다."
+        },
+        "size": {
+          "label": "크기",
+          "options": {
+            "standard": "기본",
+            "compact": "컴팩트"
+          }
+        },
+        "bg_color": {
+          "label": "배경 색상"
+        },
+        "border_color": {
+          "label": "테두리 색상"
+        },
+        "text_color": {
+          "label": "글자 색상"
+        },
+        "accent_color": {
+          "label": "강조 색상",
+          "info": "카운트다운 숫자에 적용되는 색상입니다."
+        },
+        "corner_radius": {
+          "label": "모서리 둥글기"
+        },
+        "alignment": {
+          "label": "정렬",
+          "options": {
+            "left": "왼쪽",
+            "center": "가운데",
+            "right": "오른쪽"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "{{ percent }}% 할인",
+    "save_amount": "{{ amount }} 절약",
+    "save_both": "{{ percent }}% 할인 ({{ amount }} 절약)",
+    "editor_preview_note": "미리보기 전용 — 할인 중인 상품에만 자동으로 표시됩니다."
+  },
+  "countdown_timer": {
+    "default_headline": "할인 종료까지",
+    "default_expired_message": "이 행사는 종료되었습니다",
+    "days": "일",
+    "hours": "시간",
+    "minutes": "분",
+    "seconds": "초",
+    "days_short": "일",
+    "hours_short": "시간",
+    "minutes_short": "분",
+    "seconds_short": "초",
+    "editor_no_date": "블록 설정에서 할인 종료 일시를 입력하세요 (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "날짜 형식이 올바르지 않습니다. YYYY-MM-DD HH:MM 형식으로 입력하세요 (예: 2027-12-31 23:59).",
+    "editor_expired_note": "종료 일시가 지났습니다. 스토어에 표시하려면 날짜를 업데이트하세요.",
+    "editor_only_on_sale_note": "미리보기 전용 — 할인 중인 상품에만 자동으로 표시됩니다."
+  }
+}

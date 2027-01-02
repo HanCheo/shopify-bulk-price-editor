@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Badge promotionnel",
+      "settings": {
+        "product": {
+          "label": "Produit",
+          "info": "Facultatif. Utilise automatiquement le produit affiché sur les fiches produit."
+        },
+        "style": {
+          "label": "Style du badge",
+          "options": {
+            "pill": "Pilule",
+            "tag": "Étiquette minimaliste",
+            "outline": "Contour"
+          }
+        },
+        "format": {
+          "label": "Format d'économie",
+          "options": {
+            "percent": "Pourcentage (ex. Économisez 20%)",
+            "amount": "Montant économisé (ex. Économisez 10 €)",
+            "both": "Les deux (ex. Économisez 20% (10 €))"
+          }
+        },
+        "label_prefix": {
+          "label": "Préfixe du badge",
+          "info": "Libellé court facultatif avant l'économie (ex. Promo, Offre limitée)."
+        },
+        "bg_color": {
+          "label": "Couleur d'arrière-plan",
+          "info": "Également utilisée pour la bordure et le texte en style Contour."
+        },
+        "text_color": {
+          "label": "Couleur du texte",
+          "info": "Utilisée pour les styles Pilule et Étiquette minimaliste."
+        },
+        "corner_radius": {
+          "label": "Rayon des angles",
+          "info": "S'applique aux styles Étiquette minimaliste et Contour."
+        },
+        "alignment": {
+          "label": "Alignement",
+          "options": {
+            "left": "Gauche",
+            "center": "Centré",
+            "right": "Droite"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Compte à rebours promo",
+      "settings": {
+        "product": {
+          "label": "Produit",
+          "info": "Facultatif. Utilisé si l'option produits remisés est active hors fiche produit."
+        },
+        "headline": {
+          "label": "Titre",
+          "info": "Laissez vide pour utiliser le texte par défaut dans la langue de la boutique."
+        },
+        "end_datetime": {
+          "label": "Date et heure de fin",
+          "info": "Saisissez YYYY-MM-DD HH:MM au format 24 h de la boutique (ex. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Afficher uniquement sur les produits remisés",
+          "info": "S'affiche uniquement lorsque le prix avant réduction est supérieur au prix actuel."
+        },
+        "show_expired_message": {
+          "label": "Afficher un message après la fin",
+          "info": "Si décoché, le compte à rebours se masque automatiquement une fois terminé."
+        },
+        "expired_message": {
+          "label": "Message de fin d'offre",
+          "info": "Laissez vide pour utiliser le texte par défaut dans la langue de la boutique."
+        },
+        "size": {
+          "label": "Taille",
+          "options": {
+            "standard": "Standard",
+            "compact": "Compact"
+          }
+        },
+        "bg_color": {
+          "label": "Couleur d'arrière-plan"
+        },
+        "border_color": {
+          "label": "Couleur de bordure"
+        },
+        "text_color": {
+          "label": "Couleur du texte"
+        },
+        "accent_color": {
+          "label": "Couleur d'accentuation",
+          "info": "Couleur des chiffres du compte à rebours."
+        },
+        "corner_radius": {
+          "label": "Rayon des angles"
+        },
+        "alignment": {
+          "label": "Alignement",
+          "options": {
+            "left": "Gauche",
+            "center": "Centré",
+            "right": "Droite"
+          }
+        }
+      }
+    }
+  }
+}
