@@ -44,11 +44,30 @@ const TIERS: TierSpec[] = [
     ],
     recommended: false,
     features: [
-      ['Unlimited live price & net-margin previews', '실시간 가격·순마진 미리보기 무제한'],
-      ['Up to 50 variants/job · 3 monthly edits', '작업당 최대 50개 옵션 · 월 3회 수정'],
-      ['1 rollback/mo · 1 snapshot (7-day retention)', '월 1회 복원 · 스냅샷 1개 (7일 보관)'],
-      ['Net-margin floor guardrail & bulk tag editor', '순마진 하한 가드레일 · 대량 태그 편집'],
-      ['Scheduled flash sales & auto discounts: Paid plans', '예약 타임세일·자동 할인: 유료 플랜 전용'],
+      [
+        'Unlimited live price, net-margin preview & margin audit scan',
+        '실시간 가격·순마진 미리보기 · 마진 감사 스캔 무제한',
+      ],
+      [
+        'Up to 50 variants/job · 3 monthly edits (price, CSV, catalog, inventory, tags)',
+        '작업당 최대 50개 옵션 · 월 3회 수정 (가격·CSV·카탈로그·재고·태그)',
+      ],
+      [
+        '1 active discount code with real-time margin safety check',
+        '기본 할인 코드 1개 + 실시간 마진 안전 점검',
+      ],
+      [
+        'Storefront sale badges & countdown timers (22 languages + custom text)',
+        '스토어프론트 세일 배지·카운트다운 위젯 (22개 언어 + 커스텀 문구)',
+      ],
+      [
+        '1 rollback/mo · 1 snapshot (7-day retention) · 22 admin languages',
+        '월 1회 복원 · 스냅샷 1개 (7일 보관) · 관리 화면 22개 언어',
+      ],
+      [
+        'Scheduled flash sales & automatic discounts: Paid plans',
+        '예약 타임세일·자동 할인·Buy X Get Y: 유료 플랜 전용',
+      ],
     ],
   },
   {
@@ -63,11 +82,27 @@ const TIERS: TierSpec[] = [
     ],
     recommended: false,
     features: [
-      ['Up to 2,000 variants/job · Unlimited monthly edits', '작업당 최대 2,000개 옵션 · 월 수정 무제한'],
-      ['Up to 10 active flash sales with auto-revert', '자동 복원 타임세일 최대 10개'],
-      ['Up to 10 automatic product discounts', '자동 상품 할인 최대 10개'],
-      ['10 snapshots · 30-day retention · Unlimited rollbacks', '스냅샷 10개 · 30일 보관 · 무제한 복원'],
-      ['Saved rule presets & net-margin guardrail', '규칙 프리셋 저장 · 순마진 가드레일'],
+      [
+        'Up to 2,000 variants/job · Unlimited monthly edits (price, CSV, catalog, inventory)',
+        '작업당 최대 2,000개 옵션 · 월 수정 무제한 (가격·CSV·카탈로그·재고)',
+      ],
+      ['Up to 10 scheduled flash sales with automatic revert', '자동 복원 타임세일 최대 10개'],
+      [
+        'Up to 10 automatic discounts, Buy X Get Y & discount codes',
+        '자동 할인·Buy X Get Y·할인 코드 최대 10개',
+      ],
+      [
+        '1-click safe floor pricing & automatic margin drift alerts',
+        '마진 감사 1클릭 안전가 적용 · 마진 이탈 자동 알림',
+      ],
+      [
+        'EU 30-day lowest-price storefront badge sync & saved rule presets',
+        'EU 30일 최저가 스토어프론트 배지 동기화 · 규칙 프리셋 저장',
+      ],
+      [
+        '10 snapshots · 30-day retention · Unlimited rollbacks · Sale widgets (22 languages)',
+        '스냅샷 10개 · 30일 보관 · 무제한 복원 · 세일 위젯 (22개 언어)',
+      ],
     ],
   },
   {
@@ -83,10 +118,20 @@ const TIERS: TierSpec[] = [
     recommended: true,
     features: [
       ['Up to 5,000 variants/job · Unlimited monthly edits', '작업당 최대 5,000개 옵션 · 월 수정 무제한'],
-      ['Up to 20 active flash sales with auto-revert', '자동 복원 타임세일 최대 20개'],
-      ['Up to 20 automatic product discounts', '자동 상품 할인 최대 20개'],
-      ['Weekly recurring schedules & new-product auto-sync', '매주 반복 예약 · 신규 상품 자동 반영'],
-      ['15 snapshots · 60-day retention · Unlimited rollbacks', '스냅샷 15개 · 60일 보관 · 무제한 복원'],
+      ['Up to 20 scheduled flash sales with automatic revert', '자동 복원 타임세일 최대 20개'],
+      [
+        'Up to 20 automatic discounts, Buy X Get Y & discount codes',
+        '자동 할인·Buy X Get Y·할인 코드 최대 20개',
+      ],
+      ['Weekly recurring schedules & automatic new-product sync', '매주 반복 예약 · 신규 상품 자동 반영'],
+      [
+        '1-click safe floor pricing, margin drift alerts & EU 30-day badge sync',
+        '1클릭 안전가 적용 · 마진 이탈 알림 · EU 30일 최저가 배지 동기화',
+      ],
+      [
+        '15 snapshots · 60-day retention · Unlimited rollbacks · Sale widgets (22 languages)',
+        '스냅샷 15개 · 60일 보관 · 무제한 복원 · 세일 위젯 (22개 언어)',
+      ],
     ],
   },
   {
@@ -102,10 +147,23 @@ const TIERS: TierSpec[] = [
     recommended: false,
     features: [
       ['Up to 15,000 variants/job · Unlimited monthly edits', '작업당 최대 15,000개 옵션 · 월 수정 무제한'],
-      ['Up to 50 flash sales · Unlimited auto discounts', '타임세일 최대 50개 · 자동 할인 무제한'],
-      ['Shopify Markets multi-currency price editor', 'Shopify Markets 다중 통화 가격 편집기'],
+      [
+        'Up to 50 flash sales · Unlimited automatic discounts & Buy X Get Y',
+        '타임세일 최대 50개 · 자동 할인·Buy X Get Y 무제한',
+      ],
+      [
+        'Shopify Markets multi-currency price editor & FX margin lock',
+        'Shopify Markets 다중 통화 가격 편집 · 환율 마진 락',
+      ],
       ['Bulk unit cost & net-margin editor', '원가·순마진 일괄 편집'],
-      ['25 snapshots · 90-day retention · Unlimited rollbacks', '스냅샷 25개 · 90일 보관 · 무제한 복원'],
+      [
+        'Weekly recurring schedules, new-product sync, drift alerts & EU 30-day badge sync',
+        '매주 반복 예약 · 신규 상품 자동 반영 · 마진 이탈 알림 · EU 30일 배지 동기화',
+      ],
+      [
+        '25 snapshots · 90-day retention · Unlimited rollbacks · Sale widgets (22 languages)',
+        '스냅샷 25개 · 90일 보관 · 무제한 복원 · 세일 위젯 (22개 언어)',
+      ],
     ],
   },
 ];
