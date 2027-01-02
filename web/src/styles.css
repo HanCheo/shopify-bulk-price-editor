@@ -1,24 +1,15 @@
-/* Modern Shopify Admin surface alignment on top of @shopify/polaris */
+/* Inkbevel Price — Polaris 2.0 Web Components layout & zero-CLS alignment */
 
-:root {
-  --p-color-bg: #ffffff;
-  --p-color-bg-surface: #ffffff;
-  --p-color-bg-surface-secondary: #f7f7f7;
-  --p-color-border: #ebebeb;
-  --p-color-border-secondary: #e3e3e3;
-  --p-color-input-border: #dcdcdc;
-  --p-color-input-border-hover: #b5b5b5;
-}
-
-html,
-body,
-#root {
-  background: #ffffff;
-  color: #1a1a1a;
+html {
+  scrollbar-gutter: stable;
 }
 
 :lang(ko) {
   word-break: keep-all;
+}
+
+.app-shell {
+  padding-bottom: var(--shopify-safe-area-inset-bottom, 84px);
 }
 
 .tabular {
@@ -26,233 +17,49 @@ body,
 }
 
 .mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .strike {
   text-decoration: line-through;
-  color: var(--p-color-text-subdued);
+  opacity: 0.65;
 }
 
-/* White canvas without forced viewport overflow */
-.polaris-app-shell {
-  box-sizing: border-box;
-  background: #ffffff;
-}
-
-.polaris-app-shell .Polaris-Page {
-  background: #ffffff;
-  padding-inline: 20px;
-}
-
-.polaris-app-shell .Polaris-Page-Header {
-  padding-block: 14px 10px;
-}
-
-.polaris-app-shell .Polaris-Header-Title {
-  font-size: 1.25rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-/* Single hairline elevation — remove heavy legacy Polaris 13 bevel drop shadows */
-.polaris-app-shell .Polaris-ShadowBevel {
-  --pc-shadow-bevel-box-shadow-xs: none;
-  box-shadow: none;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
-}
-
-/* Modern Shopify Admin pill buttons */
-.polaris-app-shell .Polaris-Button:not(.Polaris-Button--variantPlain):not(.Polaris-Button--variantMonochromePlain) {
-  border-radius: 9999px;
-  box-shadow: none;
-  background-image: none;
-}
-
-.polaris-app-shell .Polaris-Button--variantSecondary {
-  background: #ffffff;
-  border: 1px solid #e3e3e3;
-  color: #1a1a1a;
-}
-
-.polaris-app-shell .Polaris-Button--variantSecondary:hover:not(:disabled) {
-  background: #f7f7f7;
-  border-color: #d4d4d4;
-}
-
-.polaris-app-shell .Polaris-Button--variantPrimary {
-  background: #1a1a1a;
-  border: 1px solid #1a1a1a;
-  color: #ffffff;
-}
-
-.polaris-app-shell .Polaris-Button--variantPrimary:hover:not(:disabled) {
-  background: #303030;
-  border-color: #303030;
-}
-
-.polaris-app-shell .Polaris-Button--variantPrimary.Polaris-Button--toneCritical {
-  background: #c70a24;
-  border-color: #c70a24;
-}
-
-/* Keep segmented button groups cleanly connected inside pill caps */
-.polaris-app-shell .Polaris-ButtonGroup--variantSegmented .Polaris-ButtonGroup__Item .Polaris-Button {
-  border-radius: 0;
-}
-
-.polaris-app-shell .Polaris-ButtonGroup--variantSegmented .Polaris-ButtonGroup__Item:first-child .Polaris-Button {
-  border-radius: 9999px 0 0 9999px;
-}
-
-.polaris-app-shell .Polaris-ButtonGroup--variantSegmented .Polaris-ButtonGroup__Item:last-child .Polaris-Button {
-  border-radius: 0 9999px 9999px 0;
-}
-
-/* Modern pill badges */
-.polaris-app-shell .Polaris-Badge {
-  border-radius: 9999px;
-  font-weight: 500;
-}
-
-/* Crisp flat inputs */
-.polaris-app-shell .Polaris-TextField__Backdrop,
-.polaris-app-shell .Polaris-Select__Backdrop {
-  border-radius: 8px;
-  border-color: #dcdcdc;
-  box-shadow: none;
-}
-
-/* High-density Shopify Admin IndexTable */
-.polaris-app-shell .Polaris-IndexTable__TableHeading {
-  background: #f7f7f7;
-  color: #616161;
-  font-size: 0.75rem;
-  font-weight: 500;
-  padding-block: 8px;
-  border-bottom: 1px solid #ebebeb;
-}
-
-.polaris-app-shell .Polaris-IndexTable__TableCell {
-  padding-block: 6px;
-  border-bottom: 1px solid #f2f2f2;
-}
-
-.polaris-app-shell .Polaris-IndexTable__TableRow:hover {
-  background: #fafafa;
-}
-
-/* Unified full-width admin workspace surface */
-.admin-summary-strip {
+/* Standalone /demo/ navigation strip (hidden in embedded Shopify Admin) */
+.standalone-nav-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 16px;
-  background: #ffffff;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
+  padding-block: 4px 12px;
 }
 
-.admin-summary-metrics {
+.standalone-nav-tabs {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
-.admin-metric-item {
+.standalone-nav-meta {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-right: 24px;
-  border-right: 1px solid #f0f0f0;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.admin-metric-item:last-child {
-  border-right: none;
-  padding-right: 0;
-}
-
-.admin-metric-label {
-  font-size: 0.75rem;
-  color: #616161;
-  line-height: 1.25;
-}
-
-.admin-metric-value {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: #1a1a1a;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-
-.admin-surface {
-  background: #ffffff;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.admin-toolbar {
-  padding: 10px 14px;
-  background: #ffffff;
-  border-bottom: 1px solid #ebebeb;
-}
-
-.admin-command-strip {
-  padding: 8px 14px;
-  background: #fafafa;
-  border-bottom: 1px solid #ebebeb;
-}
-
-.admin-rule-ribbon {
-  padding: 10px 14px;
-  background: #fafafa;
-  border-bottom: 1px solid #ebebeb;
-}
-
-.admin-table-bar {
-  padding: 8px 14px;
-  background: #ffffff;
-  border-bottom: 1px solid #f0f0f0;
-}
-
+/* Two-column workspace layout: rule panel + preview/list main */
 .ink-split {
   display: grid;
-  grid-template-columns: 312px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
-.ink-split-panel {
-  background: #ffffff;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
-  padding: 14px;
-}
-
-.ink-split-panel .Polaris-FormLayout {
-  margin-top: 0;
-}
-
-.ink-split-panel .Polaris-FormLayout__Item {
-  margin-top: 10px;
-}
-
+.ink-split-panel,
 .ink-split-main {
-  background: #ffffff;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
-  overflow: hidden;
   min-width: 0;
-}
-
-.ink-split-main--padded {
-  padding: 14px;
 }
 
 @media (max-width: 960px) {
@@ -261,28 +68,308 @@ body,
   }
 }
 
-/* Plans tier grid — Apple HIG aligned headers, prices, dividers & bottom CTAs */
-.plans-tier-grid .Polaris-ShadowBevel {
-  height: 100%;
-}
-
-.plans-tier-grid .Polaris-ShadowBevel > .Polaris-Box {
-  height: 100%;
+/* Form helpers */
+.form-stack {
   display: flex;
   flex-direction: column;
+  gap: 12px;
 }
 
-.plans-card-inner {
-  flex: 1 1 auto;
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.filter-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 900px) {
+  .filter-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .filter-grid-4,
+  .form-grid-2,
+  .form-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Native Shopify Admin index table filter/header bar */
+.table-filters-bar {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.table-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.table-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.table-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.table-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+/* Fixed 36x36 product thumbnail frame (prevents CLS) */
+.product-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+
+.product-cell-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.product-thumb-frame {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 8px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f1f1f1;
+}
+
+.product-thumb-frame s-thumbnail {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+
+.product-thumb-fallback {
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+/* SearchableSelect combobox */
+.searchable-select-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.searchable-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  max-height: 240px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  padding: 4px;
+}
+
+.searchable-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.searchable-option:hover,
+.searchable-option--active,
+.searchable-option[aria-selected='true'] {
+  background: #f1f1f1;
+}
+
+.searchable-option[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.searchable-empty {
+  padding: 8px 10px;
+  font-size: 0.8125rem;
+  color: #616161;
+}
+
+.filter-active-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Native date/time inputs aligned with Polaris 2.0 input styling */
+.native-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.native-field-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #303030;
+  line-height: 1.3;
+}
+
+.native-field-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid #8a8a8a;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.native-field-input:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 1px;
+  border-color: #005bd3;
+}
+
+.native-field-error {
+  font-size: 0.75rem;
+  color: #c70a24;
+  line-height: 1.3;
+}
+
+/* Scrollable picker list (AutoDiscounts product selector) */
+.scroll-picker {
+  max-height: 168px;
+  overflow-y: auto;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #ffffff;
+}
+
+/* History / Schedule / Discount item list rows */
+.entity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.entity-row {
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 10px;
+  padding: 14px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.entity-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Plans tier grid — equal-height 4-column desktop grid with aligned CTAs */
+.plans-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
+  align-items: stretch;
+}
+
+@media (max-width: 1080px) {
+  .plans-tier-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .plans-tier-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.plans-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: #ffffff;
+  padding: 18px;
+  gap: 14px;
+}
+
+.plans-card--recommended {
+  background: #f7f7f7;
+  border-color: rgba(0, 0, 0, 0.22);
 }
 
 .plans-card-header {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
+  gap: 6px;
+  min-height: 50px;
 }
 
 .plans-card-price {
@@ -290,14 +377,23 @@ body,
   flex-direction: column;
   justify-content: flex-start;
   gap: 4px;
+  min-height: 56px;
   font-variant-numeric: tabular-nums;
+}
+
+.plans-price-figure {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: #1a1a1a;
 }
 
 .plans-card-body {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .plans-card-footer {
@@ -305,23 +401,26 @@ body,
   padding-top: 8px;
 }
 
-.plans-card-footer .Polaris-Button {
-  min-height: 36px;
+/* Height-matched loading skeleton (prevents embedded loading-completion CLS) */
+.skeleton-bar {
+  height: 12px;
+  border-radius: 6px;
+  background: #e9e9e9;
 }
 
-.plans-tier-grid .Polaris-Button:focus-visible,
-.ink-rollback-actions .Polaris-Button:focus-visible,
-.ink-rollback-lock-banner .Polaris-Button:focus-visible {
-  outline: 2px solid #005bd3;
-  outline-offset: 2px;
+.skeleton-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #e9e9e9;
+  flex: 0 0 36px;
 }
 
-@media (min-width: 640px) {
-  .plans-card-header {
-    min-height: 52px;
-  }
-
-  .plans-card-price {
-    min-height: 56px;
-  }
+.skeleton-table-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
 }

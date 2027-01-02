@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS price_jobs (
   has_snapshot BOOLEAN NOT NULL DEFAULT TRUE,
   snapshot_count INTEGER NOT NULL DEFAULT 0,
   market_meta JSONB,
+  config_json JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   reverted_at TIMESTAMPTZ
 );
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS price_jobs (
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS has_snapshot BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS snapshot_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS market_meta JSONB;
+ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS config_json JSONB;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS revert_lease_token TEXT;
 ALTER TABLE price_jobs ADD COLUMN IF NOT EXISTS revert_lease_until TIMESTAMPTZ;
 ALTER TABLE price_jobs DROP CONSTRAINT IF EXISTS price_jobs_kind_check;

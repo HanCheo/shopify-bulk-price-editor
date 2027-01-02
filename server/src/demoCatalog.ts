@@ -1,4 +1,50 @@
-import type { AutoDiscount, MarketCatalogInfo, ProductVariant } from './types.js';
+import type { AutoDiscount, MarketCatalogInfo, PriceJob, ProductVariant } from './types.js';
+
+const THUMB_PALETTES: ReadonlyArray<readonly [bg: string, fg: string, accent: string]> = [
+  ['#eef2f6', '#334155', '#cbd5e1'],
+  ['#f2f4ec', '#3f4f3c', '#d5dec8'],
+  ['#f6f1eb', '#5c4636', '#e4d5c7'],
+  ['#eff3f7', '#30475e', '#cad7e3'],
+  ['#f5f2f7', '#4b3f5c', '#ddd5e6'],
+  ['#f4f3ef', '#4a473f', '#dedbd2'],
+];
+
+function demoThumbDataUri(productType: string, seedIndex: number): string {
+  const [bg, fg, accent] = THUMB_PALETTES[seedIndex % THUMB_PALETTES.length];
+  let glyph: string;
+  switch (productType) {
+    case 'Knitwear':
+    case 'Fleece':
+    case 'Shirting':
+    case 'Tops':
+      glyph = `<path d="M30 34l10-8h16l10 8-5 12-7-4v28H42V42l-7 4-5-12z" fill="${accent}" stroke="${fg}" stroke-width="2.2" stroke-linejoin="round"/><path d="M42 26a6 6 0 0 0 12 0" fill="none" stroke="${fg}" stroke-width="2.2"/>`;
+      break;
+    case 'Outerwear':
+      glyph = `<path d="M28 34l11-9h18l11 9-5 14-7-3v25H40V45l-7 3-5-14z" fill="${accent}" stroke="${fg}" stroke-width="2.2" stroke-linejoin="round"/><line x1="48" y1="25" x2="48" y2="70" stroke="${fg}" stroke-width="2"/>`;
+      break;
+    case 'Denim':
+    case 'Bottoms':
+      glyph = `<path d="M35 26h26l3 44H52l-4-24-4 24H32l3-44z" fill="${accent}" stroke="${fg}" stroke-width="2.2" stroke-linejoin="round"/><line x1="35" y1="33" x2="61" y2="33" stroke="${fg}" stroke-width="2"/>`;
+      break;
+    case 'Bags':
+      glyph = `<rect x="28" y="38" width="40" height="29" rx="5" fill="${accent}" stroke="${fg}" stroke-width="2.2"/><path d="M39 38v-5a9 9 0 0 1 18 0v5" fill="none" stroke="${fg}" stroke-width="2.2"/>`;
+      break;
+    case 'Footwear':
+      glyph = `<path d="M25 56c0-5 4-9 9-9h6l8-13 9 9c5 4 13 5 15 11v8H25v-6z" fill="${accent}" stroke="${fg}" stroke-width="2.2" stroke-linejoin="round"/><line x1="25" y1="62" x2="72" y2="62" stroke="${fg}" stroke-width="2.2"/>`;
+      break;
+    case 'Home':
+      glyph = `<path d="M32 42h28v18a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8V42z" fill="${accent}" stroke="${fg}" stroke-width="2.2"/><path d="M60 46h6a5 5 0 0 1 0 10h-6" fill="none" stroke="${fg}" stroke-width="2.2"/><line x1="28" y1="68" x2="64" y2="68" stroke="${fg}" stroke-width="2.2" stroke-linecap="round"/>`;
+      break;
+    case 'Gear':
+      glyph = `<rect x="38" y="30" width="20" height="40" rx="6" fill="${accent}" stroke="${fg}" stroke-width="2.2"/><rect x="42" y="23" width="12" height="7" rx="2" fill="${fg}"/>`;
+      break;
+    default:
+      glyph = `<circle cx="48" cy="48" r="19" fill="${accent}" stroke="${fg}" stroke-width="2.2"/><circle cx="48" cy="48" r="7" fill="${bg}" stroke="${fg}" stroke-width="2"/>`;
+      break;
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="14" fill="${bg}"/>${glyph}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
 
 export function createDemoCatalog(): ProductVariant[] {
   const seeds: Array<[string, string, string, string[], string[], number, number | null, number, string[]]> = [
@@ -22,6 +68,7 @@ export function createDemoCatalog(): ProductVariant[] {
   const out: ProductVariant[] = [];
   seeds.forEach(([title, vendor, productType, collections, tags, price, compareAtPrice, unitCost, variants], pIdx) => {
     const productId = `gid://shopify/Product/${1000 + pIdx}`;
+    const imageUrl = demoThumbDataUri(productType, pIdx);
     variants.forEach((variantTitle, vIdx) => {
       const id = `gid://shopify/ProductVariant/${5000 + pIdx * 10 + vIdx}`;
       out.push({
@@ -39,6 +86,7 @@ export function createDemoCatalog(): ProductVariant[] {
         unitCost,
         status: pIdx % 7 === 6 ? 'DRAFT' : 'ACTIVE',
         inventoryQuantity: pIdx === 4 && vIdx === 1 ? 0 : ((pIdx * 7 + vIdx * 13) % 45) + 3,
+        imageUrl,
       });
     });
   });
@@ -97,6 +145,116 @@ export function createDemoMarkets(): MarketCatalogInfo[] {
       fixedPrices: {},
     },
   ];
+}
+
+export function createDemoJobs(
+  shop: string,
+  variants: ProductVariant[],
+): PriceJob[] {
+  const now = Date.now();
+  const winterTargets = variants.filter((v) => v.collections.includes('Winter')).slice(0, 6);
+  const bestsellerTargets = variants
+    .filter((v) => v.collections.includes('Best Sellers'))
+    .slice(0, 5);
+
+  const winterSnapshots = winterTargets.map((v) => {
+    const prevPrice = Number((v.price / 0.85).toFixed(2));
+    return {
+      productId: v.productId,
+      variantId: v.id,
+      productTitle: v.productTitle,
+      variantTitle: v.variantTitle,
+      prevPrice,
+      newPrice: v.price,
+      prevCompareAt: null,
+      newCompareAt: prevPrice,
+      prevCost: v.unitCost,
+      newCost: v.unitCost,
+      prevTags: [...v.tags],
+      newTags: [...v.tags],
+      guardrail: 'none' as const,
+    };
+  });
+
+  const tagSnapshots = bestsellerTargets.map((v) => {
+    const prevTags = v.tags.filter((t) => t !== 'seasonal-promo');
+    const newTags = prevTags.includes('seasonal-promo')
+      ? prevTags
+      : [...prevTags, 'seasonal-promo'];
+    return {
+      productId: v.productId,
+      variantId: v.id,
+      productTitle: v.productTitle,
+      variantTitle: v.variantTitle,
+      prevPrice: v.price,
+      newPrice: v.price,
+      prevCompareAt: v.compareAtPrice,
+      newCompareAt: v.compareAtPrice,
+      prevCost: v.unitCost,
+      newCost: v.unitCost,
+      prevTags,
+      newTags,
+    };
+  });
+
+  const jobs: PriceJob[] = [];
+  if (winterSnapshots.length > 0) {
+    jobs.push({
+      id: 'job_demo_winter_15',
+      shop,
+      kind: 'price',
+      title: 'Winter Collection -15% (.99 · 25% floor)',
+      ruleSummary: '-15% · Move price -> Compare-at · .99 · Min 25% margin (clamp)',
+      status: 'applied',
+      affectedCount: winterSnapshots.length,
+      hasSnapshot: true,
+      snapshotCount: winterSnapshots.length,
+      createdAt: new Date(now - 6 * 3_600_000).toISOString(),
+      revertedAt: null,
+      config: {
+        filter: { collection: 'Winter' },
+        rule: {
+          op: 'decrease_pct',
+          value: 15,
+          compareAtMode: 'move_current',
+          compareAtPct: 25,
+          rounding: '99',
+          marginFloorPct: 25,
+          marginFloorMode: 'clamp',
+          unitCostOp: 'keep',
+          unitCostValue: 0,
+        },
+      },
+      snapshots: winterSnapshots,
+    });
+  }
+  if (tagSnapshots.length > 0) {
+    jobs.push({
+      id: 'job_demo_tags_bestseller',
+      shop,
+      kind: 'tags',
+      title: 'Tag Best Sellers: seasonal-promo',
+      ruleSummary: 'Add tags: seasonal-promo',
+      status: 'applied',
+      affectedCount: tagSnapshots.length,
+      hasSnapshot: true,
+      snapshotCount: tagSnapshots.length,
+      createdAt: new Date(now - 26 * 3_600_000).toISOString(),
+      revertedAt: null,
+      config: {
+        filter: { collection: 'Best Sellers' },
+        tagRule: {
+          op: 'add',
+          tags: ['seasonal-promo'],
+          tagsInput: 'seasonal-promo',
+          replaceFrom: '',
+          replaceTo: '',
+        },
+      },
+      snapshots: tagSnapshots,
+    });
+  }
+  return jobs;
 }
 
 export function createDemoDiscounts(): AutoDiscount[] {

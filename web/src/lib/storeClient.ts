@@ -1,6 +1,7 @@
 import {
   createSandboxCatalog,
   createSeedDiscounts,
+  createSeedJobs,
   createSeedMarkets,
   createSeedSchedules,
 } from '../data/sandboxCatalog';
@@ -10,6 +11,7 @@ import {
   computePriceChange,
   computeTagChange,
   filterVariants,
+  getFilterCollections,
   summarizeAutoDiscount,
   summarizeFilter,
   summarizeMarketPriceRule,
@@ -22,12 +24,14 @@ import type {
   BillingTier,
   CreateAutoDiscountInput,
   FilterSpec,
+  JobRuleConfig,
   MarketCatalogInfo,
   MarketPriceRule,
   PlanKey,
   PlanLimits,
   PriceJob,
   PriceRule,
+  ProductHistoryEntry,
   ProductVariant,
   ScheduledSale,
   TagRule,
@@ -197,6 +201,18 @@ function getShopParam(): string {
   return params.get('shop') || 'demo-sandbox.myshopify.com';
 }
 
+function hydrateSandboxImages(variants: ProductVariant[]): ProductVariant[] {
+  if (variants.every((v) => v.imageUrl)) return variants;
+  const fresh = createSandboxCatalog();
+  const byId = new Map(fresh.map((v) => [v.id, v.imageUrl ?? null]));
+  const byProduct = new Map(fresh.map((v) => [v.productId, v.imageUrl ?? null]));
+  return variants.map((v) =>
+    v.imageUrl
+      ? v
+      : { ...v, imageUrl: byId.get(v.id) ?? byProduct.get(v.productId) ?? null },
+  );
+}
+
 function loadSandbox(): SandboxState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -204,6 +220,7 @@ function loadSandbox(): SandboxState {
       const parsed = JSON.parse(raw) as SandboxState;
       return {
         ...parsed,
+        variants: hydrateSandboxImages(parsed.variants ?? createSandboxCatalog()),
         jobs: (parsed.jobs ?? []).map(normalizeJob),
         markets: parsed.markets ?? createSeedMarkets(),
         discounts: parsed.discounts ?? createSeedDiscounts(),
@@ -215,9 +232,10 @@ function loadSandbox(): SandboxState {
   } catch {
     // ignore corrupted local storage and re-seed cleanly
   }
+  const initialVariants = createSandboxCatalog();
   const initial: SandboxState = {
-    variants: createSandboxCatalog(),
-    jobs: [],
+    variants: initialVariants,
+    jobs: createSeedJobs(initialVariants),
     schedules: createSeedSchedules(),
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
@@ -326,6 +344,33 @@ async function refreshWorkspace(
   return next;
 }
 
+function buildSandboxWorkspace(shop: string): WorkspaceSnapshot {
+  const sb = loadSandbox();
+  const plan = sb.plan ?? getPlanParam() ?? 'free';
+  const month = currentUsageMonth();
+  const monthlyRevertCount =
+    sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
+  return {
+    mode: 'sandbox',
+    shop,
+    currencyCode: 'USD',
+    variants: sb.variants,
+    jobs: sb.jobs,
+    schedules: sb.schedules,
+    markets: sb.markets ?? createSeedMarkets(),
+    discounts: sb.discounts ?? createSeedDiscounts(),
+    plan,
+    limits: sandboxLimitsForPlan(plan),
+    monthlyVariantCount: 0,
+    monthlyRevertCount,
+  };
+}
+
+export function loadInitialSandboxWorkspace(): WorkspaceSnapshot | null {
+  if (typeof window === 'undefined' || canUseBackend()) return null;
+  return buildSandboxWorkspace(getShopParam());
+}
+
 export function getBillingReturnParams(): { plan: string | null; chargeId: string | null } {
   if (typeof window === 'undefined') return { plan: null, chargeId: null };
   const params = new URLSearchParams(window.location.search);
@@ -410,25 +455,7 @@ export async function loadWorkspace(options?: {
     }
   }
 
-  const sb = loadSandbox();
-  const plan = sb.plan ?? getPlanParam() ?? 'free';
-  const month = currentUsageMonth();
-  const monthlyRevertCount =
-    sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
-  return {
-    mode: 'sandbox',
-    shop,
-    currencyCode: 'USD',
-    variants: sb.variants,
-    jobs: sb.jobs,
-    schedules: sb.schedules,
-    markets: sb.markets ?? createSeedMarkets(),
-    discounts: sb.discounts ?? createSeedDiscounts(),
-    plan,
-    limits: sandboxLimitsForPlan(plan),
-    monthlyVariantCount: 0,
-    monthlyRevertCount,
-  };
+  return buildSandboxWorkspace(shop);
 }
 
 export async function fetchJobDetail(
@@ -481,9 +508,10 @@ export function switchSandboxPlan(plan: PlanKey): WorkspaceSnapshot {
 }
 
 export function resetSandboxState(): WorkspaceSnapshot {
+  const freshVariants = createSandboxCatalog();
   const fresh: SandboxState = {
-    variants: createSandboxCatalog(),
-    jobs: [],
+    variants: freshVariants,
+    jobs: createSeedJobs(freshVariants),
     schedules: createSeedSchedules(),
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
@@ -508,11 +536,108 @@ export function resetSandboxState(): WorkspaceSnapshot {
   };
 }
 
+function sanitizeFilterConfig(filter?: FilterSpec): Partial<FilterSpec> | undefined {
+  if (!filter) return undefined;
+  const out: Partial<FilterSpec> = {};
+  if (filter.search) out.search = filter.search;
+  const activeCollections = getFilterCollections(filter);
+  if (activeCollections.length > 0) {
+    out.collections = activeCollections;
+    if (activeCollections.length === 1) out.collection = activeCollections[0];
+  }
+  if (filter.vendor) out.vendor = filter.vendor;
+  if (filter.productType) out.productType = filter.productType;
+  if (filter.status) out.status = filter.status;
+  if (filter.tag) out.tag = filter.tag;
+  if (filter.tags.length > 0) out.tags = [...filter.tags];
+  if (filter.tagMatchMode !== 'any') out.tagMatchMode = filter.tagMatchMode;
+  if (filter.excludeTag) out.excludeTag = filter.excludeTag;
+  if (filter.minPrice) out.minPrice = filter.minPrice;
+  if (filter.maxPrice) out.maxPrice = filter.maxPrice;
+  if (filter.minInventory) out.minInventory = filter.minInventory;
+  if (filter.maxInventory) out.maxInventory = filter.maxInventory;
+  if (filter.minMarginPct) out.minMarginPct = filter.minMarginPct;
+  if (filter.maxMarginPct) out.maxMarginPct = filter.maxMarginPct;
+  if (filter.hasCompareAt) out.hasCompareAt = filter.hasCompareAt;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export async function fetchProductHistory(options: {
+  productId?: string;
+  q?: string;
+  limit?: number;
+} = {}): Promise<{ entries: ProductHistoryEntry[]; scannedJobs: number; truncated: boolean }> {
+  const shop = getShopParam();
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 60)), 100);
+
+  if (shouldUseBackend()) {
+    const params = new URLSearchParams({ shop, limit: String(limit) });
+    if (options.productId) params.set('productId', options.productId);
+    if (options.q) params.set('q', options.q);
+    const res = await apiFetch(`/api/jobs/product-history?${params.toString()}`);
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as {
+      entries: ProductHistoryEntry[];
+      scannedJobs: number;
+      truncated: boolean;
+    };
+  }
+
+  const sb = loadSandbox();
+  const productIdFilter = options.productId?.trim() || '';
+  const query = options.q?.trim().toLowerCase() || '';
+  const jobs = sb.jobs.filter((j) => j.hasSnapshot && j.snapshots.length > 0).slice(0, 25);
+  const entries: ProductHistoryEntry[] = [];
+  let truncated = false;
+
+  for (const job of jobs) {
+    for (const s of job.snapshots) {
+      if (productIdFilter && s.productId !== productIdFilter) continue;
+      if (query) {
+        const hay = `${s.productTitle} ${s.variantTitle} ${s.productId} ${s.variantId} ${job.title}`.toLowerCase();
+        if (!hay.includes(query)) continue;
+      }
+      entries.push({
+        jobId: job.id,
+        jobTitle: job.title,
+        jobKind: job.kind,
+        jobStatus: job.status,
+        ruleSummary: job.ruleSummary,
+        createdAt: job.createdAt,
+        revertedAt: job.revertedAt,
+        currencyCode: job.marketMeta?.currencyCode,
+        hasConfig: Boolean(job.config),
+        ...(job.config ? { config: job.config } : {}),
+        productId: s.productId,
+        variantId: s.variantId,
+        productTitle: s.productTitle,
+        variantTitle: s.variantTitle,
+        prevPrice: s.prevPrice,
+        newPrice: s.newPrice,
+        prevCompareAt: s.prevCompareAt,
+        newCompareAt: s.newCompareAt,
+        prevCost: s.prevCost,
+        newCost: s.newCost,
+        prevTags: s.prevTags,
+        newTags: s.newTags,
+        ...(s.guardrail ? { guardrail: s.guardrail } : {}),
+      });
+      if (entries.length >= limit) {
+        truncated = true;
+        return { entries, scannedJobs: jobs.length, truncated };
+      }
+    }
+  }
+
+  return { entries, scannedJobs: jobs.length, truncated };
+}
+
 export async function runBulkPriceEdit(
   params: {
     title: string;
     targets: ProductVariant[];
     rule: PriceRule;
+    configFilter?: FilterSpec;
   },
   current?: WorkspaceSnapshot | null,
 ): Promise<WorkspaceSnapshot> {
@@ -526,6 +651,7 @@ export async function runBulkPriceEdit(
         shop,
         title: params.title,
         filter: { variantIds: params.targets.map((v) => v.id) },
+        configFilter: params.configFilter,
         rule: params.rule,
       }),
     });
@@ -541,6 +667,11 @@ export async function runBulkPriceEdit(
     const s = byId.get(v.id);
     return s ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost } : v;
   });
+  const savedFilter = sanitizeFilterConfig(params.configFilter);
+  const config: JobRuleConfig = {
+    ...(savedFilter ? { filter: savedFilter } : {}),
+    rule: { ...params.rule },
+  };
   const job: PriceJob = {
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'price',
@@ -552,6 +683,7 @@ export async function runBulkPriceEdit(
     snapshotCount: snapshots.length,
     createdAt: new Date().toISOString(),
     revertedAt: null,
+    config,
     snapshots,
   };
   sb.jobs.unshift(job);
@@ -564,6 +696,7 @@ export async function runBulkTagEdit(
     title: string;
     targets: ProductVariant[];
     rule: TagRule;
+    configFilter?: FilterSpec;
   },
   current?: WorkspaceSnapshot | null,
 ): Promise<WorkspaceSnapshot> {
@@ -581,6 +714,7 @@ export async function runBulkTagEdit(
         shop,
         title: params.title,
         filter: { variantIds: params.targets.map((v) => v.id) },
+        configFilter: params.configFilter,
         rule: {
           op: params.rule.op,
           tags,
@@ -600,6 +734,20 @@ export async function runBulkTagEdit(
     const s = byId.get(v.id);
     return s ? { ...v, tags: s.newTags } : v;
   });
+  const savedFilter = sanitizeFilterConfig(params.configFilter);
+  const config: JobRuleConfig = {
+    ...(savedFilter ? { filter: savedFilter } : {}),
+    tagRule: {
+      op: params.rule.op,
+      tags: params.rule.tagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean),
+      tagsInput: params.rule.tagsInput,
+      replaceFrom: params.rule.replaceFrom,
+      replaceTo: params.rule.replaceTo,
+    },
+  };
   const job: PriceJob = {
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'tags',
@@ -611,6 +759,7 @@ export async function runBulkTagEdit(
     snapshotCount: snapshots.length,
     createdAt: new Date().toISOString(),
     revertedAt: null,
+    config,
     snapshots,
   };
   sb.jobs.unshift(job);

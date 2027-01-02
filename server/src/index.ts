@@ -19,6 +19,7 @@ import {
   getActiveWeeklyWindowKey,
   getCatalogForShop,
   getMarketsForShop,
+  getProductHistoryForShop,
   isPlanEnforced,
   revertJob,
   revertScheduledSale,
@@ -951,6 +952,20 @@ app.get('/api/jobs', requireEmbeddedSession, async (_req, res) => {
   res.json({ jobs });
 });
 
+app.get('/api/jobs/product-history', requireEmbeddedSession, async (req, res) => {
+  const shop = res.locals.shop as string;
+  const productId = typeof req.query.productId === 'string' ? req.query.productId : undefined;
+  const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+  const rawLimit = Number(req.query.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 100) : 60;
+  try {
+    const result = await getProductHistoryForShop(store, shop, { productId, q, limit });
+    res.json(result);
+  } catch (err) {
+    res.status(errorStatus(err)).json({ error: (err as Error).message });
+  }
+});
+
 app.get('/api/jobs/:id', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const jobId = String(req.params.id ?? '');
@@ -972,9 +987,10 @@ app.get('/api/jobs/:id', requireEmbeddedSession, async (req, res) => {
 app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const { title, filter, rule } = req.body as {
+  const { title, filter, configFilter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
+    configFilter?: FilterSpec;
     rule: PriceRule;
   };
   const ruleError = validatePriceRule(rule);
@@ -988,6 +1004,7 @@ app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
       title: title?.trim() || 'Bulk Price Update',
       kind: 'price',
       filter: filter ?? {},
+      configFilter,
       rule,
       sessionToken,
     });
@@ -1000,9 +1017,10 @@ app.post('/api/jobs/price', requireEmbeddedSession, async (req, res) => {
 app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
   const shop = res.locals.shop as string;
   const sessionToken = res.locals.sessionToken as string | undefined;
-  const { title, filter, rule } = req.body as {
+  const { title, filter, configFilter, rule } = req.body as {
     title?: string;
     filter: FilterSpec;
+    configFilter?: FilterSpec;
     rule: unknown;
   };
   const { normalized: normalizedRule, error: ruleError } = parseTagRule(rule);
@@ -1015,6 +1033,7 @@ app.post('/api/jobs/tags', requireEmbeddedSession, async (req, res) => {
       shop,
       title: title?.trim() || 'Bulk Tag Update',
       filter: filter ?? {},
+      configFilter,
       rule: normalizedRule,
       sessionToken,
     });
@@ -1547,8 +1566,11 @@ if (fs.existsSync(webDist)) {
   const appBridgeHead = apiKey
     ? `<meta name="shopify-api-key" content="${escapeHtmlAttr(apiKey)}" />\n    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>\n    `
     : '';
+  const polarisScriptPattern = /<script\s+src="https:\/\/cdn\.shopify\.com\/shopifycloud\/polaris-2\.js"><\/script>/i;
   const renderedIndexHtml = appBridgeHead
-    ? rawIndexHtml.replace(/<head>/i, `<head>\n    ${appBridgeHead}`)
+    ? polarisScriptPattern.test(rawIndexHtml)
+      ? rawIndexHtml.replace(polarisScriptPattern, (match) => `${appBridgeHead}${match}`)
+      : rawIndexHtml.replace(/<head>/i, `<head>\n    ${appBridgeHead}`)
     : rawIndexHtml;
 
   app.use('/assets', express.static(path.join(webDist, 'assets'), { maxAge: '1y', immutable: true }));
@@ -1560,10 +1582,19 @@ if (fs.existsSync(webDist)) {
       return;
     }
     const shop = typeof req.query.shop === 'string' ? req.query.shop.trim().toLowerCase() : '';
-    const csp =
+    const frameAncestors =
       shop && isValidShopDomain(shop)
         ? `frame-ancestors https://${shop} https://admin.shopify.com;`
         : "frame-ancestors 'none';";
+    const csp = [
+      "default-src 'self';",
+      "script-src 'self' https://cdn.shopify.com;",
+      "style-src 'self' 'unsafe-inline' https://cdn.shopify.com;",
+      "font-src 'self' data: https://cdn.shopify.com;",
+      "img-src 'self' data: blob: https://cdn.shopify.com https://*.shopify.com https://*.shopifycdn.com;",
+      "connect-src 'self' https://cdn.shopify.com https://*.myshopify.com https://monorail-edge.shopifysvc.com;",
+      frameAncestors,
+    ].join(' ');
     res.setHeader('Content-Security-Policy', csp);
     res.setHeader('Cache-Control', 'no-cache');
     res.status(200).type('html').send(renderedIndexHtml);

@@ -1,21 +1,4 @@
-import { useMemo, useState } from 'react';
-import {
-  Badge,
-  Banner,
-  BlockStack,
-  Box,
-  Button,
-  Checkbox,
-  Divider,
-  FormLayout,
-  IndexTable,
-  InlineGrid,
-  InlineStack,
-  Select,
-  Text,
-  TextField,
-} from '@shopify/polaris';
-import { AlertTriangleIcon, CheckIcon, HashtagIcon, ShieldCheckMarkIcon } from '@shopify/polaris-icons';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../lib/i18n';
 import {
   calcMarginPct,
@@ -24,28 +7,63 @@ import {
   filterVariants,
   formatMoney,
   getCharmRoundingOptions,
+  getFilterCollections,
   hasNetCosts,
   isZeroDecimalCurrency,
   summarizeFilter,
   summarizePriceRule,
   summarizeTagRule,
 } from '../lib/priceEngine';
-import type { ParsedCommand, UserPricePreset } from '../lib/commandParser';
-import type { FilterSpec, PlanLimits, PriceRule, ProductVariant, TagRule } from '../types';
-import { CommandBar } from './CommandBar';
+import {
+  loadUserPresets,
+  MAX_USER_PRESETS,
+  saveUserPresets,
+  type UserPricePreset,
+} from '../lib/rulePresets';
+import type {
+  FilterSpec,
+  JobRuleConfig,
+  LoadedEditorDraft,
+  PlanLimits,
+  PriceJob,
+  PriceRule,
+  ProductVariant,
+  TagRule,
+} from '../types';
 import { ConfirmModal } from './ConfirmModal';
 import { EMPTY_FILTER, FilterBar } from './FilterBar';
+import {
+  PolarisBanner,
+  PolarisCheckbox,
+  PolarisNumberField,
+  PolarisSelect,
+  PolarisTextField,
+  ProductThumb,
+} from './PolarisPrimitives';
+import { ProductHistoryModal, type ProductHistoryTarget } from './ProductHistoryModal';
 import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   shop: string;
-  mode: 'live' | 'sandbox';
   variants: ProductVariant[];
+  jobs: PriceJob[];
   currencyCode: string;
   limits: PlanLimits;
   monthlyVariantCount: number;
   busy: boolean;
-  onApply: (title: string, targets: ProductVariant[], rule: PriceRule, tagRule?: TagRule | null) => Promise<void>;
+  loadedDraft?: LoadedEditorDraft | null;
+  onApply: (
+    title: string,
+    targets: ProductVariant[],
+    rule: PriceRule,
+    tagRule?: TagRule | null,
+    configFilter?: FilterSpec,
+  ) => Promise<void>;
+  onLoadJobConfig?: (source: {
+    kind: PriceJob['kind'];
+    title?: string;
+    config?: JobRuleConfig;
+  }) => void;
   onOpenPlans: () => void;
 }
 
@@ -66,15 +84,51 @@ const DEFAULT_RULE: PriceRule = {
   unitCostValue: 0,
 };
 
+const DEFAULT_COMPANION_TAG_RULE: TagRule = {
+  op: 'add',
+  tagsInput: '',
+  replaceFrom: '',
+  replaceTo: '',
+};
+
+function sanitizeFilterForPreset(filter: FilterSpec): Partial<FilterSpec> {
+  const out: Partial<FilterSpec> = {};
+  if (filter.search) out.search = filter.search;
+  const activeCollections = getFilterCollections(filter);
+  if (activeCollections.length > 0) {
+    out.collections = activeCollections;
+    if (activeCollections.length === 1) out.collection = activeCollections[0];
+  }
+  if (filter.vendor) out.vendor = filter.vendor;
+  if (filter.productType) out.productType = filter.productType;
+  if (filter.status) out.status = filter.status;
+  if (filter.tag) out.tag = filter.tag;
+  if (filter.tags.length > 0) {
+    out.tags = [...filter.tags];
+    out.tagMatchMode = filter.tagMatchMode;
+  }
+  if (filter.excludeTag) out.excludeTag = filter.excludeTag;
+  if (filter.minPrice) out.minPrice = filter.minPrice;
+  if (filter.maxPrice) out.maxPrice = filter.maxPrice;
+  if (filter.minInventory) out.minInventory = filter.minInventory;
+  if (filter.maxInventory) out.maxInventory = filter.maxInventory;
+  if (filter.minMarginPct) out.minMarginPct = filter.minMarginPct;
+  if (filter.maxMarginPct) out.maxMarginPct = filter.maxMarginPct;
+  if (filter.hasCompareAt) out.hasCompareAt = filter.hasCompareAt;
+  return out;
+}
+
 export function PriceEditorView({
   shop,
-  mode,
   variants,
+  jobs,
   currencyCode,
   limits,
   monthlyVariantCount,
   busy,
+  loadedDraft,
   onApply,
+  onLoadJobConfig,
   onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
@@ -86,9 +140,102 @@ export function PriceEditorView({
   const [jobTitle, setJobTitle] = useState('');
   const [visibleCount, setVisibleCount] = useState(PREVIEW_PAGE_SIZE);
   const [sortBy, setSortBy] = useState<
-    'default' | 'price_asc' | 'price_desc' | 'new_price_asc' | 'new_price_desc' | 'margin_asc' | 'margin_desc'
+    | 'default'
+    | 'price_asc'
+    | 'price_desc'
+    | 'new_price_asc'
+    | 'new_price_desc'
+    | 'margin_asc'
+    | 'margin_desc'
   >('default');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [historyProduct, setHistoryProduct] = useState<ProductHistoryTarget | null>(null);
+
+  // Lightweight saved rule presets
+  const [presets, setPresets] = useState<UserPricePreset[]>(() => loadUserPresets(shop));
+  const [presetName, setPresetName] = useState('');
+  const appliedDraftNonceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setPresets(loadUserPresets(shop));
+  }, [shop]);
+
+  function applyConfigToEditor(cfg: JobRuleConfig, title?: string) {
+    if (cfg.filter) {
+      const normalizedCollections = getFilterCollections(cfg.filter);
+      setFilter({
+        ...EMPTY_FILTER,
+        ...cfg.filter,
+        collection: '',
+        collections: normalizedCollections,
+        tags: cfg.filter.tags ?? [],
+      });
+    } else {
+      setFilter(EMPTY_FILTER);
+    }
+    if (cfg.rule) {
+      const nextRule: PriceRule = { ...DEFAULT_RULE, ...cfg.rule };
+      setRule(nextRule);
+      if (nextRule.marginFloorPct && nextRule.marginFloorPct > 0) {
+        setLastMarginFloorPct(nextRule.marginFloorPct);
+      }
+    }
+    if (cfg.tagRule) {
+      setCompanionTagRule({
+        op: cfg.tagRule.op,
+        tagsInput:
+          cfg.tagRule.tagsInput ??
+          (Array.isArray(cfg.tagRule.tags) ? cfg.tagRule.tags.join(', ') : ''),
+        replaceFrom: cfg.tagRule.replaceFrom ?? '',
+        replaceTo: cfg.tagRule.replaceTo ?? '',
+      });
+    } else {
+      setCompanionTagRule(null);
+    }
+    if (title !== undefined) {
+      setJobTitle(title);
+    }
+    setSelectedIds(new Set());
+    setVisibleCount(PREVIEW_PAGE_SIZE);
+  }
+
+  useEffect(() => {
+    if (!loadedDraft || loadedDraft.kind === 'tags') return;
+    if (appliedDraftNonceRef.current === loadedDraft.nonce) return;
+    appliedDraftNonceRef.current = loadedDraft.nonce;
+    applyConfigToEditor(loadedDraft.config, loadedDraft.title ?? '');
+  }, [loadedDraft]);
+
+  const recentPriceJobs = useMemo(
+    () =>
+      jobs
+        .filter((j) => (j.kind === 'price' || j.kind === 'flash_sale') && Boolean(j.config))
+        .slice(0, 6),
+    [jobs],
+  );
+
+  function handleSavePreset() {
+    const trimmed = presetName.trim() || summarizePriceRule(rule, currencyCode, lang);
+    const next: UserPricePreset[] = [
+      {
+        id: `preset_${Date.now().toString(36)}`,
+        name: trimmed.slice(0, 60),
+        filter: sanitizeFilterForPreset(filter),
+        rule: { ...rule },
+        tagRule: companionTagRule ? { ...companionTagRule } : null,
+      },
+      ...presets.filter((p) => p.name.toLowerCase() !== trimmed.toLowerCase()),
+    ].slice(0, MAX_USER_PRESETS);
+    setPresets(next);
+    saveUserPresets(shop, next);
+    setPresetName('');
+  }
+
+  function handleDeletePreset(id: string) {
+    const next = presets.filter((p) => p.id !== id);
+    setPresets(next);
+    saveUserPresets(shop, next);
+  }
 
   const filtered = useMemo(() => filterVariants(variants, filter), [variants, filter]);
   const activeTargets = useMemo(
@@ -192,12 +339,12 @@ export function PriceEditorView({
         'Variant',
         'SKU',
         'Vendor',
-        'Currency',
         'Current Price',
         'Unit Cost',
         'New Price',
+        'Delta',
         'Compare-At',
-        'Margin %',
+        netActive ? 'Net Margin %' : 'Margin %',
         'Guardrail',
       ],
       targetRows.map(({ variant, diff, mAfter }) => [
@@ -205,13 +352,13 @@ export function PriceEditorView({
         variant.variantTitle,
         variant.sku,
         variant.vendor,
-        currencyCode,
         diff.prevPrice,
         diff.newCost ?? '',
         diff.newPrice,
+        Number((diff.newPrice - diff.prevPrice).toFixed(2)),
         diff.newCompareAt ?? '',
-        mAfter !== null ? mAfter.toFixed(1) : '',
-        diff.guardrail ?? 'ok',
+        mAfter !== null ? Number(mAfter.toFixed(1)) : '',
+        diff.guardrail ?? 'none',
       ]),
     );
   }
@@ -221,777 +368,824 @@ export function PriceEditorView({
     setVisibleCount(PREVIEW_PAGE_SIZE);
   }
 
-  function handleCommandParsed(parsed: ParsedCommand, rawCommand: string) {
-    if (Object.keys(parsed.filter).length > 0) {
-      setFilter({ ...EMPTY_FILTER, ...parsed.filter });
-      setSelectedIds(new Set());
-      setVisibleCount(PREVIEW_PAGE_SIZE);
-    }
-    if (Object.keys(parsed.rule).length > 0) {
-      if (parsed.rule.marginFloorPct && parsed.rule.marginFloorPct > 0) {
-        setLastMarginFloorPct(parsed.rule.marginFloorPct);
-      }
-      setRule((prev) => ({ ...prev, ...parsed.rule }));
-    }
-    setCompanionTagRule(parsed.tagRule);
-    if (!jobTitle) {
-      const trimmed = rawCommand.trim();
-      let clean = trimmed;
-      if (trimmed.length > 60) {
-        const slice = trimmed.slice(0, 60);
-        const boundary = Math.max(slice.lastIndexOf(','), slice.lastIndexOf(' '));
-        clean = boundary >= 30 ? slice.slice(0, boundary) : slice;
-      }
-      setJobTitle(clean.replace(/[\s,;:/-]+$/, ''));
-    }
-  }
-
-  function handleApplyPreset(preset: UserPricePreset) {
-    setFilter({ ...EMPTY_FILTER, ...preset.filter, tags: [...(preset.filter.tags ?? [])] });
-    if (preset.rule.marginFloorPct && preset.rule.marginFloorPct > 0) {
-      setLastMarginFloorPct(preset.rule.marginFloorPct);
-    }
-    setRule({ ...DEFAULT_RULE, ...preset.rule });
-    setCompanionTagRule(preset.tagRule ? { ...preset.tagRule } : null);
-    setJobTitle(preset.name);
-    setSelectedIds(new Set());
-    setVisibleCount(PREVIEW_PAGE_SIZE);
-  }
-
-  const currentPresetSummary = useMemo(() => {
-    const parts = [summarizePriceRule(rule, currencyCode, lang)];
-    const filterText = summarizeFilter(filter, undefined, lang);
-    if (filterText && filterText !== 'All catalog variants' && filterText !== '전체 카탈로그 옵션') {
-      parts.push(filterText);
-    }
-    if (companionTagRule) parts.push(summarizeTagRule(companionTagRule, lang));
-    return parts.join(' · ');
-  }, [rule, currencyCode, filter, companionTagRule, lang]);
-
-  function handleTableSelectionChange(
-    selectionType: string,
-    isSelecting: boolean,
-    selection?: string | [number, number],
-  ) {
-    if (selectionType === 'all' || selectionType === 'page') {
-      setSelectedIds(isSelecting ? new Set(filtered.map((v) => v.id)) : new Set());
-      return;
-    }
-    if (selectionType === 'single' && typeof selection === 'string') {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        if (isSelecting) next.add(selection);
-        else next.delete(selection);
-        return next;
-      });
-      return;
-    }
-    if ((selectionType === 'multi' || selectionType === 'range') && Array.isArray(selection)) {
-      const [start, end] = selection;
-      const lo = Math.min(start, end);
-      const hi = Math.max(start, end);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        for (let i = lo; i <= hi; i++) {
-          const item = visiblePreviews[i];
-          if (!item) continue;
-          if (isSelecting) next.add(item.variant.id);
-          else next.delete(item.variant.id);
-        }
-        return next;
-      });
-    }
-  }
-
   const selectedVisibleCount = visiblePreviews.filter(({ variant }) =>
     selectedIds.has(variant.id),
   ).length;
   const allVisibleSelected =
     visiblePreviews.length > 0 && selectedVisibleCount === visiblePreviews.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+
+  const canApply =
+    !busy &&
+    activeTargets.length > 0 &&
+    !exceedsJobCap &&
+    !exceedsMonthlyCap &&
+    !costEditorBlocked &&
+    !invalidNetFloor;
 
   return (
-    <BlockStack gap="300">
-      <div className="admin-surface">
-        <CommandBar
-          shop={shop}
-          mode={mode}
-          variants={variants}
-          currentFilter={filter}
-          currentRule={rule}
-          currentTagRule={companionTagRule}
-          currentSummary={currentPresetSummary}
-          defaultPresetName={jobTitle.trim() || summarizePriceRule(rule, currencyCode, lang)}
-          onParseApply={handleCommandParsed}
-          onApplyPreset={handleApplyPreset}
-        />
-        <FilterBar
-          embedded
-          hideSelectAll
-          variants={variants}
-          filtered={filtered}
-          selectedIds={selectedIds}
-          filter={filter}
-          onChange={handleFilterChange}
-          onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
-          onClearSelection={() => setSelectedIds(new Set())}
-        />
-      </div>
-
+    <s-stack direction="block" gap="base">
       <div className="ink-split">
         <div className="ink-split-panel">
-          <BlockStack gap="300">
-            <BlockStack gap="050">
-              <Text as="h2" variant="headingMd">
-                {t('Price & Margin Rules', '가격 및 마진 규칙')}
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                {t('Live preview updates automatically', '변경 미리보기가 실시간으로 반영됩니다')}
-              </Text>
-            </BlockStack>
+          <s-section>
+            <div className="form-stack">
+              <div className="table-toolbar-row">
+                <s-heading>{t('Pricing Rule', '가격 규칙')}</s-heading>
+                <s-button
+                  id="price-presets-trigger"
+                  variant="secondary"
+                  icon="clock-list"
+                  commandFor="price-presets-popover"
+                  command="--toggle"
+                >
+                  {t('Presets & Recent', '프리셋 · 최근 규칙')}
+                </s-button>
+                <s-popover id="price-presets-popover" inlineSize="320px">
+                  <s-box padding="base">
+                    <div className="form-stack">
+                      <s-text type="strong">
+                        {t('Save current filter & rule', '현재 필터·규칙 저장')}
+                      </s-text>
+                      <div className="table-toolbar-row">
+                        <div style={{ flex: 1 }}>
+                          <PolarisTextField
+                            id="preset-save-name"
+                            label={t('Preset name', '프리셋 이름')}
+                            labelHidden
+                            placeholder={t('e.g. Footwear -20%', '예: 신발류 -20%')}
+                            value={presetName}
+                            onChange={setPresetName}
+                            onEnter={handleSavePreset}
+                          />
+                        </div>
+                        <s-button
+                          variant="primary"
+                          icon="save"
+                          disabled={(presets.length >= MAX_USER_PRESETS && !presetName.trim()) || undefined}
+                          onClick={handleSavePreset}
+                        >
+                          {t('Save', '저장')}
+                        </s-button>
+                      </div>
 
-              <FormLayout>
-                <TextField
-                  id="rule-title"
-                  label={t('Job label (optional)', '작업 이름 (선택)')}
-                  autoComplete="off"
-                  placeholder={t('e.g. Winter Clearance -20%', '예: 시즌 할인 -20%')}
-                  value={jobTitle}
-                  onChange={setJobTitle}
+                      {presets.length > 0 && (
+                        <>
+                          <s-divider />
+                          <s-text type="strong">
+                            {t(`Saved presets (${presets.length}/${MAX_USER_PRESETS})`, `저장된 프리셋 (${presets.length}/${MAX_USER_PRESETS})`)}
+                          </s-text>
+                          <s-stack direction="block" gap="small-200">
+                            {presets.map((preset) => (
+                              <div key={preset.id} className="table-toolbar-row">
+                                <s-button
+                                  variant="tertiary"
+                                  commandFor="price-presets-popover"
+                                  command="--hide"
+                                  onClick={() =>
+                                    applyConfigToEditor(
+                                      {
+                                        filter: preset.filter,
+                                        rule: preset.rule,
+                                        tagRule: preset.tagRule ?? null,
+                                      },
+                                      preset.name,
+                                    )
+                                  }
+                                >
+                                  {preset.name}
+                                </s-button>
+                                <s-button
+                                  variant="tertiary"
+                                  tone="critical"
+                                  icon="delete"
+                                  accessibilityLabel={t(`Delete ${preset.name}`, `${preset.name} 삭제`)}
+                                  onClick={() => handleDeletePreset(preset.id)}
+                                />
+                              </div>
+                            ))}
+                          </s-stack>
+                        </>
+                      )}
+
+                      {recentPriceJobs.length > 0 && (
+                        <>
+                          <s-divider />
+                          <s-text type="strong">
+                            {t('Load recent edit', '최근 작업 불러오기')}
+                          </s-text>
+                          <s-stack direction="block" gap="small-200">
+                            {recentPriceJobs.map((job) => (
+                              <s-button
+                                key={job.id}
+                                variant="tertiary"
+                                inlineSize="fill"
+                                commandFor="price-presets-popover"
+                                command="--hide"
+                                onClick={() => {
+                                  if (job.config) {
+                                    applyConfigToEditor(job.config, job.title);
+                                  }
+                                }}
+                              >
+                                {job.title}
+                              </s-button>
+                            ))}
+                          </s-stack>
+                        </>
+                      )}
+                    </div>
+                  </s-box>
+                </s-popover>
+              </div>
+
+              <PolarisTextField
+                id="rule-title"
+                label={t('Job label (optional)', '작업 이름 (선택)')}
+                placeholder={t('e.g. Winter Clearance -20%', '예: 시즌 할인 -20%')}
+                value={jobTitle}
+                onChange={setJobTitle}
+              />
+
+              <SearchableSelect
+                id="rule-op"
+                label={t('Price operation', '가격 변경 방식')}
+                value={rule.op}
+                options={[
+                  { value: 'keep', label: t('Keep current price', '현재 가격 유지') },
+                  { value: 'decrease_pct', label: t('Decrease by %', '정률 인하 (%)') },
+                  { value: 'increase_pct', label: t('Increase by %', '정률 인상 (%)') },
+                  { value: 'decrease_amt', label: t('Decrease by amount', '정액 인하') },
+                  { value: 'increase_amt', label: t('Increase by amount', '정액 인상') },
+                  { value: 'fixed', label: t('Set fixed price', '고정 가격 지정') },
+                ]}
+                onChange={(op) => setRule({ ...rule, op: op as PriceRule['op'] })}
+              />
+
+              {rule.op !== 'keep' && (
+                <PolarisNumberField
+                  id="rule-val"
+                  label={
+                    rule.op.endsWith('_pct')
+                      ? t('Percentage (%)', '비율 (%)')
+                      : t(`Amount (${currencyCode})`, `금액 (${currencyCode})`)
+                  }
+                  min={0}
+                  step={rule.op.endsWith('_pct') ? 0.1 : amountStep}
+                  value={String(rule.value)}
+                  onChange={(val) => setRule({ ...rule, value: val === '' ? 0 : Number(val) })}
                 />
+              )}
 
-                <SearchableSelect
-                  id="rule-op"
-                  label={t('Price operation', '가격 변경 방식')}
-                  value={rule.op}
-                  options={[
-                    { value: 'keep', label: t('Keep current price', '현재 가격 유지') },
-                    { value: 'decrease_pct', label: t('Decrease by %', '정률 인하 (%)') },
-                    { value: 'increase_pct', label: t('Increase by %', '정률 인상 (%)') },
-                    { value: 'decrease_amt', label: t('Decrease by amount', '정액 인하') },
-                    { value: 'increase_amt', label: t('Increase by amount', '정액 인상') },
-                    { value: 'fixed', label: t('Set fixed price', '고정 가격 지정') },
-                  ]}
-                  onChange={(op) => setRule({ ...rule, op: op as PriceRule['op'] })}
-                />
+              <SearchableSelect
+                id="rule-compare"
+                label={t('Compare-at strike-through', '비교 가격 (취소선)')}
+                value={rule.compareAtMode}
+                options={[
+                  { value: 'keep', label: t('Keep existing compare-at', '기존 비교 가격 유지') },
+                  {
+                    value: 'move_current',
+                    label: t('Move current price to Compare-at', '현재 가격을 비교 가격으로 이동'),
+                  },
+                  {
+                    value: 'add_pct',
+                    label: t('Set Compare-at +X% above new price', '새 가격 기준 +X%로 비교 가격 설정'),
+                  },
+                  { value: 'clear', label: t('Clear Compare-at price', '비교 가격 지우기') },
+                ]}
+                onChange={(compareAtMode) =>
+                  setRule({ ...rule, compareAtMode: compareAtMode as PriceRule['compareAtMode'] })
+                }
+              />
 
-                {rule.op !== 'keep' && (
-                  <TextField
-                    id="rule-val"
-                    label={rule.op.endsWith('_pct') ? t('Percentage (%)', '비율 (%)') : t('Amount', '금액')}
-                    type="number"
-                    min={0}
-                    step={rule.op.endsWith('_pct') ? 0.1 : amountStep}
-                    autoComplete="off"
-                    value={String(rule.value)}
-                    onChange={(val) => setRule({ ...rule, value: Number(val) })}
-                  />
-                )}
-
-                <SearchableSelect
-                  id="rule-compare"
-                  label={t('Compare-at strike-through', '비교 가격 (취소선)')}
-                  value={rule.compareAtMode}
-                  options={[
-                    { value: 'keep', label: t('Keep existing compare-at', '기존 비교 가격 유지') },
-                    { value: 'move_current', label: t('Move current price to Compare-at', '현재 가격을 비교 가격으로 이동') },
-                    { value: 'add_pct', label: t('Set Compare-at +X% above new price', '새 가격 기준 +X%로 비교 가격 설정') },
-                    { value: 'clear', label: t('Clear Compare-at price', '비교 가격 지우기') },
-                  ]}
-                  onChange={(compareAtMode) =>
-                    setRule({ ...rule, compareAtMode: compareAtMode as PriceRule['compareAtMode'] })
+              {rule.compareAtMode === 'add_pct' && (
+                <PolarisNumberField
+                  id="rule-compare-pct"
+                  label={t('Compare-at markup (%)', '비교 가격 마크업 (%)')}
+                  min={1}
+                  value={String(rule.compareAtPct)}
+                  onChange={(val) =>
+                    setRule({ ...rule, compareAtPct: val === '' ? 0 : Number(val) })
                   }
                 />
+              )}
 
-                {rule.compareAtMode === 'add_pct' && (
-                  <TextField
-                    id="rule-compare-pct"
-                    label={t('Compare-at markup (%)', '비교 가격 마크업 (%)')}
-                    type="number"
-                    min={1}
-                    autoComplete="off"
-                    value={String(rule.compareAtPct)}
-                    onChange={(val) => setRule({ ...rule, compareAtPct: Number(val) })}
-                  />
-                )}
+              <SearchableSelect
+                id="rule-round"
+                label={t('Charm rounding', '끝자리 반올림')}
+                disabled={rule.op === 'keep'}
+                value={rule.rounding}
+                options={roundingOptions}
+                onChange={(rounding) =>
+                  setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
+                }
+              />
 
-                <SearchableSelect
-                  id="rule-round"
-                  label={t('Charm rounding', '끝자리 반올림')}
-                  disabled={rule.op === 'keep'}
-                  value={rule.rounding}
-                  options={roundingOptions}
-                  onChange={(rounding) =>
-                    setRule({ ...rule, rounding: rounding as PriceRule['rounding'] })
+              <s-divider />
+
+              <s-stack direction="block" gap="small">
+                <PolarisCheckbox
+                  label={
+                    netActive
+                      ? t('Margin floor guardrail (min net margin %)', '마진 하한 가드레일 (최소 순마진율 %)')
+                      : t('Margin floor guardrail (min margin %)', '마진 하한 가드레일 (최소 마진율 %)')
                   }
-                />
-
-                <Divider />
-
-                <BlockStack gap="200">
-                  <Checkbox
-                    label={
-                      netActive
-                        ? t('Margin floor guardrail (min net margin %)', '마진 하한 가드레일 사용 (최소 순마진율 %)')
-                        : t('Margin floor guardrail (min margin %)', '마진 하한 가드레일 사용 (최소 마진율 %)')
+                  checked={marginFloorEnabled}
+                  onChange={(checked) => {
+                    if (checked) {
+                      setRule({
+                        ...rule,
+                        marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 25,
+                      });
+                    } else {
+                      if (rule.marginFloorPct && rule.marginFloorPct > 0) {
+                        setLastMarginFloorPct(rule.marginFloorPct);
+                      }
+                      setRule({ ...rule, marginFloorPct: null });
                     }
-                    checked={marginFloorEnabled}
-                    onChange={(checked) => {
-                      if (checked) {
+                  }}
+                />
+
+                {marginFloorEnabled && (
+                  <div className="form-grid-2">
+                    <PolarisNumberField
+                      id="rule-margin-floor"
+                      label={t('Min margin %', '최소 마진 %')}
+                      labelHidden
+                      min={1}
+                      max={95}
+                      value={String(rule.marginFloorPct ?? '')}
+                      onChange={(val) => {
+                        const num = Number(val);
+                        if (val !== '' && Number.isFinite(num) && num > 0) {
+                          setLastMarginFloorPct(num);
+                        }
+                        setRule({ ...rule, marginFloorPct: val === '' ? null : num });
+                      }}
+                    />
+                    <SearchableSelect
+                      id="rule-margin-mode"
+                      label={t('Guardrail mode', '가드레일 방식')}
+                      labelHidden
+                      value={rule.marginFloorMode}
+                      options={[
+                        { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
+                        { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
+                      ]}
+                      onChange={(marginFloorMode) =>
                         setRule({
                           ...rule,
-                          marginFloorPct: lastMarginFloorPct > 0 ? lastMarginFloorPct : 25,
-                        });
-                      } else {
-                        if (rule.marginFloorPct && rule.marginFloorPct > 0) {
-                          setLastMarginFloorPct(rule.marginFloorPct);
-                        }
-                        setRule({ ...rule, marginFloorPct: null });
+                          marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
+                        })
                       }
-                    }}
-                  />
-                  {marginFloorEnabled && (
-                    <InlineGrid columns={2} gap="200">
-                      <TextField
-                        id="rule-margin-floor"
-                        label={t('Min margin %', '최소 마진 %')}
-                        labelHidden
-                        type="number"
-                        min={1}
+                    />
+                  </div>
+                )}
+
+                <s-box padding="small" background="subdued" borderRadius="base" border="base">
+                  <div className="form-stack">
+                    <div className="table-toolbar-row">
+                      <s-text color="subdued">
+                        {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
+                      </s-text>
+                      <s-stack direction="inline" gap="small-200">
+                        {isUsd && (
+                          <s-press-button
+                            variant="secondary"
+                            pressed={
+                              (rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3) ||
+                              undefined
+                            }
+                            onClick={() =>
+                              setRule({ ...rule, paymentFeePct: 2.9, paymentFeeFixed: 0.3 })
+                            }
+                          >
+                            Shopify 2.9%+$0.30
+                          </s-press-button>
+                        )}
+                        {netActive && (
+                          <s-button
+                            variant="tertiary"
+                            onClick={() =>
+                              setRule({
+                                ...rule,
+                                paymentFeePct: 0,
+                                paymentFeeFixed: 0,
+                                shippingCost: 0,
+                              })
+                            }
+                          >
+                            {t('Clear', '초기화')}
+                          </s-button>
+                        )}
+                      </s-stack>
+                    </div>
+
+                    <div className="form-grid-3">
+                      <PolarisNumberField
+                        id="rule-fee-pct"
+                        label={t('Fee %', '수수료 %')}
+                        min={0}
                         max={95}
-                        autoComplete="off"
-                        value={String(rule.marginFloorPct ?? '')}
-                        onChange={(val) => {
-                          const num = Number(val);
-                          if (val !== '' && Number.isFinite(num) && num > 0) {
-                            setLastMarginFloorPct(num);
-                          }
+                        step={0.1}
+                        placeholder="0"
+                        value={rule.paymentFeePct ? String(rule.paymentFeePct) : ''}
+                        onChange={(val) =>
                           setRule({
                             ...rule,
-                            marginFloorPct: val === '' ? null : num,
-                          });
-                        }}
-                      />
-                      <SearchableSelect
-                        ariaLabel={t('Margin floor guardrail mode', '마진 하한 동작 방식')}
-                        value={rule.marginFloorMode}
-                        options={[
-                          { value: 'clamp', label: t('Clamp to floor', '하한선에 고정') },
-                          { value: 'skip', label: t('Skip SKU', 'SKU 건너뛰기') },
-                        ]}
-                        onChange={(marginFloorMode) =>
-                          setRule({
-                            ...rule,
-                            marginFloorMode: marginFloorMode as PriceRule['marginFloorMode'],
+                            paymentFeePct: val === '' ? 0 : Math.max(0, Number(val)),
                           })
                         }
                       />
-                    </InlineGrid>
-                  )}
-                  <Text as="p" variant="bodyXs" tone="subdued">
-                    {marginFloorEnabled
-                      ? t(
-                          'Formula: (Price − Unit Cost − Fee − Shipping) ÷ Price ≥ Floor %. Variants without Shopify unit cost cannot be guarded.',
-                          '계산식: (판매가 − 원가 − 수수료 − 배송비) ÷ 판매가 ≥ 하한 %. Shopify 원가가 없는 옵션은 보호되지 않습니다.',
-                        )
-                      : t(
-                          'Guardrail is OFF — price changes apply as configured even if margin drops below cost.',
-                          '마진 하한 가드레일이 꺼져 있습니다 — 원가 이하로 내려가도 규칙 그대로 적용됩니다.',
+                      <PolarisNumberField
+                        id="rule-fee-fixed"
+                        label={t('Fixed fee', '고정비')}
+                        min={0}
+                        step={amountStep}
+                        placeholder={amountPlaceholder}
+                        value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
+                        onChange={(val) =>
+                          setRule({
+                            ...rule,
+                            paymentFeeFixed: val === '' ? 0 : Math.max(0, Number(val)),
+                          })
+                        }
+                      />
+                      <PolarisNumberField
+                        id="rule-ship-cost"
+                        label={t('Shipping', '배송비')}
+                        min={0}
+                        step={amountStep}
+                        placeholder={amountPlaceholder}
+                        value={rule.shippingCost ? String(rule.shippingCost) : ''}
+                        onChange={(val) =>
+                          setRule({
+                            ...rule,
+                            shippingCost: val === '' ? 0 : Math.max(0, Number(val)),
+                          })
+                        }
+                      />
+                    </div>
+
+                    {invalidNetFloor && (
+                      <s-text tone="critical">
+                        {t(
+                          'Margin % + payment fee % must stay under 99%.',
+                          '최소 마진 %와 결제 수수료 %의 합은 99% 미만이어야 합니다.',
                         )}
-                  </Text>
-
-                  <Box
-                    padding="300"
-                    background="bg-surface-secondary"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor="border"
-                  >
-                    <BlockStack gap="200">
-                      <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                        <Text as="span" variant="bodySm" tone="subdued">
-                          {t('Net-margin costs (optional)', '순마진 비용 반영 (선택)')}
-                        </Text>
-                        <InlineStack align="start" gap="150">
-                          {isUsd && (
-                            <Button
-                              size="micro"
-                              pressed={rule.paymentFeePct === 2.9 && rule.paymentFeeFixed === 0.3}
-                              onClick={() =>
-                                setRule({
-                                  ...rule,
-                                  paymentFeePct: 2.9,
-                                  paymentFeeFixed: 0.3,
-                                })
-                              }
-                            >
-                              {t('Shopify 2.9%+$0.30', 'Shopify 2.9%+$0.30')}
-                            </Button>
-                          )}
-                          {netActive && (
-                            <Button
-                              size="micro"
-                              onClick={() =>
-                                setRule({
-                                  ...rule,
-                                  paymentFeePct: 0,
-                                  paymentFeeFixed: 0,
-                                  shippingCost: 0,
-                                })
-                              }
-                            >
-                              {t('Clear', '초기화')}
-                            </Button>
-                          )}
-                        </InlineStack>
-                      </InlineStack>
-
-                      <InlineGrid columns={3} gap="200">
-                        <TextField
-                          id="rule-fee-pct"
-                          label={t('Fee %', '결제 수수료 %')}
-                          type="number"
-                          min={0}
-                          max={95}
-                          step={0.1}
-                          autoComplete="off"
-                          placeholder="0"
-                          value={rule.paymentFeePct ? String(rule.paymentFeePct) : ''}
-                          onChange={(val) =>
-                            setRule({
-                              ...rule,
-                              paymentFeePct: val === '' ? 0 : Math.max(0, Number(val)),
-                            })
-                          }
-                        />
-                        <TextField
-                          id="rule-fee-fixed"
-                          label={t('Fixed fee', '고정 수수료')}
-                          type="number"
-                          min={0}
-                          step={amountStep}
-                          autoComplete="off"
-                          placeholder={amountPlaceholder}
-                          value={rule.paymentFeeFixed ? String(rule.paymentFeeFixed) : ''}
-                          onChange={(val) =>
-                            setRule({
-                              ...rule,
-                              paymentFeeFixed: val === '' ? 0 : Math.max(0, Number(val)),
-                            })
-                          }
-                        />
-                        <TextField
-                          id="rule-ship-cost"
-                          label={t('Shipping', '배송비')}
-                          type="number"
-                          min={0}
-                          step={amountStep}
-                          autoComplete="off"
-                          placeholder={amountPlaceholder}
-                          value={rule.shippingCost ? String(rule.shippingCost) : ''}
-                          onChange={(val) =>
-                            setRule({
-                              ...rule,
-                              shippingCost: val === '' ? 0 : Math.max(0, Number(val)),
-                            })
-                          }
-                        />
-                      </InlineGrid>
-
-                      {invalidNetFloor && (
-                        <Text as="p" variant="bodySm" tone="critical">
-                          {t(
-                            'Margin % + payment fee % must stay under 99%; affected SKUs are skipped.',
-                            '최소 마진 %와 결제 수수료 %의 합은 99% 미만이어야 합니다 (초과 시 건너뜀).',
-                          )}
-                        </Text>
-                      )}
-                    </BlockStack>
-                  </Box>
-                </BlockStack>
-
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Text as="span" variant="bodyMd">
-                      {t('Unit cost update (optional)', '원가 일괄 수정 (선택)')}
-                    </Text>
-                    {!limits.allowCostEditor && (
-                      <Button variant="plain" size="micro" onClick={onOpenPlans}>
-                        {t('Scale plan', 'Scale 플랜')}
-                      </Button>
+                      </s-text>
                     )}
-                  </InlineStack>
-                  <InlineGrid columns={rule.unitCostOp !== 'keep' ? 2 : 1} gap="200">
-                    <SearchableSelect
-                      id="rule-cost-op"
-                      ariaLabel={t('Unit cost update', '원가 일괄 수정')}
-                      value={rule.unitCostOp}
-                      options={[
-                        { value: 'keep', label: t('Keep cost', '원가 유지') },
-                        { value: 'set', label: t('Set fixed cost', '고정 원가 지정') },
-                        { value: 'adjust_pct', label: t('Adjust %', '비율 조정 (%)') },
-                      ]}
-                      onChange={(unitCostOp) =>
-                        setRule({ ...rule, unitCostOp: unitCostOp as PriceRule['unitCostOp'] })
+                  </div>
+                </s-box>
+              </s-stack>
+
+              <s-divider />
+
+              <s-stack direction="block" gap="small-200">
+                <div className="table-toolbar-row">
+                  <s-text>{t('Unit cost update (optional)', '원가 일괄 수정 (선택)')}</s-text>
+                  {!limits.allowCostEditor && (
+                    <s-button variant="tertiary" onClick={onOpenPlans}>
+                      {t('Scale plan', 'Scale 플랜')}
+                    </s-button>
+                  )}
+                </div>
+                <div className={rule.unitCostOp !== 'keep' ? 'form-grid-2' : undefined}>
+                  <SearchableSelect
+                    id="rule-cost-op"
+                    label={t('Unit cost update', '원가 일괄 수정')}
+                    labelHidden
+                    value={rule.unitCostOp}
+                    options={[
+                      { value: 'keep', label: t('Keep cost', '원가 유지') },
+                      { value: 'set', label: t('Set fixed cost', '고정 원가 지정') },
+                      { value: 'adjust_pct', label: t('Adjust %', '비율 조정 (%)') },
+                    ]}
+                    onChange={(unitCostOp) =>
+                      setRule({ ...rule, unitCostOp: unitCostOp as PriceRule['unitCostOp'] })
+                    }
+                  />
+                  {rule.unitCostOp !== 'keep' && (
+                    <PolarisNumberField
+                      id="rule-cost-val"
+                      label={t('Unit cost value', '원가 값')}
+                      labelHidden
+                      step={rule.unitCostOp === 'adjust_pct' ? 0.1 : amountStep}
+                      value={String(rule.unitCostValue ?? 0)}
+                      onChange={(val) =>
+                        setRule({ ...rule, unitCostValue: val === '' ? 0 : Number(val) })
                       }
                     />
-                    {rule.unitCostOp !== 'keep' && (
-                      <TextField
-                        label={t('Unit cost value', '원가 값')}
+                  )}
+                </div>
+                {costEditorBlocked && (
+                  <s-text tone="critical">
+                    {t(
+                      'Bulk unit cost editing requires Inkbevel Price Scale.',
+                      '원가 일괄 수정은 Inkbevel Price Scale 플랜에서 사용할 수 있습니다.',
+                    )}
+                  </s-text>
+                )}
+              </s-stack>
+
+              <s-stack direction="block" gap="small-200">
+                <PolarisCheckbox
+                  label={t('Also update product tags', '상품 태그도 함께 수정')}
+                  checked={companionTagRule !== null}
+                  onChange={(checked) =>
+                    setCompanionTagRule(checked ? { ...DEFAULT_COMPANION_TAG_RULE } : null)
+                  }
+                />
+                {companionTagRule && (
+                  <div className="form-stack">
+                    <SearchableSelect
+                      id="companion-tag-op"
+                      label={t('Companion tag op', '동시 태그 작업')}
+                      labelHidden
+                      value={companionTagRule.op}
+                      options={[
+                        { value: 'add', label: t('Add tags', '태그 추가') },
+                        { value: 'remove', label: t('Remove tags', '태그 삭제') },
+                        { value: 'replace', label: t('Replace tag', '태그 치환') },
+                      ]}
+                      onChange={(op) =>
+                        setCompanionTagRule({ ...companionTagRule, op: op as TagRule['op'] })
+                      }
+                    />
+                    {companionTagRule.op === 'replace' ? (
+                      <div className="form-grid-2">
+                        <PolarisTextField
+                          id="companion-tag-from"
+                          label={t('From', '기존 태그')}
+                          value={companionTagRule.replaceFrom}
+                          onChange={(replaceFrom) =>
+                            setCompanionTagRule({ ...companionTagRule, replaceFrom })
+                          }
+                        />
+                        <PolarisTextField
+                          id="companion-tag-to"
+                          label={t('To', '새 태그')}
+                          value={companionTagRule.replaceTo}
+                          onChange={(replaceTo) =>
+                            setCompanionTagRule({ ...companionTagRule, replaceTo })
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <PolarisTextField
+                        id="companion-tag-input"
+                        label={t('Tags (comma-separated)', '태그 (쉼표 구분)')}
                         labelHidden
-                        type="number"
-                        step={rule.unitCostOp === 'adjust_pct' ? 0.1 : amountStep}
-                        autoComplete="off"
-                        value={String(rule.unitCostValue)}
-                        onChange={(val) => setRule({ ...rule, unitCostValue: Number(val) })}
+                        placeholder="winter-sale, promo"
+                        value={companionTagRule.tagsInput}
+                        onChange={(tagsInput) =>
+                          setCompanionTagRule({ ...companionTagRule, tagsInput })
+                        }
                       />
                     )}
-                  </InlineGrid>
-                </BlockStack>
-
-                {companionTagRule && (
-                  <InlineStack align="space-between" blockAlign="center" gap="200">
-                    <Badge tone="success" icon={HashtagIcon}>
-                      {`${companionTagRule.op === 'add' ? t('Add tag', '태그 추가') : t('Remove tag', '태그 삭제')}: ${companionTagRule.tagsInput}`}
-                    </Badge>
-                    <Button size="micro" onClick={() => setCompanionTagRule(null)}>
-                      {t('Detach', '해제')}
-                    </Button>
-                  </InlineStack>
+                  </div>
                 )}
+              </s-stack>
 
-                {(exceedsJobCap || exceedsMonthlyCap || costEditorBlocked) && (
-                  <Banner
-                    tone="warning"
-                    action={{ content: t('Upgrade plan', '플랜 업그레이드'), onAction: onOpenPlans }}
-                  >
-                    <p className="tabular">
-                      {costEditorBlocked
-                        ? t(
-                            'Bulk unit cost editing requires the Scale plan. Set Unit cost back to Keep or upgrade.',
-                            '원가 일괄 편집은 Scale 플랜에서 사용할 수 있습니다. 원가 항목을 유지로 두거나 플랜을 업그레이드하세요.',
-                          )
-                        : exceedsJobCap
-                          ? t(
-                              `Batch of ${activeTargets.length} exceeds your ${limits.maxVariantsPerJob.toLocaleString()}/job limit.`,
-                              `선택한 ${activeTargets.length}개 옵션이 플랜 작업당 한도(${limits.maxVariantsPerJob.toLocaleString()}개)를 초과합니다.`,
-                            )
-                          : t(
-                              `Monthly free edit limit reached (${monthlyVariantCount}/${limits.monthlyVariantLimit} edits used). Upgrade to Growth ($9.99/mo) for unlimited monthly edits.`,
-                              `월간 무료 수정 한도(${monthlyVariantCount}/${limits.monthlyVariantLimit}회)를 모두 사용했습니다. Growth($9.99/월)로 업그레이드하면 무제한 수정할 수 있습니다.`,
-                            )}
-                    </p>
-                  </Banner>
-                )}
-
-                <Button
-                  variant="primary"
-                  fullWidth
-                  icon={CheckIcon}
-                  loading={busy}
-                  disabled={
-                    busy ||
-                    activeTargets.length === 0 ||
-                    exceedsJobCap ||
-                    exceedsMonthlyCap ||
-                    costEditorBlocked ||
-                    invalidNetFloor
-                  }
-                  onClick={() => setConfirmOpen(true)}
+              {(exceedsJobCap || exceedsMonthlyCap) && (
+                <PolarisBanner
+                  tone="warning"
+                  action={{ content: t('View Plans', '플랜 보기'), onAction: onOpenPlans }}
                 >
-                  {t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
-                </Button>
-              </FormLayout>
-            </BlockStack>
+                  <s-paragraph>
+                    {exceedsJobCap
+                      ? t(
+                          `Your ${limits.name} plan allows up to ${limits.maxVariantsPerJob.toLocaleString()} variants per job (${activeTargets.length.toLocaleString()} selected).`,
+                          `현재 ${limits.name} 플랜은 작업당 최대 ${limits.maxVariantsPerJob.toLocaleString()}개 옵션까지 적용할 수 있습니다 (현재 ${activeTargets.length.toLocaleString()}개 선택됨).`,
+                        )
+                      : t(
+                          `Monthly edit limit reached (${monthlyVariantCount}/${limits.monthlyVariantLimit}). Upgrade for unlimited monthly edits.`,
+                          `월간 수정 한도에 도달했습니다 (${monthlyVariantCount}/${limits.monthlyVariantLimit}). 업그레이드하여 무제한으로 수정하세요.`,
+                        )}
+                  </s-paragraph>
+                </PolarisBanner>
+              )}
+
+              <s-button
+                variant="primary"
+                inlineSize="fill"
+                icon="check"
+                loading={busy || undefined}
+                disabled={!canApply || undefined}
+                onClick={() => setConfirmOpen(true)}
+              >
+                {t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
+              </s-button>
+            </div>
+          </s-section>
         </div>
 
         <div className="ink-split-main">
-          <div className="admin-table-bar">
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                <BlockStack gap="050">
-                  <Text as="h2" variant="headingSm">
-                    {t('Before → After Diff Preview', '변경 전 → 후 미리보기')}
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    <span className="tabular">
+          <s-section padding="none">
+            <s-table variant="auto">
+              <div slot="filters">
+                <FilterBar
+                  embedded
+                  hideSelectAll
+                  variants={variants}
+                  filtered={filtered}
+                  selectedIds={selectedIds}
+                  filter={filter}
+                  onChange={handleFilterChange}
+                  onSelectAllFiltered={() => setSelectedIds(new Set(filtered.map((v) => v.id)))}
+                  onClearSelection={() => setSelectedIds(new Set())}
+                />
+
+                <div className="table-meta-bar">
+                  <s-stack direction="inline" gap="small" alignItems="center">
+                    <s-text color="subdued" fontVariantNumeric="tabular-nums">
                       {summarizePriceRule(rule, currencyCode, lang)} ·{' '}
                       {t(`${activeTargets.length} target variants`, `대상 옵션 ${activeTargets.length}개`)}
-                    </span>
-                  </Text>
-                </BlockStack>
-
-                <InlineStack align="start" blockAlign="center" gap="200" wrap>
-                  {protectedCount > 0 && (
-                    <Badge tone="success" icon={ShieldCheckMarkIcon}>
-                      {t(
-                        `${protectedCount} SKUs protected · ${formatMoney(profitProtected, currencyCode)}/unit saved`,
-                        `${protectedCount}개 SKU 보호됨 · 단위당 ${formatMoney(profitProtected, currencyCode)} 방어`,
+                    </s-text>
+                    {protectedCount > 0 && (
+                      <s-badge tone="success" icon="shield-check-mark">
+                        {t(
+                          `${protectedCount} protected (+${formatMoney(profitProtected, currencyCode)}/u)`,
+                          `${protectedCount}건 보호 (+${formatMoney(profitProtected, currencyCode)}/개)`,
+                        )}
+                      </s-badge>
+                    )}
+                    {negativeMarginCount > 0 && (
+                      <s-badge tone="critical" icon="alert-triangle">
+                        {t(`${negativeMarginCount} negative margin`, `역마진 ${negativeMarginCount}건`)}
+                      </s-badge>
+                    )}
+                    {companionTagRule &&
+                      (companionTagRule.tagsInput.trim() || companionTagRule.replaceFrom.trim()) && (
+                        <s-badge tone="info" icon="hashtag">
+                          {summarizeTagRule(companionTagRule, lang)}
+                        </s-badge>
                       )}
-                    </Badge>
-                  )}
-                  {negativeMarginCount > 0 && (
-                    <Badge tone="critical" icon={AlertTriangleIcon}>
-                      {t(`${negativeMarginCount} negative-margin risk`, `역마진 위험 ${negativeMarginCount}건`)}
-                    </Badge>
-                  )}
-                  {sortedPreviews.length > 0 && (
-                    <>
-                      <Select
+                  </s-stack>
+
+                  <s-stack direction="inline" gap="small" alignItems="center">
+                    <div style={{ width: 175 }}>
+                      <PolarisSelect
+                        id="preview-sort"
                         label={t('Sort preview', '미리보기 정렬')}
                         labelHidden
                         value={sortBy}
                         options={[
                           { value: 'default', label: t('Sort: Default', '정렬: 기본순') },
-                          { value: 'price_desc', label: t('Current: High → Low', '현재가: 높은순') },
-                          { value: 'price_asc', label: t('Current: Low → High', '현재가: 낮은순') },
-                          { value: 'new_price_desc', label: t('New price: High → Low', '변경가: 높은순') },
-                          { value: 'new_price_asc', label: t('New price: Low → High', '변경가: 낮은순') },
-                          { value: 'margin_asc', label: t('Margin: Lowest first', '마진율: 낮은순') },
-                          { value: 'margin_desc', label: t('Margin: Highest first', '마진율: 높은순') },
+                          { value: 'price_asc', label: t('Current price ↑', '현재가 낮은순') },
+                          { value: 'price_desc', label: t('Current price ↓', '현재가 높은순') },
+                          { value: 'new_price_asc', label: t('New price ↑', '변경가 낮은순') },
+                          { value: 'new_price_desc', label: t('New price ↓', '변경가 높은순') },
+                          { value: 'margin_asc', label: t('Margin % ↑', '마진율 낮은순') },
+                          { value: 'margin_desc', label: t('Margin % ↓', '마진율 높은순') },
                         ]}
                         onChange={(val) => setSortBy(val as typeof sortBy)}
                       />
-                      <Button size="slim" onClick={handleExportPreviewCsv}>
-                        {t('Export CSV', 'CSV 내보내기')}
-                      </Button>
-                    </>
-                  )}
-                </InlineStack>
-              </InlineStack>
+                    </div>
+                    <s-button
+                      variant="secondary"
+                      icon="export"
+                      disabled={sortedPreviews.length === 0 || undefined}
+                      onClick={handleExportPreviewCsv}
+                    >
+                      {t('Export CSV', 'CSV')}
+                    </s-button>
+                  </s-stack>
+                </div>
 
-              {marginFloorEnabled && missingCostCount > 0 && (
-                <Banner tone="warning">
-                  <p>
-                    {t(
-                      `${missingCostCount} of ${activeTargets.length} target variants have no unit cost in Shopify. Margin floor protection applies only to variants with a unit cost.`,
-                      `대상 옵션 ${activeTargets.length}개 중 ${missingCostCount}개에 Shopify 원가(Cost per item)가 입력되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
-                    )}
-                  </p>
-                </Banner>
-              )}
-            </BlockStack>
-          </div>
-
-            {previews.length === 0 ? (
-              <Box padding="600">
-                <BlockStack gap="200" inlineAlign="center">
-                  <Text as="h3" variant="headingSm">
-                    {t('No variants match the active filter', '조건에 맞는 옵션이 없습니다')}
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    {t(
-                      'Clear or widen a filter above to preview price changes.',
-                      '위 필터를 초기화하거나 범위를 넓혀 변경 미리보기를 확인하세요.',
-                    )}
-                  </Text>
-                </BlockStack>
-              </Box>
-            ) : (
-              <>
-                <IndexTable
-                  resourceName={{
-                    singular: t('variant', '옵션'),
-                    plural: t('variants', '옵션'),
-                  }}
-                  itemCount={visiblePreviews.length}
-                  selectedItemsCount={allVisibleSelected ? 'All' : selectedVisibleCount}
-                  onSelectionChange={handleTableSelectionChange}
-                  headings={[
-                    { title: t('Product / Variant', '상품 / 옵션') },
-                    { title: t('Current', '현재가'), alignment: 'end' },
-                    { title: t('Unit Cost', '원가'), alignment: 'end' },
-                    { title: t('New Price', '변경가'), alignment: 'end' },
-                    { title: t('Delta', '변동'), alignment: 'end' },
-                    { title: t('Compare-At', '비교 가격'), alignment: 'end' },
-                    {
-                      title: netActive ? t('Net Margin %', '순마진율 %') : t('Margin %', '마진율 %'),
-                      alignment: 'end',
-                    },
-                    { title: t('Guardrail', '가드레일') },
-                  ]}
-                >
-                  {visiblePreviews.map(({ variant, diff, mAfter }, index) => {
-                    const delta = diff.newPrice - diff.prevPrice;
-                    const deltaPct = diff.prevPrice > 0 ? (delta / diff.prevPrice) * 100 : 0;
-                    const mBefore = calcMarginPct(diff.prevPrice, diff.prevCost, netCosts);
-                    const isBelowFloor =
-                      rule.marginFloorPct !== null &&
-                      mAfter !== null &&
-                      mAfter < rule.marginFloorPct;
-                    const isNeg = mAfter !== null && mAfter < 0;
-
-                    return (
-                      <IndexTable.Row
-                        id={variant.id}
-                        key={variant.id}
-                        position={index}
-                        selected={selectedIds.has(variant.id)}
-                      >
-                        <IndexTable.Cell>
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyMd" fontWeight="semibold">
-                              {variant.productTitle}
-                            </Text>
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {variant.variantTitle}
-                              {variant.sku ? (
-                                <>
-                                  {' · '}
-                                  <span className="mono">{variant.sku}</span>
-                                </>
-                              ) : null}
-                              {variant.vendor ? ` · ${variant.vendor}` : ''}
-                            </Text>
-                          </BlockStack>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodyMd" alignment="end" numeric>
-                            {formatMoney(diff.prevPrice, currencyCode)}
-                          </Text>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          <Text
-                            as="span"
-                            variant="bodySm"
-                            alignment="end"
-                            numeric
-                            tone={diff.newCost === null ? 'subdued' : undefined}
-                          >
-                            {diff.newCost !== null
-                              ? diff.prevCost !== diff.newCost && diff.prevCost !== null
-                                ? `${formatMoney(diff.prevCost, currencyCode)} → ${formatMoney(diff.newCost, currencyCode)}`
-                                : formatMoney(diff.newCost, currencyCode)
-                              : t('Missing', '없음')}
-                          </Text>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodyMd" fontWeight="semibold" alignment="end" numeric>
-                            {formatMoney(diff.newPrice, currencyCode)}
-                          </Text>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          <Text
-                            as="span"
-                            variant="bodySm"
-                            alignment="end"
-                            numeric
-                            tone={delta === 0 ? 'subdued' : delta < 0 ? 'critical' : 'success'}
-                          >
-                            {delta === 0
-                              ? formatMoney(0, currencyCode)
-                              : `${delta > 0 ? '+' : ''}${formatMoney(delta, currencyCode)} (${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%)`}
-                          </Text>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" alignment="end" numeric tone="subdued">
-                            {diff.newCompareAt !== null ? (
-                              <span className="strike">
-                                {formatMoney(diff.newCompareAt, currencyCode)}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </Text>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          <BlockStack gap="050" inlineAlign="end">
-                            {mAfter !== null ? (
-                              <Text
-                                as="span"
-                                variant="bodySm"
-                                numeric
-                                tone={isNeg ? 'critical' : isBelowFloor ? 'caution' : undefined}
-                              >
-                                {mBefore !== null ? `${mBefore.toFixed(1)}%` : '—'} →{' '}
-                                <strong>{mAfter.toFixed(1)}%</strong>
-                              </Text>
-                            ) : (
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                —
-                              </Text>
-                            )}
-                            {diff.newCost !== diff.prevCost && diff.newCost !== null && (
-                              <Text as="span" variant="bodyXs" tone="subdued" numeric>
-                                {t('Cost', '원가')}{' '}
-                                {diff.prevCost !== null
-                                  ? formatMoney(diff.prevCost, currencyCode)
-                                  : '—'}{' '}
-                                → {formatMoney(diff.newCost, currencyCode)}
-                              </Text>
-                            )}
-                          </BlockStack>
-                        </IndexTable.Cell>
-
-                        <IndexTable.Cell>
-                          {diff.guardrail === 'clamped' ? (
-                            <Badge tone="success" icon={ShieldCheckMarkIcon}>
-                              {t(
-                                `Clamped from ${formatMoney(diff.unclampedPrice ?? diff.newPrice, currencyCode)}`,
-                                `하한 보호 (${formatMoney(diff.unclampedPrice ?? diff.newPrice, currencyCode)})`,
-                              )}
-                            </Badge>
-                          ) : diff.guardrail === 'skipped' ? (
-                            <Badge tone="warning" icon={ShieldCheckMarkIcon}>
-                              {t(`Skipped (<${rule.marginFloorPct}%)`, `건너뜀 (<${rule.marginFloorPct}%)`)}
-                            </Badge>
-                          ) : isNeg ? (
-                            <Badge tone="critical">{t('Negative margin', '역마진')}</Badge>
-                          ) : mAfter === null ? (
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {t('No cost', '원가 없음')}
-                            </Text>
-                          ) : (
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {t('OK', '정상')}
-                            </Text>
-                          )}
-                        </IndexTable.Cell>
-                      </IndexTable.Row>
-                    );
-                  })}
-                </IndexTable>
-
-                {remainingCount > 0 && (
-                  <>
-                    <Divider />
-                    <Box padding="300">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text as="span" variant="bodySm" tone="subdued">
-                          <span className="tabular">
-                            {t(
-                              `Showing ${visiblePreviews.length} of ${previews.length} variants`,
-                              `${previews.length}개 중 ${visiblePreviews.length}개 표시`,
-                            )}
-                          </span>
-                        </Text>
-                        <Button
-                          size="slim"
-                          onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
-                        >
-                          {t(
-                            `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
-                            `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
-                          )}
-                        </Button>
-                      </InlineStack>
-                    </Box>
-                  </>
+                {marginFloorEnabled && missingCostCount > 0 && (
+                  <s-box padding="small">
+                    <PolarisBanner tone="warning">
+                      <s-paragraph>
+                        {t(
+                          `${missingCostCount} of ${activeTargets.length} target variants have no unit cost in Shopify. Margin floor protection applies only to variants with a unit cost.`,
+                          `대상 옵션 ${activeTargets.length}개 중 ${missingCostCount}개에 Shopify 원가가 입력되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+                        )}
+                      </s-paragraph>
+                    </PolarisBanner>
+                  </s-box>
                 )}
-              </>
+              </div>
+
+              {previews.length === 0 ? (
+                <s-table-body>
+                  <s-table-row>
+                    <s-table-cell>
+                      <s-box padding="large">
+                        <s-stack direction="block" gap="small-200" alignItems="center">
+                          <s-heading>
+                            {t('No variants match the active filter', '조건에 맞는 옵션이 없습니다')}
+                          </s-heading>
+                          <s-paragraph color="subdued">
+                            {t(
+                              'Clear or widen a filter above to preview price changes.',
+                              '위 필터를 초기화하거나 범위를 넓혀 변경 미리보기를 확인하세요.',
+                            )}
+                          </s-paragraph>
+                        </s-stack>
+                      </s-box>
+                    </s-table-cell>
+                  </s-table-row>
+                </s-table-body>
+              ) : (
+                <>
+                  <s-table-header-row>
+                    <s-table-header>
+                      <PolarisCheckbox
+                        label={t('Select all visible variants', '표시된 옵션 전체 선택')}
+                        labelHidden
+                        checked={allVisibleSelected}
+                        indeterminate={someVisibleSelected}
+                        onChange={(checked) =>
+                          setSelectedIds(checked ? new Set(filtered.map((v) => v.id)) : new Set())
+                        }
+                      />
+                    </s-table-header>
+                    <s-table-header listSlot="primary">
+                      {t('Product / Variant', '상품 / 옵션')}
+                    </s-table-header>
+                    <s-table-header format="currency">{t('Current', '현재가')}</s-table-header>
+                    <s-table-header format="currency">{t('Unit Cost', '원가')}</s-table-header>
+                    <s-table-header format="currency">{t('New Price', '변경가')}</s-table-header>
+                    <s-table-header format="numeric">{t('Delta', '변동')}</s-table-header>
+                    <s-table-header format="currency">{t('Compare-At', '비교 가격')}</s-table-header>
+                    <s-table-header format="numeric">
+                      {netActive ? t('Net Margin %', '순마진율 %') : t('Margin %', '마진율 %')}
+                    </s-table-header>
+                    <s-table-header>{t('Guardrail', '가드레일')}</s-table-header>
+                    <s-table-header>{t('History', '이력')}</s-table-header>
+                  </s-table-header-row>
+
+                  <s-table-body>
+                    {visiblePreviews.map(({ variant, diff, mAfter }) => {
+                      const delta = diff.newPrice - diff.prevPrice;
+                      const deltaPct = diff.prevPrice > 0 ? (delta / diff.prevPrice) * 100 : 0;
+                      const isNeg = mAfter !== null && mAfter < 0;
+                      const isBelowFloor =
+                        rule.marginFloorPct !== null &&
+                        mAfter !== null &&
+                        mAfter < rule.marginFloorPct;
+
+                      return (
+                        <s-table-row key={variant.id}>
+                          <s-table-cell>
+                            <PolarisCheckbox
+                              label={t(
+                                `Select ${variant.productTitle} ${variant.variantTitle}`,
+                                `${variant.productTitle} ${variant.variantTitle} 선택`,
+                              )}
+                              labelHidden
+                              checked={selectedIds.has(variant.id)}
+                              onChange={(checked) => {
+                                setSelectedIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (checked) next.add(variant.id);
+                                  else next.delete(variant.id);
+                                  return next;
+                                });
+                              }}
+                            />
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <div className="product-cell">
+                              <ProductThumb src={variant.imageUrl} alt={variant.productTitle} />
+                              <div className="product-cell-text">
+                                <s-text type="strong">{variant.productTitle}</s-text>
+                                <s-text color="subdued">
+                                  {variant.variantTitle}
+                                  {variant.sku ? ` · ${variant.sku}` : ''}
+                                  {variant.vendor ? ` · ${variant.vendor}` : ''}
+                                </s-text>
+                              </div>
+                            </div>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-text fontVariantNumeric="tabular-nums">
+                              {formatMoney(diff.prevPrice, currencyCode)}
+                            </s-text>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-text
+                              color={diff.newCost === null ? 'subdued' : 'base'}
+                              fontVariantNumeric="tabular-nums"
+                            >
+                              {diff.newCost !== null
+                                ? diff.prevCost !== diff.newCost && diff.prevCost !== null
+                                  ? `${formatMoney(diff.prevCost, currencyCode)} → ${formatMoney(diff.newCost, currencyCode)}`
+                                  : formatMoney(diff.newCost, currencyCode)
+                                : t('Missing', '없음')}
+                            </s-text>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-text type="strong" fontVariantNumeric="tabular-nums">
+                              {formatMoney(diff.newPrice, currencyCode)}
+                            </s-text>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-text
+                              tone={delta === 0 ? 'neutral' : delta < 0 ? 'critical' : 'success'}
+                              fontVariantNumeric="tabular-nums"
+                            >
+                              {delta === 0
+                                ? formatMoney(0, currencyCode)
+                                : `${delta > 0 ? '+' : ''}${formatMoney(delta, currencyCode)} (${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%)`}
+                            </s-text>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                              {diff.newCompareAt !== null ? (
+                                <span className="strike">
+                                  {formatMoney(diff.newCompareAt, currencyCode)}
+                                </span>
+                              ) : (
+                                '—'
+                              )}
+                            </s-text>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-text
+                              tone={isNeg ? 'critical' : isBelowFloor ? 'warning' : 'neutral'}
+                              fontVariantNumeric="tabular-nums"
+                            >
+                              {mAfter !== null ? `${mAfter.toFixed(1)}%` : '—'}
+                            </s-text>
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            {diff.guardrail === 'clamped' ? (
+                              <s-badge tone="success">{t('Clamped', '하한 보호')}</s-badge>
+                            ) : diff.guardrail === 'skipped' ? (
+                              <s-badge tone="warning">{t('Skipped', '건너뜀')}</s-badge>
+                            ) : diff.newCost === null ? (
+                              <s-text color="subdued">{t('No cost', '원가 없음')}</s-text>
+                            ) : (
+                              <s-text color="subdued">{t('OK', '정상')}</s-text>
+                            )}
+                          </s-table-cell>
+
+                          <s-table-cell>
+                            <s-button
+                              variant="tertiary"
+                              icon="clock"
+                              data-product-history-btn={variant.productId}
+                              accessibilityLabel={t(
+                                `View price history for ${variant.productTitle}`,
+                                `${variant.productTitle} 가격 이력 보기`,
+                              )}
+                              onClick={() =>
+                                setHistoryProduct({
+                                  productId: variant.productId,
+                                  productTitle: variant.productTitle,
+                                  vendor: variant.vendor,
+                                  imageUrl: variant.imageUrl,
+                                })
+                              }
+                            />
+                          </s-table-cell>
+                        </s-table-row>
+                      );
+                    })}
+                  </s-table-body>
+                </>
+              )}
+            </s-table>
+
+            {remainingCount > 0 && (
+              <div className="table-footer-bar">
+                <s-text color="subdued" fontVariantNumeric="tabular-nums">
+                  {t(
+                    `Showing ${visiblePreviews.length} of ${sortedPreviews.length} variants`,
+                    `${sortedPreviews.length}개 중 ${visiblePreviews.length}개 표시`,
+                  )}
+                </s-text>
+                <s-button
+                  variant="secondary"
+                  onClick={() => setVisibleCount((c) => c + PREVIEW_PAGE_SIZE)}
+                >
+                  {t(
+                    `Show more (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                    `더 보기 (+${Math.min(PREVIEW_PAGE_SIZE, remainingCount)})`,
+                  )}
+                </s-button>
+              </div>
             )}
+          </s-section>
         </div>
       </div>
 
       <ConfirmModal
         open={confirmOpen}
         title={t('Confirm Bulk Price Update', '대량 가격 변경 확인')}
-        confirmLabel={t(`Apply to ${activeTargets.length} variants`, `${activeTargets.length}개 옵션에 적용`)}
+        confirmLabel={t(
+          `Apply to ${activeTargets.length} variants`,
+          `${activeTargets.length}개 옵션에 적용`,
+        )}
         loading={busy}
         warningText={
           !marginFloorEnabled
@@ -1012,7 +1206,7 @@ export function PriceEditorView({
                 : undefined
         }
         summaryLines={[
-          `${t('Target variants', '적용 대상 옵션')}: ${activeTargets.length.toLocaleString()}`,
+          `${t('Target variants', '적용 대상 옵션')}: ${activeTargets.length.toLocaleString()} (${summarizeFilter(filter, undefined, lang)})`,
           `${t('Price rule', '가격 규칙')}: ${summarizePriceRule(rule, currencyCode, lang)}`,
           `${t('Margin floor', '마진 하한')}: ${
             marginFloorEnabled
@@ -1027,7 +1221,8 @@ export function PriceEditorView({
                 ),
               ]
             : []),
-          ...(companionTagRule
+          ...(companionTagRule &&
+          (companionTagRule.tagsInput.trim() || companionTagRule.replaceFrom.trim())
             ? [`${t('Companion tags', '함께 적용할 태그')}: ${summarizeTagRule(companionTagRule, lang)}`]
             : []),
           t(
@@ -1043,9 +1238,17 @@ export function PriceEditorView({
             activeTargets,
             rule,
             companionTagRule,
+            filter,
           );
         }}
       />
-    </BlockStack>
+
+      <ProductHistoryModal
+        product={historyProduct}
+        currencyCode={currencyCode}
+        onClose={() => setHistoryProduct(null)}
+        onLoadConfig={onLoadJobConfig}
+      />
+    </s-stack>
   );
 }

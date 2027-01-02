@@ -1,4 +1,3 @@
-import '@shopify/polaris/build/esm/styles.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import './styles.css';
