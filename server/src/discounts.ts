@@ -451,6 +451,40 @@ export async function fetchShopifyAutoDiscounts(
   return out;
 }
 
+export async function fetchShopifyDiscountKind(
+  shop: string,
+  accessToken: string,
+  id: string,
+): Promise<{ method: DiscountDeliveryMethod; category: 'basic' | 'bxgy' } | null> {
+  const query = `
+    query FetchDiscountKind($id: ID!) {
+      discountNode(id: $id) {
+        discount {
+          __typename
+        }
+      }
+    }
+  `;
+
+  interface DiscountKindQuery {
+    discountNode: { discount: { __typename?: string } | null } | null;
+  }
+
+  try {
+    const data = await shopifyGraphql<DiscountKindQuery>(shop, accessToken, query, { id });
+    const typename = data.discountNode?.discount?.__typename;
+    if (typename === 'DiscountCodeBasic') return { method: 'code', category: 'basic' };
+    if (typename === 'DiscountCodeBxgy') return { method: 'code', category: 'bxgy' };
+    if (typename === 'DiscountAutomaticBasic') return { method: 'automatic', category: 'basic' };
+    if (typename === 'DiscountAutomaticBxgy') return { method: 'automatic', category: 'bxgy' };
+    return null;
+  } catch (err) {
+    const missing = detectMissingScope(err, 'read_discounts');
+    if (missing) throw missing;
+    throw err;
+  }
+}
+
 export async function createShopifyDiscount(
   shop: string,
   accessToken: string,

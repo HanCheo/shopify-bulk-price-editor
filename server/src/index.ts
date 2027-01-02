@@ -12,6 +12,7 @@ import {
   deactivateShopifyAutoDiscount,
   deleteShopifyAutoDiscount,
   fetchShopifyAutoDiscounts,
+  fetchShopifyDiscountKind,
   summarizeAutoDiscount,
   summarizeDiscountDraft,
 } from './discounts.js';
@@ -246,10 +247,21 @@ function parseSubscriptionWebhookPlan(rawBody: Buffer): PlanKey | null {
   }
 }
 
+const PRODUCTION_FALLBACK_HOST = 'https://price.inkbevel.com';
+const CLOUD_RUN_HOST_RE =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.a\.run\.app$/;
+
 function resolveHost(req: express.Request): string {
   const configured = process.env.SHOPIFY_APP_URL?.trim() || process.env.HOST?.trim();
   if (configured) return configured.replace(/\/$/, '');
-  const host = req.get('host');
+  const host = req.get('host')?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    const normalized = host?.toLowerCase() ?? '';
+    if (normalized === 'price.inkbevel.com' || CLOUD_RUN_HOST_RE.test(normalized)) {
+      return `https://${normalized}`;
+    }
+    return PRODUCTION_FALLBACK_HOST;
+  }
   return host ? `${req.protocol}://${host}` : `http://localhost:${PORT}`;
 }
 
@@ -309,7 +321,13 @@ function sendApiError(res: express.Response, err: unknown): void {
     res.status(403).json({ error: err.message, missingScope: err.missingScope });
     return;
   }
-  res.status(errorStatus(err)).json({ error: (err as Error).message });
+  const status = errorStatus(err);
+  if (status >= 500) {
+    console.error('[api-error]', err);
+    res.status(status).json({ error: 'Internal server error' });
+    return;
+  }
+  res.status(status).json({ error: (err as Error).message });
 }
 
 const VALID_CATALOG_TITLE_OPS = new Set(['keep', 'prefix', 'suffix', 'replace']);
@@ -947,7 +965,7 @@ app.post('/api/cron/tick', asyncHandler(async (req, res) => {
     const result = await runSchedulerTick(store);
     res.json({ ok: true, ...result });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1034,7 +1052,7 @@ app.get('/api/auth/callback', asyncHandler(async (req, res) => {
     }
     res.redirect(buildEmbeddedAppUrl(req, shop));
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1120,7 +1138,7 @@ app.get('/api/products', requireEmbeddedSession, asyncHandler(async (_req, res) 
     const data = await getCatalogForShop(store, shop, sessionToken);
     res.json({ shop, ...data });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1140,7 +1158,7 @@ app.get('/api/jobs/product-history', requireEmbeddedSession, asyncHandler(async 
     const result = await getProductHistoryForShop(store, shop, { productId, q, limit });
     res.json(result);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1188,7 +1206,7 @@ app.post('/api/jobs/price', requireEmbeddedSession, asyncHandler(async (req, res
     });
     res.json({ job });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1217,7 +1235,7 @@ app.post('/api/jobs/tags', requireEmbeddedSession, asyncHandler(async (req, res)
     });
     res.json({ job });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1531,7 +1549,7 @@ app.get('/api/markets', requireEmbeddedSession, asyncHandler(async (_req, res) =
     const data = await getMarketsForShop(store, shop, sessionToken);
     res.json({ shop, ...data });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1564,7 +1582,7 @@ app.post('/api/jobs/market-price', requireEmbeddedSession, asyncHandler(async (r
     });
     res.json({ job });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1596,7 +1614,7 @@ app.get('/api/omnibus/ledger', requireEmbeddedSession, asyncHandler(async (_req,
     const currency = await resolveShopCurrency(shop, sessionToken, firstCurrency);
     res.json(buildOmnibusLedgerResponse(records, currency));
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1655,7 +1673,7 @@ app.post('/api/omnibus/check', requireEmbeddedSession, asyncHandler(async (req, 
         : (records.find((r) => r.currency && r.currency !== 'DEFAULT')?.currency ?? 'DEFAULT');
     res.json(checkOmnibusItems(normalizedItems, records, defaultCurrency));
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1683,7 +1701,7 @@ app.post('/api/omnibus/snapshot-baseline', requireEmbeddedSession, asyncHandler(
     const ledger = buildOmnibusLedgerResponse(allRecords, currencyCode, nowMs);
     res.json({ ...ledger, capturedCount: observations.length });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1735,7 +1753,7 @@ app.post('/api/omnibus/sync-metafields', requireEmbeddedSession, asyncHandler(as
       simulated: true,
     });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1751,7 +1769,7 @@ app.post('/api/markets/margin-lock/preview', requireEmbeddedSession, asyncHandle
     const result = await previewMarketsMarginLockForShop(store, shop, input, sessionToken);
     res.json(result);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1771,7 +1789,7 @@ app.post('/api/markets/margin-lock/apply', requireEmbeddedSession, asyncHandler(
     });
     res.json(result);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1781,7 +1799,7 @@ app.get('/api/margin-drift/status', requireEmbeddedSession, asyncHandler(async (
     const status = await getMarginDriftStatusForShop(store, shop);
     res.json(status);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1801,7 +1819,7 @@ app.put('/api/margin-drift/config', requireEmbeddedSession, asyncHandler(async (
       summary: buildMarginDriftSummary(config, alerts),
     });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1812,7 +1830,7 @@ app.post('/api/margin-drift/run', requireEmbeddedSession, asyncHandler(async (_r
     const result = await runMarginDriftCheckForShop(store, shop, { sessionToken });
     res.json(result);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -1832,7 +1850,7 @@ app.post('/api/margin-drift/alerts/:id/ack', requireEmbeddedSession, asyncHandle
     const status = await getMarginDriftStatusForShop(store, shop);
     res.json({ alert: updated, ...status });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 app.get('/api/discounts', requireEmbeddedSession, asyncHandler(async (_req, res) => {
@@ -2188,7 +2206,7 @@ app.post('/api/margin-audit/scan', requireEmbeddedSession, asyncHandler(async (r
     const result = await runMarginAuditForShop(store, shop, body, sessionToken);
     res.json(result);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2242,7 +2260,7 @@ app.post('/api/margin-audit/apply-safe-prices', requireEmbeddedSession, asyncHan
     });
     res.json(result);
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2367,6 +2385,8 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
     const isLive = Boolean(session);
     const accessToken = isLive ? await getValidAccessToken(store, shop, sessionToken) : '';
 
+    let resolvedMethod: DiscountDeliveryMethod | undefined = method;
+
     if (action === 'activate' && isPlanEnforced()) {
       const plan = normalizePlan(session?.plan);
       const limits = PLAN_LIMITS[plan];
@@ -2374,14 +2394,19 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
         ? await fetchShopifyAutoDiscounts(shop, accessToken)
         : await store.getDemoDiscounts();
       const target = existing.find((d) => d.id === id);
-      const isCodeBasic =
-        (target?.method === 'code' || method === 'code' || id.includes('DiscountCodeNode')) &&
-        target?.category !== 'bxgy' &&
-        target?.valueType !== 'bxgy';
       const activeOtherCount = existing.filter(
         (d) => d.id !== id && d.status !== 'EXPIRED',
       ).length;
       if (plan === 'free') {
+        const verifiedKind = target
+          ? { method: target.method, category: target.category }
+          : isLive
+            ? await fetchShopifyDiscountKind(shop, accessToken, id)
+            : null;
+        const isCodeBasic =
+          verifiedKind?.method === 'code' &&
+          verifiedKind?.category === 'basic' &&
+          target?.valueType !== 'bxgy';
         if (!isCodeBasic) {
           res.status(402).json({
             error:
@@ -2389,6 +2414,7 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
           });
           return;
         }
+        resolvedMethod = 'code';
         if (activeOtherCount >= 1) {
           res.status(402).json({
             error:
@@ -2405,7 +2431,7 @@ app.post('/api/discounts/:id/action', requireEmbeddedSession, asyncHandler(async
     }
 
     if (isLive) {
-      if (action === 'activate') await activateShopifyAutoDiscount(shop, accessToken, id, method);
+      if (action === 'activate') await activateShopifyAutoDiscount(shop, accessToken, id, resolvedMethod);
       else if (action === 'deactivate') await deactivateShopifyAutoDiscount(shop, accessToken, id, method);
       else await deleteShopifyAutoDiscount(shop, accessToken, id, method);
       res.json({ ok: true });
@@ -2465,7 +2491,7 @@ app.post('/api/schedules/:id/action', requireEmbeddedSession, asyncHandler(async
     }
     res.status(400).json({ error: 'Unsupported action' });
   } catch (err) {
-    res.status(errorStatus(err)).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2558,7 +2584,7 @@ app.post('/api/billing/subscribe', requireEmbeddedSession, asyncHandler(async (r
     const result = await createShopifySubscription(shop, accessToken, tier, interval, returnUrl, test);
     res.json(result);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2627,7 +2653,7 @@ app.post('/api/billing/cancel', requireEmbeddedSession, asyncHandler(async (_req
       billing,
     });
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    sendApiError(res, err);
   }
 }));
 
@@ -2694,11 +2720,11 @@ app.use((err: unknown, req: express.Request, res: express.Response, next: expres
     return;
   }
   if (req.path.startsWith('/api/')) {
-    const domainStatus = errorStatus(err);
-    if (domainStatus !== 500) {
-      res.status(domainStatus).json({ error: (err as Error).message });
+    if (errorStatus(err) < 500) {
+      sendApiError(res, err);
       return;
     }
+    if (status >= 500) console.error('[api-error]', err);
     res.status(status).json({ error: 'Internal server error' });
     return;
   }
