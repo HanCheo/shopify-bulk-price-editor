@@ -24,6 +24,47 @@ export type PlanKey = 'free' | BillingTier;
 
 export type BillingInterval = 'EVERY_30_DAYS' | 'ANNUAL';
 
+export type SupportedLocale = 'en' | 'ko' | 'ja' | 'es' | 'fr' | 'de';
+
+export type LocalePreference = 'auto' | SupportedLocale;
+
+export const VALID_LOCALE_PREFERENCES: readonly LocalePreference[] = [
+  'auto',
+  'en',
+  'ko',
+  'ja',
+  'es',
+  'fr',
+  'de',
+] as const;
+
+const VALID_LOCALE_PREFERENCE_SET = new Set<string>(VALID_LOCALE_PREFERENCES);
+
+export function isValidLocalePreference(value: unknown): value is LocalePreference {
+  return typeof value === 'string' && VALID_LOCALE_PREFERENCE_SET.has(value);
+}
+
+export function normalizeLocalePreference(value: unknown): LocalePreference {
+  return isValidLocalePreference(value) ? value : 'auto';
+}
+
+export interface ShopSettings {
+  localePreference: LocalePreference;
+}
+
+export function parseShopSettingsInput(body: unknown): { settings?: ShopSettings; error?: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { error: 'Request body must be a JSON object' };
+  }
+  const raw = (body as Record<string, unknown>).localePreference;
+  if (!isValidLocalePreference(raw)) {
+    return {
+      error: `Invalid localePreference. Expected one of: ${VALID_LOCALE_PREFERENCES.join(', ')}`,
+    };
+  }
+  return { settings: { localePreference: raw } };
+}
+
 export interface ActiveSubscriptionInfo {
   id: string;
   name: string;
@@ -319,6 +360,7 @@ export interface ShopSession {
   usageMonth?: string | null;
   monthlyRevertCount?: number;
   revertUsageMonth?: string | null;
+  localePreference?: LocalePreference;
 }
 
 export type MarginAuditDiscountKind = 'product' | 'order' | 'shipping' | 'bxgy';

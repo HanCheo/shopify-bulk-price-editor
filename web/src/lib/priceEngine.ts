@@ -1,4 +1,4 @@
-import type { UiLocale } from './i18n';
+import { translate, type UiLocale } from './i18n';
 import type {
   CharmRounding,
   CreateAutoDiscountInput,
@@ -173,20 +173,19 @@ export function getCharmRoundingOptions(
   currencyCode: string,
   lang: UiLocale = 'en',
 ): Array<{ value: CharmRounding; label: string }> {
-  const ko = lang === 'ko';
   if (isZeroDecimalCurrency(currencyCode)) {
     return [
-      { value: 'none', label: ko ? '사용 안 함 (정수)' : 'None (whole unit)' },
-      { value: '99', label: ko ? '끝자리 900 / 90' : 'Charm 900 / 90' },
-      { value: '95', label: ko ? '끝자리 500 / 50' : 'Half-step 500 / 50' },
-      { value: '00', label: ko ? '100 단위 반올림' : 'Round to 100' },
+      { value: 'none', label: translate(lang, 'None (whole unit)', '사용 안 함 (정수)') },
+      { value: '99', label: translate(lang, 'Charm 900 / 90', '끝자리 900 / 90') },
+      { value: '95', label: translate(lang, 'Half-step 500 / 50', '끝자리 500 / 50') },
+      { value: '00', label: translate(lang, 'Round to 100', '100 단위 반올림') },
     ];
   }
   return [
-    { value: 'none', label: ko ? '사용 안 함 (정확한 값)' : 'None (exact)' },
-    { value: '99', label: ko ? '.99 끝자리' : 'End in .99' },
-    { value: '95', label: ko ? '.95 끝자리' : 'End in .95' },
-    { value: '00', label: ko ? '정수 단위 (.00)' : 'Whole unit (.00)' },
+    { value: 'none', label: translate(lang, 'None (exact)', '사용 안 함 (정확한 값)') },
+    { value: '99', label: translate(lang, 'End in .99', '.99 끝자리') },
+    { value: '95', label: translate(lang, 'End in .95', '.95 끝자리') },
+    { value: '00', label: translate(lang, 'Whole unit (.00)', '정수 단위 (.00)') },
   ];
 }
 
@@ -530,13 +529,14 @@ export function calcMarginPct(
 
 const moneyFormatters = new Map<string, Intl.NumberFormat>();
 
-export function formatMoney(amount: number, currencyCode = 'USD'): string {
+export function formatMoney(amount: number, currencyCode = 'USD', intlLocale?: string): string {
   const code = (currencyCode || 'USD').toUpperCase();
-  let fmt = moneyFormatters.get(code);
+  const cacheKey = `${intlLocale ?? ''}:${code}`;
+  let fmt = moneyFormatters.get(cacheKey);
   if (!fmt) {
     try {
-      fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: code });
-      moneyFormatters.set(code, fmt);
+      fmt = new Intl.NumberFormat(intlLocale, { style: 'currency', currency: code });
+      moneyFormatters.set(cacheKey, fmt);
     } catch {
       return code === 'USD' ? `$${amount.toFixed(2)}` : `${amount.toFixed(2)} ${code}`;
     }
@@ -683,11 +683,10 @@ function roundingSummaryLabel(
   currencyCode: string,
   lang: UiLocale,
 ): string {
-  const ko = lang === 'ko';
   if (isZeroDecimalCurrency(currencyCode)) {
-    if (rounding === '99') return ko ? '끝자리 900/90' : 'charm 900/90';
-    if (rounding === '95') return ko ? '끝자리 500/50' : 'charm 500/50';
-    return ko ? '100 단위' : 'round 100';
+    if (rounding === '99') return translate(lang, 'charm 900/90', '끝자리 900/90');
+    if (rounding === '95') return translate(lang, 'charm 500/50', '끝자리 500/50');
+    return translate(lang, 'round 100', '100 단위');
   }
   return `.${rounding}`;
 }
@@ -698,20 +697,21 @@ export function summarizeMarketPriceRule(
   currencyCode: string,
   lang: UiLocale = 'en',
 ): string {
-  const ko = lang === 'ko';
   if (rule.mode === 'reset') {
-    return ko
-      ? `${marketTitle} (${currencyCode}) · 고정 가격 해제 (자동 환율 복원)`
-      : `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`;
+    return translate(
+      lang,
+      `${marketTitle} (${currencyCode}) · Reset fixed prices to auto rate`,
+      `${marketTitle} (${currencyCode}) · 고정 가격 해제 (자동 환율 복원)`,
+    );
   }
   const formattedAmt = formatMoney(rule.value, currencyCode);
   const opMap: Record<MarketPriceRule['op'], string> = {
-    keep: ko ? '가격 유지' : 'Keep price',
+    keep: translate(lang, 'Keep price', '가격 유지'),
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
     decrease_amt: `-${formattedAmt}`,
     increase_amt: `+${formattedAmt}`,
-    fixed: ko ? `고정 ${formattedAmt}` : `Set ${formattedAmt}`,
+    fixed: translate(lang, `Set ${formattedAmt}`, `고정 ${formattedAmt}`),
   };
   const parts = [`${marketTitle} (${currencyCode})`, opMap[rule.op]];
   if (rule.rounding !== 'none') {
@@ -725,22 +725,28 @@ export function summarizeAutoDiscount(
   currencyCode = 'USD',
   lang: UiLocale = 'en',
 ): string {
-  const ko = lang === 'ko';
   const count = Array.from(new Set(input.productIds)).length;
-  if (ko) {
-    const valueText =
-      input.valueType === 'percentage'
-        ? `${input.value}% 할인`
-        : `품목당 ${formatMoney(Number(input.value), currencyCode)} 할인`;
-    const scopeText = input.scope === 'all' ? '전체 상품' : `${count}개 상품`;
-    return `${scopeText} · ${valueText}`;
+  const formattedAmt = formatMoney(Number(input.value), currencyCode);
+  if (input.valueType === 'percentage') {
+    return input.scope === 'all'
+      ? translate(lang, `${input.value}% off on all products`, `전체 상품 · ${input.value}% 할인`)
+      : translate(
+          lang,
+          `${input.value}% off on ${count} product(s)`,
+          `${count}개 상품 · ${input.value}% 할인`,
+        );
   }
-  const valueText =
-    input.valueType === 'percentage'
-      ? `${input.value}% off`
-      : `${formatMoney(Number(input.value), currencyCode)} off each item`;
-  const scopeText = input.scope === 'all' ? 'all products' : `${count} product(s)`;
-  return `${valueText} on ${scopeText}`;
+  return input.scope === 'all'
+    ? translate(
+        lang,
+        `${formattedAmt} off each item on all products`,
+        `전체 상품 · 품목당 ${formattedAmt} 할인`,
+      )
+    : translate(
+        lang,
+        `${formattedAmt} off each item on ${count} product(s)`,
+        `${count}개 상품 · 품목당 ${formattedAmt} 할인`,
+      );
 }
 
 export function summarizeFilter(
@@ -749,28 +755,28 @@ export function summarizeFilter(
   lang: UiLocale = 'en',
   currencyCode = 'USD',
 ): string {
-  const ko = lang === 'ko';
   const parts: string[] = [];
   const activeCollections = getFilterCollections(filter);
   if (activeCollections.length > 0) {
-    const label = ko
-      ? '컬렉션'
-      : activeCollections.length > 1
-        ? 'Collections'
-        : 'Collection';
+    const label =
+      activeCollections.length > 1
+        ? translate(lang, 'Collections', '컬렉션')
+        : translate(lang, 'Collection', '컬렉션');
     parts.push(`${label}: ${activeCollections.join(', ')}`);
   }
-  if (filter.vendor) parts.push(`${ko ? '공급업체' : 'Vendor'}: ${filter.vendor}`);
-  if (filter.productType) parts.push(`${ko ? '유형' : 'Type'}: ${filter.productType}`);
-  if (filter.status) parts.push(`${ko ? '상태' : 'Status'}: ${filter.status}`);
-  if (filter.tag) parts.push(`${ko ? '태그' : 'Tag'}: ${filter.tag}`);
+  if (filter.vendor) parts.push(`${translate(lang, 'Vendor', '공급업체')}: ${filter.vendor}`);
+  if (filter.productType) parts.push(`${translate(lang, 'Type', '유형')}: ${filter.productType}`);
+  if (filter.status) parts.push(`${translate(lang, 'Status', '상태')}: ${filter.status}`);
+  if (filter.tag) parts.push(`${translate(lang, 'Tag', '태그')}: ${filter.tag}`);
   if (filter.tags && filter.tags.length > 0) {
     const modeLabel =
-      filter.tagMatchMode === 'all' ? (ko ? '모두 포함' : 'all') : ko ? '하나라도' : 'any';
-    parts.push(`${ko ? '태그' : 'Tags'} (${modeLabel}): ${filter.tags.join(', ')}`);
+      filter.tagMatchMode === 'all'
+        ? translate(lang, 'all', '모두 포함')
+        : translate(lang, 'any', '하나라도');
+    parts.push(`${translate(lang, 'Tags', '태그')} (${modeLabel}): ${filter.tags.join(', ')}`);
   }
-  if (filter.excludeTag) parts.push(`${ko ? '제외' : 'Exclude'}: ${filter.excludeTag}`);
-  if (filter.search) parts.push(`${ko ? '검색' : 'Query'}: "${filter.search}"`);
+  if (filter.excludeTag) parts.push(`${translate(lang, 'Exclude', '제외')}: ${filter.excludeTag}`);
+  if (filter.search) parts.push(`${translate(lang, 'Query', '검색')}: "${filter.search}"`);
   if (filter.minPrice || filter.maxPrice) {
     const minStr = filter.minPrice ? formatMoney(Number(filter.minPrice), currencyCode) : '0';
     const maxStr = filter.maxPrice ? formatMoney(Number(filter.maxPrice), currencyCode) : '∞';
@@ -778,25 +784,27 @@ export function summarizeFilter(
   }
   if (filter.minInventory || filter.maxInventory) {
     parts.push(
-      `${ko ? '재고' : 'Inv'}: ${filter.minInventory || '0'}–${filter.maxInventory || '∞'}`,
+      `${translate(lang, 'Inv', '재고')}: ${filter.minInventory || '0'}–${filter.maxInventory || '∞'}`,
     );
   }
   if (filter.minMarginPct || filter.maxMarginPct) {
     parts.push(
-      `${ko ? '마진' : 'Margin'}: ${filter.minMarginPct || '-∞'}%–${filter.maxMarginPct || '∞'}%`,
+      `${translate(lang, 'Margin', '마진')}: ${filter.minMarginPct || '-∞'}%–${filter.maxMarginPct || '∞'}%`,
     );
   }
   if (filter.hasCompareAt) {
     parts.push(
-      `${ko ? '비교가' : 'Compare-at'}: ${
-        filter.hasCompareAt === 'yes' ? (ko ? '있음' : 'yes') : ko ? '없음' : 'no'
+      `${translate(lang, 'Compare-at', '비교가')}: ${
+        filter.hasCompareAt === 'yes' ? translate(lang, 'yes', '있음') : translate(lang, 'no', '없음')
       }`,
     );
   }
   if (selectedCount !== undefined) {
-    parts.push(ko ? `${selectedCount}개 옵션` : `${selectedCount} variants`);
+    parts.push(translate(lang, `${selectedCount} variants`, `${selectedCount}개 옵션`));
   }
-  return parts.length > 0 ? parts.join(' · ') : ko ? '전체 카탈로그 옵션' : 'All catalog variants';
+  return parts.length > 0
+    ? parts.join(' · ')
+    : translate(lang, 'All catalog variants', '전체 카탈로그 옵션');
 }
 
 export function summarizePriceRule(
@@ -804,76 +812,85 @@ export function summarizePriceRule(
   currencyCode = 'USD',
   lang: UiLocale = 'en',
 ): string {
-  const ko = lang === 'ko';
+  const formattedAmt = formatMoney(rule.value, currencyCode);
   const opMap: Record<PriceRule['op'], string> = {
-    keep: ko ? '가격 유지' : 'Keep price',
+    keep: translate(lang, 'Keep price', '가격 유지'),
     decrease_pct: `-${rule.value}%`,
     increase_pct: `+${rule.value}%`,
-    decrease_amt: `-${formatMoney(rule.value, currencyCode)}`,
-    increase_amt: `+${formatMoney(rule.value, currencyCode)}`,
-    fixed: ko ? `고정 ${formatMoney(rule.value, currencyCode)}` : `Set ${formatMoney(rule.value, currencyCode)}`,
+    decrease_amt: `-${formattedAmt}`,
+    increase_amt: `+${formattedAmt}`,
+    fixed: translate(lang, `Set ${formattedAmt}`, `고정 ${formattedAmt}`),
   };
   const parts = [opMap[rule.op]];
   if (rule.op !== 'keep' && rule.rounding !== 'none') {
     parts.push(roundingSummaryLabel(rule.rounding, currencyCode, lang));
   }
   if (rule.compareAtMode === 'move_current') {
-    parts.push(ko ? '비교가 ← 현재가' : 'compare-at <- current');
+    parts.push(translate(lang, 'compare-at <- current', '비교가 ← 현재가'));
   }
   if (rule.compareAtMode === 'clear') {
-    parts.push(ko ? '비교가 삭제' : 'clear compare-at');
+    parts.push(translate(lang, 'clear compare-at', '비교가 삭제'));
   }
   if (rule.compareAtMode === 'add_pct') {
-    parts.push(ko ? `비교가 +${rule.compareAtPct}%` : `compare-at +${rule.compareAtPct}%`);
+    parts.push(translate(lang, `compare-at +${rule.compareAtPct}%`, `비교가 +${rule.compareAtPct}%`));
   }
   if (rule.marginFloorPct && rule.marginFloorPct > 0) {
     const modeLabel =
-      rule.marginFloorMode === 'skip' ? (ko ? '건너뜀' : 'skip') : ko ? '하한 고정' : 'clamp';
+      rule.marginFloorMode === 'skip'
+        ? translate(lang, 'skip', '건너뜀')
+        : translate(lang, 'clamp', '하한 고정');
     const c = normalizeNetCosts(rule);
     if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0 || c.shippingCost > 0) {
       const feeParts: string[] = [];
       if (c.paymentFeePct > 0 || c.paymentFeeFixed > 0) {
         const pct = c.paymentFeePct > 0 ? `${c.paymentFeePct}%` : '';
         const fix = c.paymentFeeFixed > 0 ? formatMoney(c.paymentFeeFixed, currencyCode) : '';
-        feeParts.push(`${ko ? '수수료' : 'fee'} ${[pct, fix].filter(Boolean).join('+')}`);
+        feeParts.push(`${translate(lang, 'fee', '수수료')} ${[pct, fix].filter(Boolean).join('+')}`);
       }
       if (c.shippingCost > 0) {
-        feeParts.push(`${ko ? '배송' : 'ship'} ${formatMoney(c.shippingCost, currencyCode)}`);
+        feeParts.push(`${translate(lang, 'ship', '배송')} ${formatMoney(c.shippingCost, currencyCode)}`);
       }
       parts.push(
-        ko
-          ? `최소 순마진 ${rule.marginFloorPct}% (${modeLabel}, ${feeParts.join(', ')})`
-          : `min ${rule.marginFloorPct}% net margin (${modeLabel}, ${feeParts.join(', ')})`,
+        translate(
+          lang,
+          `min ${rule.marginFloorPct}% net margin (${modeLabel}, ${feeParts.join(', ')})`,
+          `최소 순마진 ${rule.marginFloorPct}% (${modeLabel}, ${feeParts.join(', ')})`,
+        ),
       );
     } else {
       parts.push(
-        ko
-          ? `최소 마진 ${rule.marginFloorPct}% (${modeLabel})`
-          : `min ${rule.marginFloorPct}% margin (${modeLabel})`,
+        translate(
+          lang,
+          `min ${rule.marginFloorPct}% margin (${modeLabel})`,
+          `최소 마진 ${rule.marginFloorPct}% (${modeLabel})`,
+        ),
       );
     }
   }
   if (rule.includeDiscountStacking) {
-    parts.push(ko ? '할인 중첩 반영' : 'stacking guard');
+    parts.push(translate(lang, 'stacking guard', '할인 중첩 반영'));
   }
   if (rule.unitCostOp === 'set') {
-    parts.push(`${ko ? '원가' : 'cost'} ${formatMoney(rule.unitCostValue, currencyCode)}`);
+    parts.push(`${translate(lang, 'cost', '원가')} ${formatMoney(rule.unitCostValue, currencyCode)}`);
   } else if (rule.unitCostOp === 'adjust_pct') {
-    parts.push(`${ko ? '원가' : 'cost'} ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`);
+    parts.push(
+      `${translate(lang, 'cost', '원가')} ${rule.unitCostValue >= 0 ? '+' : ''}${rule.unitCostValue}%`,
+    );
   }
   return parts.join(' · ');
 }
 
 export function summarizeTagRule(rule: TagRule, lang: UiLocale = 'en'): string {
-  const ko = lang === 'ko';
   if (rule.op === 'replace') {
-    return ko
-      ? `치환 "${rule.replaceFrom}" → "${rule.replaceTo}"`
-      : `Replace "${rule.replaceFrom}" -> "${rule.replaceTo}"`;
+    return translate(
+      lang,
+      `Replace "${rule.replaceFrom}" -> "${rule.replaceTo}"`,
+      `치환 "${rule.replaceFrom}" → "${rule.replaceTo}"`,
+    );
   }
-  return ko
-    ? `${rule.op === 'add' ? '추가' : '제거'} [${rule.tagsInput}]`
-    : `${rule.op === 'add' ? 'Add' : 'Remove'} [${rule.tagsInput}]`;
+  return rule.op === 'add'
+    ? translate(lang, `Add [${rule.tagsInput}]`, `추가 [${rule.tagsInput}]`)
+    : translate(lang, `Remove [${rule.tagsInput}]`, `제거 [${rule.tagsInput}]`);
 }
 
 export function escapeCsvCell(val: string | number | null | undefined): string {

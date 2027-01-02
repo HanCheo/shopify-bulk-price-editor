@@ -7,22 +7,24 @@ import { Pool, type PoolClient } from 'pg';
 import { createDemoCatalog, createDemoDiscounts, createDemoJobs, createDemoMarkets } from './demoCatalog.js';
 import { createDemoOmnibusLedger, normalizeOmnibusCurrency, omnibusRecordKey } from './omnibusLedger.js';
 import { normalizePlan } from './shopify.js';
-import type {
-  AutoDiscount,
-  MarginDriftAlert,
-  MarginDriftCadenceHours,
-  MarginDriftConfig,
-  MarginDriftRiskItem,
-  MarginDriftWebhookStatus,
-  MarketCatalogInfo,
-  OmnibusLedgerRecord,
-  PlanKey,
-  PlanLimits,
-  PriceJob,
-  ProductVariant,
-  ScheduledSale,
-  ShopSession,
-  SnapshotItem,
+import {
+  normalizeLocalePreference,
+  type AutoDiscount,
+  type MarginDriftAlert,
+  type MarginDriftCadenceHours,
+  type MarginDriftConfig,
+  type MarginDriftRiskItem,
+  type MarginDriftWebhookStatus,
+  type MarketCatalogInfo,
+  type OmnibusLedgerRecord,
+  type PlanKey,
+  type PlanLimits,
+  type PriceJob,
+  type ProductVariant,
+  type ScheduledSale,
+  type ShopSession,
+  type ShopSettings,
+  type SnapshotItem,
 } from './types.js';
 
 const SNAPSHOT_CHUNK_BYTES = 700_000;
@@ -43,6 +45,7 @@ export interface ShopTokenPatch {
 
 interface JsonDb {
   shops: Record<string, ShopSession>;
+  shopSettings?: Record<string, ShopSettings>;
   jobs: PriceJob[];
   schedules: ScheduledSale[];
   demoCatalog: ProductVariant[];
@@ -61,6 +64,8 @@ export interface Store {
   upsertShop(session: ShopSession): Promise<void>;
   updateShopTokens(shop: string, patch: ShopTokenPatch): Promise<void>;
   updateShopPlan(shop: string, plan: PlanKey): Promise<void>;
+  getShopSettings(shop: string): Promise<ShopSettings>;
+  updateShopSettings(shop: string, settings: ShopSettings): Promise<ShopSettings>;
   reserveMonthlyUsage(
     shop: string,
     month: string,
@@ -215,11 +220,24 @@ function createJsonStore(filePath: string): Store {
     async getShop(shop) {
       const db = await load();
       const s = db.shops[shop];
-      return s ? { ...s, plan: normalizePlan(s.plan) } : null;
+      return s
+        ? {
+            ...s,
+            plan: normalizePlan(s.plan),
+            localePreference: normalizeLocalePreference(s.localePreference),
+          }
+        : null;
     },
     async upsertShop(session) {
       const db = await load();
-      db.shops[session.shop] = { ...session, plan: normalizePlan(session.plan) };
+      const existing = db.shops[session.shop];
+      db.shops[session.shop] = {
+        ...session,
+        plan: normalizePlan(session.plan),
+        localePreference: normalizeLocalePreference(
+          session.localePreference ?? existing?.localePreference ?? db.shopSettings?.[session.shop]?.localePreference,
+        ),
+      };
       await save(db);
     },
     async updateShopTokens(shop, patch) {
@@ -247,6 +265,27 @@ function createJsonStore(filePath: string): Store {
         updatedAt: new Date().toISOString(),
       };
       await save(db);
+    },
+    async getShopSettings(shop) {
+      const db = await load();
+      const raw = db.shops[shop]?.localePreference ?? db.shopSettings?.[shop]?.localePreference;
+      return { localePreference: normalizeLocalePreference(raw) };
+    },
+    async updateShopSettings(shop, settings) {
+      const db = await load();
+      const localePreference = normalizeLocalePreference(settings.localePreference);
+      const existing = db.shops[shop];
+      if (existing) {
+        db.shops[shop] = {
+          ...existing,
+          localePreference,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        db.shopSettings = { ...(db.shopSettings ?? {}), [shop]: { localePreference } };
+      }
+      await save(db);
+      return { localePreference };
     },
     async reserveMonthlyUsage(shop, month, delta, limit) {
       if (delta <= 0) return { allowed: true, used: 0 };
@@ -309,6 +348,7 @@ function createJsonStore(filePath: string): Store {
     async deleteShop(shop) {
       const db = await load();
       delete db.shops[shop];
+      if (db.shopSettings) delete db.shopSettings[shop];
       db.jobs = db.jobs.filter((j) => j.shop !== shop);
       db.schedules = db.schedules.filter((s) => s.shop !== shop);
       db.omnibusLedger = (db.omnibusLedger ?? []).filter((r) => r.shop !== shop);
@@ -798,6 +838,7 @@ function createFirestoreStore(): Store {
         usageMonth: d.usageMonth ?? null,
         monthlyRevertCount: d.monthlyRevertCount ?? 0,
         revertUsageMonth: d.revertUsageMonth ?? null,
+        localePreference: normalizeLocalePreference(d.localePreference),
       };
       shopCache.set(shop, { value: session, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
       return { ...session };
@@ -817,9 +858,12 @@ function createFirestoreStore(): Store {
         usageMonth: session.usageMonth ?? null,
         monthlyRevertCount: session.monthlyRevertCount ?? 0,
         revertUsageMonth: session.revertUsageMonth ?? null,
+        ...(session.localePreference !== undefined
+          ? { localePreference: normalizeLocalePreference(session.localePreference) }
+          : {}),
       };
       await db.collection('shops').doc(session.shop).set(normalized, { merge: true });
-      shopCache.set(session.shop, { value: normalized, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      shopCache.delete(session.shop);
     },
     async updateShopTokens(shop, patch) {
       const updatedAt = new Date().toISOString();
@@ -850,6 +894,23 @@ function createFirestoreStore(): Store {
         if (!isFirestoreNotFound(err)) throw err;
       }
       shopCache.delete(shop);
+    },
+    async getShopSettings(shop) {
+      const s = await this.getShop(shop);
+      return { localePreference: normalizeLocalePreference(s?.localePreference) };
+    },
+    async updateShopSettings(shop, settings) {
+      const localePreference = normalizeLocalePreference(settings.localePreference);
+      try {
+        await db.collection('shops').doc(shop).update({
+          localePreference,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        if (!isFirestoreNotFound(err)) throw err;
+      }
+      shopCache.delete(shop);
+      return { localePreference };
     },
     async reserveMonthlyUsage(shop, month, delta, limit) {
       if (delta <= 0) return { allowed: true, used: 0 };
@@ -882,6 +943,7 @@ function createFirestoreStore(): Store {
             usageMonth: month,
             monthlyRevertCount: Number(d.monthlyRevertCount ?? 0),
             revertUsageMonth: d.revertUsageMonth ?? null,
+            localePreference: normalizeLocalePreference(d.localePreference),
           } satisfies ShopSession,
         };
       });
@@ -916,6 +978,7 @@ function createFirestoreStore(): Store {
           usageMonth: month,
           monthlyRevertCount: Number(d.monthlyRevertCount ?? 0),
           revertUsageMonth: d.revertUsageMonth ?? null,
+          localePreference: normalizeLocalePreference(d.localePreference),
         } satisfies ShopSession;
       });
       if (updated) {
@@ -952,6 +1015,7 @@ function createFirestoreStore(): Store {
             usageMonth: d.usageMonth ?? null,
             monthlyRevertCount: nextCount,
             revertUsageMonth: month,
+            localePreference: normalizeLocalePreference(d.localePreference),
           } satisfies ShopSession,
         };
       });
@@ -985,6 +1049,7 @@ function createFirestoreStore(): Store {
           usageMonth: d.usageMonth ?? null,
           monthlyRevertCount: nextCount,
           revertUsageMonth: month,
+          localePreference: normalizeLocalePreference(d.localePreference),
         } satisfies ShopSession;
       });
       if (updated) {
@@ -1621,17 +1686,21 @@ function createPgStore(connectionString: string): Store {
         usageMonth: row.usage_month ?? null,
         monthlyRevertCount: Number(row.monthly_revert_count ?? 0),
         revertUsageMonth: row.revert_usage_month ?? null,
+        localePreference: normalizeLocalePreference(row.locale_preference),
         installedAt: new Date(row.installed_at).toISOString(),
         updatedAt: new Date(row.updated_at).toISOString(),
       };
     },
     async upsertShop(s) {
+      const explicitLocale = s.localePreference !== undefined
+        ? normalizeLocalePreference(s.localePreference)
+        : null;
       await pool.query(
         `INSERT INTO shops (
            shop, access_token, scope, plan, refresh_token, token_expires_at,
            refresh_token_expires_at, monthly_variant_count, usage_month,
-           monthly_revert_count, revert_usage_month, installed_at, updated_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           monthly_revert_count, revert_usage_month, locale_preference, installed_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,COALESCE($12,'auto'),$13,$14)
          ON CONFLICT (shop) DO UPDATE SET
            access_token = EXCLUDED.access_token,
            scope = EXCLUDED.scope,
@@ -1643,6 +1712,7 @@ function createPgStore(connectionString: string): Store {
            usage_month = EXCLUDED.usage_month,
            monthly_revert_count = EXCLUDED.monthly_revert_count,
            revert_usage_month = EXCLUDED.revert_usage_month,
+           locale_preference = COALESCE($12, shops.locale_preference),
            updated_at = EXCLUDED.updated_at`,
         [
           s.shop,
@@ -1656,6 +1726,7 @@ function createPgStore(connectionString: string): Store {
           s.usageMonth ?? null,
           s.monthlyRevertCount ?? 0,
           s.revertUsageMonth ?? null,
+          explicitLocale,
           s.installedAt,
           s.updatedAt,
         ],
@@ -1690,6 +1761,24 @@ function createPgStore(connectionString: string): Store {
          WHERE shop = $1`,
         [shop, normalizePlan(plan), new Date().toISOString()],
       );
+    },
+    async getShopSettings(shop) {
+      const res = await pool.query<{ locale_preference: string | null }>(
+        'SELECT locale_preference FROM shops WHERE shop = $1',
+        [shop],
+      );
+      return { localePreference: normalizeLocalePreference(res.rows[0]?.locale_preference) };
+    },
+    async updateShopSettings(shop, settings) {
+      const localePreference = normalizeLocalePreference(settings.localePreference);
+      await pool.query(
+        `UPDATE shops
+         SET locale_preference = $2,
+             updated_at = $3
+         WHERE shop = $1`,
+        [shop, localePreference, new Date().toISOString()],
+      );
+      return { localePreference };
     },
     async reserveMonthlyUsage(shop, month, delta, limit) {
       if (delta <= 0) return { allowed: true, used: 0 };

@@ -9,7 +9,11 @@ import {
   createSeedSchedules,
   createSeedStoreDiscounts,
 } from '../data/sandboxCatalog';
-import { detectUiLocale } from './i18n';
+import {
+  detectUiLocale,
+  normalizeLocalePreference,
+  type LocalePreference,
+} from './i18n';
 import {
   autoDiscountToStoreDiscount,
   evaluateVariantWithDiscounts,
@@ -1782,6 +1786,48 @@ export interface CancelSubscriptionResult {
   cancelledIds: string[];
   alreadyFree: boolean;
   workspace: WorkspaceSnapshot;
+}
+
+export function isSettingsBackendEnabled(): boolean {
+  return shouldUseBackend();
+}
+
+export async function fetchShopSettings(): Promise<{ localePreference: LocalePreference } | null> {
+  if (!shouldUseBackend()) return null;
+  const shop = getShopParam();
+  try {
+    const res = await apiFetch(`/api/settings?shop=${encodeURIComponent(shop)}`);
+    if (!res.ok) return null;
+    const isJson = (res.headers.get('content-type') ?? '').includes('application/json');
+    if (!isJson) return null;
+    const data = (await res.json()) as { localePreference?: unknown };
+    const localePreference =
+      normalizeLocalePreference(typeof data.localePreference === 'string' ? data.localePreference : null) ??
+      'auto';
+    return { localePreference };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveShopSettings(
+  localePreference: LocalePreference,
+): Promise<{ localePreference: LocalePreference; persistedRemotely: boolean }> {
+  if (!shouldUseBackend()) {
+    return { localePreference, persistedRemotely: false };
+  }
+  const shop = getShopParam();
+  const res = await apiFetch(`/api/settings?shop=${encodeURIComponent(shop)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ localePreference }),
+  });
+  if (!res.ok) throw await readApiError(res);
+  const data = (await res.json()) as { localePreference?: unknown };
+  const saved =
+    normalizeLocalePreference(typeof data.localePreference === 'string' ? data.localePreference : null) ??
+    localePreference;
+  return { localePreference: saved, persistedRemotely: true };
 }
 
 export async function cancelSubscription(

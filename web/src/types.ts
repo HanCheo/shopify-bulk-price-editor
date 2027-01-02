@@ -488,7 +488,8 @@ export type ConsoleTab =
   | 'omnibus'
   | 'history'
   | 'tags'
-  | 'plans';
+  | 'plans'
+  | 'settings';
 
 export type MarginAuditDiscountKind = 'product' | 'order' | 'shipping' | 'bxgy';
 export type MarginAuditDiscountType = 'automatic' | 'code';

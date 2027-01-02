@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS shops (
   usage_month TEXT,
   monthly_revert_count INTEGER NOT NULL DEFAULT 0,
   revert_usage_month TEXT,
+  locale_preference TEXT NOT NULL DEFAULT 'auto',
   installed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -21,6 +22,7 @@ ALTER TABLE shops ADD COLUMN IF NOT EXISTS monthly_variant_count INTEGER NOT NUL
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS usage_month TEXT;
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS monthly_revert_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE shops ADD COLUMN IF NOT EXISTS revert_usage_month TEXT;
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS locale_preference TEXT NOT NULL DEFAULT 'auto';
 
 CREATE TABLE IF NOT EXISTS price_jobs (
   id TEXT PRIMARY KEY,
