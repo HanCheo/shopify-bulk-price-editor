@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Lencana Diskon & Penghematan",
+      "settings": {
+        "product": {
+          "label": "Produk",
+          "info": "Opsional. Otomatis menggunakan produk saat ini di halaman produk."
+        },
+        "style": {
+          "label": "Gaya lencana",
+          "options": {
+            "pill": "Pil",
+            "tag": "Tag minimalis",
+            "outline": "Garis tepi"
+          }
+        },
+        "format": {
+          "label": "Format penghematan",
+          "options": {
+            "percent": "Persentase diskon (mis. Hemat 20%)",
+            "amount": "Nominal hemat (mis. Hemat Rp100.000)",
+            "both": "Keduanya (mis. Hemat 20% (Rp100.000))"
+          }
+        },
+        "label_prefix": {
+          "label": "Awalan label",
+          "info": "Label singkat opsional sebelum penghematan (mis. Diskon, Penawaran Terbatas)."
+        },
+        "bg_color": {
+          "label": "Warna latar belakang",
+          "info": "Juga digunakan untuk garis tepi dan teks pada gaya Garis tepi."
+        },
+        "text_color": {
+          "label": "Warna teks",
+          "info": "Digunakan pada gaya Pil dan Tag minimalis."
+        },
+        "corner_radius": {
+          "label": "Radius sudut",
+          "info": "Berlaku untuk gaya Tag minimalis dan Garis tepi."
+        },
+        "alignment": {
+          "label": "Perataan",
+          "options": {
+            "left": "Kiri",
+            "center": "Tengah",
+            "right": "Kanan"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Penghitung Mundur Promo",
+      "settings": {
+        "product": {
+          "label": "Produk",
+          "info": "Opsional. Digunakan saat 'Hanya tampilkan pada produk diskon' aktif di luar halaman produk."
+        },
+        "headline": {
+          "label": "Judul",
+          "info": "Biarkan kosong untuk menggunakan default bahasa toko Anda (mis. Promo berakhir dalam)."
+        },
+        "end_datetime": {
+          "label": "Tanggal & waktu berakhir promo",
+          "info": "Masukkan YYYY-MM-DD HH:MM dalam format 24 jam toko (mis. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Hanya tampilkan pada produk diskon",
+          "info": "Hanya tampil jika produk memiliki harga pembanding yang lebih tinggi."
+        },
+        "show_expired_message": {
+          "label": "Tampilkan pesan setelah promo berakhir",
+          "info": "Jika tidak dicentang, penghitung mundur akan otomatis tersembunyi saat waktu habis."
+        },
+        "expired_message": {
+          "label": "Pesan setelah berakhir",
+          "info": "Biarkan kosong untuk menggunakan default bahasa toko Anda (mis. Penawaran ini telah berakhir)."
+        },
+        "size": {
+          "label": "Ukuran",
+          "options": {
+            "standard": "Standar",
+            "compact": "Ringkas"
+          }
+        },
+        "bg_color": {
+          "label": "Warna latar belakang"
+        },
+        "border_color": {
+          "label": "Warna garis tepi"
+        },
+        "text_color": {
+          "label": "Warna teks"
+        },
+        "accent_color": {
+          "label": "Warna aksen",
+          "info": "Warna untuk angka hitung mundur."
+        },
+        "corner_radius": {
+          "label": "Radius sudut"
+        },
+        "alignment": {
+          "label": "Perataan",
+          "options": {
+            "left": "Kiri",
+            "center": "Tengah",
+            "right": "Kanan"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Badge Sconto e Risparmio",
+      "settings": {
+        "product": {
+          "label": "Prodotto",
+          "info": "Facoltativo. Nelle pagine prodotto utilizza automaticamente il prodotto corrente."
+        },
+        "style": {
+          "label": "Stile badge",
+          "options": {
+            "pill": "Pillola",
+            "tag": "Etichetta minimal",
+            "outline": "Contorno"
+          }
+        },
+        "format": {
+          "label": "Formato risparmio",
+          "options": {
+            "percent": "Percentuale di sconto (es. Risparmia il 20%)",
+            "amount": "Importo risparmiato (es. Risparmia 10 €)",
+            "both": "Entrambi (es. Risparmia il 20% (10 €))"
+          }
+        },
+        "label_prefix": {
+          "label": "Prefisso etichetta",
+          "info": "Breve testo facoltativo mostrato prima del risparmio (es. Saldi, Offerta limitata)."
+        },
+        "bg_color": {
+          "label": "Colore di sfondo",
+          "info": "Usato anche per il bordo e il testo nello stile Contorno."
+        },
+        "text_color": {
+          "label": "Colore del testo",
+          "info": "Usato negli stili Pillola ed Etichetta minimal."
+        },
+        "corner_radius": {
+          "label": "Raggio degli angoli",
+          "info": "Si applica agli stili Etichetta minimal e Contorno."
+        },
+        "alignment": {
+          "label": "Allineamento",
+          "options": {
+            "left": "Sinistra",
+            "center": "Centro",
+            "right": "Destra"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Timer Conto alla Rovescia",
+      "settings": {
+        "product": {
+          "label": "Prodotto",
+          "info": "Facoltativo. Usato quando 'Mostra solo sui prodotti scontati' è attivo fuori dalle pagine prodotto."
+        },
+        "headline": {
+          "label": "Titolo",
+          "info": "Lascia vuoto per usare il testo predefinito della lingua del negozio (es. L'offerta termina tra)."
+        },
+        "end_datetime": {
+          "label": "Data e ora di fine offerta",
+          "info": "Inserisci YYYY-MM-DD HH:MM nel formato 24 ore del negozio (es. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Mostra solo sui prodotti scontati",
+          "info": "Viene mostrato solo quando il prodotto ha un prezzo di confronto più alto."
+        },
+        "show_expired_message": {
+          "label": "Mostra messaggio al termine dell'offerta",
+          "info": "Se deselezionato, il timer si nasconde automaticamente alla scadenza."
+        },
+        "expired_message": {
+          "label": "Messaggio di offerta scaduta",
+          "info": "Lascia vuoto per usare il testo predefinito della lingua del negozio (es. Questa offerta è terminata)."
+        },
+        "size": {
+          "label": "Dimensione",
+          "options": {
+            "standard": "Standard",
+            "compact": "Compatta"
+          }
+        },
+        "bg_color": {
+          "label": "Colore di sfondo"
+        },
+        "border_color": {
+          "label": "Colore del bordo"
+        },
+        "text_color": {
+          "label": "Colore del testo"
+        },
+        "accent_color": {
+          "label": "Colore di accento",
+          "info": "Colore per le cifre del conto alla rovescia."
+        },
+        "corner_radius": {
+          "label": "Raggio degli angoli"
+        },
+        "alignment": {
+          "label": "Allineamento",
+          "options": {
+            "left": "Sinistra",
+            "center": "Centro",
+            "right": "Destra"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "促销徽章与优惠金额",
+      "settings": {
+        "product": {
+          "label": "商品",
+          "info": "可选。在商品页面上会自动使用当前商品。"
+        },
+        "style": {
+          "label": "徽章样式",
+          "options": {
+            "pill": "胶囊样式",
+            "tag": "简约标签",
+            "outline": "描边样式"
+          }
+        },
+        "format": {
+          "label": "优惠显示格式",
+          "options": {
+            "percent": "折扣百分比（例如：立省 20%）",
+            "amount": "优惠金额（例如：立省 ¥10）",
+            "both": "同时显示（例如：立省 20%（¥10））"
+          }
+        },
+        "label_prefix": {
+          "label": "前置标签文本",
+          "info": "显示在优惠信息前的简短文案（可选，例如：促销、限时优惠）。"
+        },
+        "bg_color": {
+          "label": "背景颜色",
+          "info": "在描边样式中也用作边框和文字颜色。"
+        },
+        "text_color": {
+          "label": "文字颜色",
+          "info": "适用于胶囊样式和简约标签样式。"
+        },
+        "corner_radius": {
+          "label": "圆角半径",
+          "info": "适用于简约标签和描边样式。"
+        },
+        "alignment": {
+          "label": "对齐方式",
+          "options": {
+            "left": "左对齐",
+            "center": "居中",
+            "right": "右对齐"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "促销倒计时器",
+      "settings": {
+        "product": {
+          "label": "商品",
+          "info": "可选。在非商品页面启用“仅在折扣商品上显示”时使用。"
+        },
+        "headline": {
+          "label": "标题文案",
+          "info": "留空则使用商店语言默认文案（例如：距离促销结束还有）。"
+        },
+        "end_datetime": {
+          "label": "促销结束日期与时间",
+          "info": "请按商店 24 小时制输入 YYYY-MM-DD HH:MM（例如：2027-12-31 23:59）。"
+        },
+        "only_on_sale": {
+          "label": "仅在折扣商品上显示",
+          "info": "仅当商品的原价高于售价时显示。"
+        },
+        "show_expired_message": {
+          "label": "促销结束后显示提示文案",
+          "info": "取消勾选时，倒计时结束后将自动隐藏。"
+        },
+        "expired_message": {
+          "label": "结束提示文案",
+          "info": "留空则使用商店语言默认文案（例如：此优惠已结束）。"
+        },
+        "size": {
+          "label": "尺寸",
+          "options": {
+            "standard": "标准",
+            "compact": "紧凑"
+          }
+        },
+        "bg_color": {
+          "label": "背景颜色"
+        },
+        "border_color": {
+          "label": "边框颜色"
+        },
+        "text_color": {
+          "label": "文字颜色"
+        },
+        "accent_color": {
+          "label": "强调颜色",
+          "info": "用于倒计时数字的颜色。"
+        },
+        "corner_radius": {
+          "label": "圆角半径"
+        },
+        "alignment": {
+          "label": "对齐方式",
+          "options": {
+            "left": "左对齐",
+            "center": "居中",
+            "right": "右对齐"
+          }
+        }
+      }
+    }
+  }
+}

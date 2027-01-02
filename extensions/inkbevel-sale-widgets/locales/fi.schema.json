@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Alennusmerkki ja säästö",
+      "settings": {
+        "product": {
+          "label": "Tuote",
+          "info": "Valinnainen. Käyttää tuotesivuilla automaattisesti nykyistä tuotetta."
+        },
+        "style": {
+          "label": "Merkin tyyli",
+          "options": {
+            "pill": "Pilleri",
+            "tag": "Minimalistinen tunniste",
+            "outline": "Ääriviiva"
+          }
+        },
+        "format": {
+          "label": "Säästön muoto",
+          "options": {
+            "percent": "Alennusprosentti (esim. Säästä 20%)",
+            "amount": "Säästetty summa (esim. Säästä 10 €)",
+            "both": "Molemmat (esim. Säästä 20% (10 €))"
+          }
+        },
+        "label_prefix": {
+          "label": "Etuliite",
+          "info": "Valinnainen lyhyt teksti ennen säästöä (esim. Ale, Rajoitettu tarjous)."
+        },
+        "bg_color": {
+          "label": "Taustaväri",
+          "info": "Käytetään myös reunuksen ja tekstin värinä Ääriviiva-tyylissä."
+        },
+        "text_color": {
+          "label": "Tekstin väri",
+          "info": "Käytetään Pilleri- ja Minimalistinen tunniste -tyyleissä."
+        },
+        "corner_radius": {
+          "label": "Kulmien pyöristys",
+          "info": "Koskee Minimalistinen tunniste- ja Ääriviiva-tyylejä."
+        },
+        "alignment": {
+          "label": "Tasaus",
+          "options": {
+            "left": "Vasen",
+            "center": "Keskitetty",
+            "right": "Oikea"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Alennuksen lähtölaskenta-ajastin",
+      "settings": {
+        "product": {
+          "label": "Tuote",
+          "info": "Valinnainen. Käytetään, kun 'Näytä vain alennetuissa tuotteissa' on käytössä tuotesivujen ulkopuolella."
+        },
+        "headline": {
+          "label": "Otsikko",
+          "info": "Jätä tyhjäksi käyttääksesi kaupan kielen oletustekstiä (esim. Tarjous päättyy)."
+        },
+        "end_datetime": {
+          "label": "Alennuksen päättymispäivä ja -aika",
+          "info": "Syötä YYYY-MM-DD HH:MM kaupan 24 tunnin ajassa (esim. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Näytä vain alennetuissa tuotteissa",
+          "info": "Näytetään vain, kun tuotteella on korkeampi vertailuhinta."
+        },
+        "show_expired_message": {
+          "label": "Näytä viesti alennuksen päätyttyä",
+          "info": "Jos valintaa ei ole tehty, ajastin piilotetaan automaattisesti ajan loppuessa."
+        },
+        "expired_message": {
+          "label": "Päättymisviesti",
+          "info": "Jätä tyhjäksi käyttääksesi kaupan kielen oletustekstiä (esim. Tämä tarjous on päättynyt)."
+        },
+        "size": {
+          "label": "Koko",
+          "options": {
+            "standard": "Tavallinen",
+            "compact": "Tiivis"
+          }
+        },
+        "bg_color": {
+          "label": "Taustaväri"
+        },
+        "border_color": {
+          "label": "Reunuksen väri"
+        },
+        "text_color": {
+          "label": "Tekstin väri"
+        },
+        "accent_color": {
+          "label": "Korostusväri",
+          "info": "Lähtölaskennan numeroiden väri."
+        },
+        "corner_radius": {
+          "label": "Kulmien pyöristys"
+        },
+        "alignment": {
+          "label": "Tasaus",
+          "options": {
+            "left": "Vasen",
+            "center": "Keskitetty",
+            "right": "Oikea"
+          }
+        }
+      }
+    }
+  }
+}

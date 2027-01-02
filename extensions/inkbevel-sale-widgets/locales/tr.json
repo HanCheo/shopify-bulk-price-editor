@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "%{{ percent }} indirim",
+    "save_amount": "{{ amount }} tasarruf",
+    "save_both": "%{{ percent }} indirim ({{ amount }})",
+    "editor_preview_note": "Yalnızca önizleme — ürün indirimdeyken otomatik olarak gösterilir."
+  },
+  "countdown_timer": {
+    "default_headline": "İndirimin bitmesine",
+    "default_expired_message": "Bu kampanya sona erdi",
+    "days": "Gün",
+    "hours": "Saat",
+    "minutes": "Dk",
+    "seconds": "Sn",
+    "days_short": "g",
+    "hours_short": "s",
+    "minutes_short": "dk",
+    "seconds_short": "sn",
+    "editor_no_date": "Blok ayarlarından bir bitiş tarihi belirleyin (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Geçersiz tarih biçimi. YYYY-MM-DD HH:MM kullanın (örneğin, 2027-12-31 23:59).",
+    "editor_expired_note": "Bu bitiş tarihi geçti. Mağazanızda göstermek için tarihi güncelleyin.",
+    "editor_only_on_sale_note": "Yalnızca önizleme — indirimli ürünlerde otomatik olarak gösterilir."
+  }
+}

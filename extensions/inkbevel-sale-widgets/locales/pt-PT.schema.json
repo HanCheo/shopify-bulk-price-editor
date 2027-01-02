@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Etiqueta de Promoção e Poupança",
+      "settings": {
+        "product": {
+          "label": "Produto",
+          "info": "Opcional. Utiliza automaticamente o produto atual nas páginas de produto."
+        },
+        "style": {
+          "label": "Estilo da etiqueta",
+          "options": {
+            "pill": "Cápsula",
+            "tag": "Etiqueta minimalista",
+            "outline": "Contorno"
+          }
+        },
+        "format": {
+          "label": "Formato de poupança",
+          "options": {
+            "percent": "Percentagem de desconto (ex.: Poupe 20%)",
+            "amount": "Montante poupado (ex.: Poupe 10 €)",
+            "both": "Ambos (ex.: Poupe 20% (10 €))"
+          }
+        },
+        "label_prefix": {
+          "label": "Prefixo da etiqueta",
+          "info": "Texto curto opcional apresentado antes da poupança (ex.: Promoção, Oferta limitada)."
+        },
+        "bg_color": {
+          "label": "Cor de fundo",
+          "info": "Também utilizada na borda e no texto no estilo Contorno."
+        },
+        "text_color": {
+          "label": "Cor do texto",
+          "info": "Utilizada nos estilos Cápsula e Etiqueta minimalista."
+        },
+        "corner_radius": {
+          "label": "Raio dos cantos",
+          "info": "Aplicado aos estilos Etiqueta minimalista e Contorno."
+        },
+        "alignment": {
+          "label": "Alinhamento",
+          "options": {
+            "left": "Esquerda",
+            "center": "Centro",
+            "right": "Direita"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Temporizador de Promoção",
+      "settings": {
+        "product": {
+          "label": "Produto",
+          "info": "Opcional. Utilizado quando 'Mostrar apenas em produtos com desconto' está ativo fora das páginas de produto."
+        },
+        "headline": {
+          "label": "Título",
+          "info": "Deixe em branco para usar o texto predefinido do idioma da loja (ex.: A oferta termina em)."
+        },
+        "end_datetime": {
+          "label": "Data e hora de fim da promoção",
+          "info": "Introduza YYYY-MM-DD HH:MM no formato de 24 horas da loja (ex.: 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Mostrar apenas em produtos com desconto",
+          "info": "Apresentado apenas quando o produto tem um preço de comparação superior."
+        },
+        "show_expired_message": {
+          "label": "Mostrar mensagem após o fim da promoção",
+          "info": "Quando desmarcado, o temporizador é ocultado automaticamente ao terminar."
+        },
+        "expired_message": {
+          "label": "Mensagem de fim de oferta",
+          "info": "Deixe em branco para usar o texto predefinido do idioma da loja (ex.: Esta oferta terminou)."
+        },
+        "size": {
+          "label": "Tamanho",
+          "options": {
+            "standard": "Padrão",
+            "compact": "Compacto"
+          }
+        },
+        "bg_color": {
+          "label": "Cor de fundo"
+        },
+        "border_color": {
+          "label": "Cor da borda"
+        },
+        "text_color": {
+          "label": "Cor do texto"
+        },
+        "accent_color": {
+          "label": "Cor de destaque",
+          "info": "Cor dos dígitos da contagem decrescente."
+        },
+        "corner_radius": {
+          "label": "Raio dos cantos"
+        },
+        "alignment": {
+          "label": "Alinhamento",
+          "options": {
+            "left": "Esquerda",
+            "center": "Centro",
+            "right": "Direita"
+          }
+        }
+      }
+    }
+  }
+}

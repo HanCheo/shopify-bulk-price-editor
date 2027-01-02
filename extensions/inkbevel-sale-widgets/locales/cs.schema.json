@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Štítek slevy a úspory",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Volitelné. Na stránkách produktu automaticky použije aktuální produkt."
+        },
+        "style": {
+          "label": "Styl štítku",
+          "options": {
+            "pill": "Pilulka",
+            "tag": "Minimalistický štítek",
+            "outline": "Obrys"
+          }
+        },
+        "format": {
+          "label": "Formát úspory",
+          "options": {
+            "percent": "Procento slevy (např. Ušetříte 20%)",
+            "amount": "Ušetřená částka (např. Ušetříte 250 Kč)",
+            "both": "Obojí (např. Ušetříte 20% (250 Kč))"
+          }
+        },
+        "label_prefix": {
+          "label": "Předpona štítku",
+          "info": "Volitelný krátký text zobrazený před úsporou (např. Výprodej, Časově omezeno)."
+        },
+        "bg_color": {
+          "label": "Barva pozadí",
+          "info": "Používá se také pro ohraničení a text ve stylu Obrys."
+        },
+        "text_color": {
+          "label": "Barva textu",
+          "info": "Používá se u stylů Pilulka a Minimalistický štítek."
+        },
+        "corner_radius": {
+          "label": "Zaoblení rohů",
+          "info": "Platí pro styly Minimalistický štítek a Obrys."
+        },
+        "alignment": {
+          "label": "Zarovnání",
+          "options": {
+            "left": "Vlevo",
+            "center": "Na střed",
+            "right": "Vpravo"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Odpočet konce akce",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Volitelné. Používá se, když je mimo produktové stránky zapnuto 'Zobrazit pouze u zlevněných produktů'."
+        },
+        "headline": {
+          "label": "Nadpis",
+          "info": "Ponechte prázdné pro použití výchozího textu jazyka obchodu (např. Akce končí za)."
+        },
+        "end_datetime": {
+          "label": "Datum a čas konce akce",
+          "info": "Zadejte YYYY-MM-DD HH:MM ve 24hodinovém čase obchodu (např. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Zobrazit pouze u zlevněných produktů",
+          "info": "Zobrazí se pouze tehdy, když má produkt vyšší původní cenu."
+        },
+        "show_expired_message": {
+          "label": "Zobrazit zprávu po skončení akce",
+          "info": "Pokud není zaškrtnuto, odpočet se po vypršení automaticky skryje."
+        },
+        "expired_message": {
+          "label": "Zpráva po skončení",
+          "info": "Ponechte prázdné pro použití výchozího textu jazyka obchodu (např. Tato nabídka již skončila)."
+        },
+        "size": {
+          "label": "Velikost",
+          "options": {
+            "standard": "Standardní",
+            "compact": "Kompaktní"
+          }
+        },
+        "bg_color": {
+          "label": "Barva pozadí"
+        },
+        "border_color": {
+          "label": "Barva ohraničení"
+        },
+        "text_color": {
+          "label": "Barva textu"
+        },
+        "accent_color": {
+          "label": "Barva zvýraznění",
+          "info": "Barva číslic odpočtu."
+        },
+        "corner_radius": {
+          "label": "Zaoblení rohů"
+        },
+        "alignment": {
+          "label": "Zarovnání",
+          "options": {
+            "left": "Vlevo",
+            "center": "Na střed",
+            "right": "Vpravo"
+          }
+        }
+      }
+    }
+  }
+}

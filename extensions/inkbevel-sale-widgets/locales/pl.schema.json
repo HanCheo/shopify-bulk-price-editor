@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Odznaka promocji i oszczędności",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Opcjonalne. Na stronach produktów automatycznie używa bieżącego produktu."
+        },
+        "style": {
+          "label": "Styl odznaki",
+          "options": {
+            "pill": "Pigułka",
+            "tag": "Minimalna etykieta",
+            "outline": "Kontur"
+          }
+        },
+        "format": {
+          "label": "Format oszczędności",
+          "options": {
+            "percent": "Procent zniżki (np. Oszczędź 20%)",
+            "amount": "Kwota oszczędności (np. Oszczędź 40 zł)",
+            "both": "Oba (np. Oszczędź 20% (40 zł))"
+          }
+        },
+        "label_prefix": {
+          "label": "Prefiks etykiety",
+          "info": "Opcjonalny krótki tekst przed oszczędnością (np. Wyprzedaż, Oferta limitowana)."
+        },
+        "bg_color": {
+          "label": "Kolor tła",
+          "info": "Używany również dla obramowania i tekstu w stylu Kontur."
+        },
+        "text_color": {
+          "label": "Kolor tekstu",
+          "info": "Używany w stylach Pigułka i Minimalna etykieta."
+        },
+        "corner_radius": {
+          "label": "Zaokrąglenie rogów",
+          "info": "Dotyczy stylów Minimalna etykieta i Kontur."
+        },
+        "alignment": {
+          "label": "Wyrównanie",
+          "options": {
+            "left": "Do lewej",
+            "center": "Wyśrodkowane",
+            "right": "Do prawej"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Licznik odliczający do końca promocji",
+      "settings": {
+        "product": {
+          "label": "Produkt",
+          "info": "Opcjonalne. Używane, gdy opcja 'Pokaż tylko dla przecenionych produktów' jest włączona poza stronami produktów."
+        },
+        "headline": {
+          "label": "Nagłówek",
+          "info": "Pozostaw puste, aby użyć domyślnego tekstu języka sklepu (np. Koniec promocji za)."
+        },
+        "end_datetime": {
+          "label": "Data i godzina zakończenia promocji",
+          "info": "Wpisz YYYY-MM-DD HH:MM w 24-godzinnym czasie sklepu (np. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Pokaż tylko dla przecenionych produktów",
+          "info": "Wyświetla się tylko wtedy, gdy produkt ma wyższą cenę porównawczą."
+        },
+        "show_expired_message": {
+          "label": "Pokaż komunikat po zakończeniu promocji",
+          "info": "Jeśli opcja jest odznaczona, licznik automatycznie znika po zakończeniu odliczania."
+        },
+        "expired_message": {
+          "label": "Komunikat po wygaśnięciu",
+          "info": "Pozostaw puste, aby użyć domyślnego tekstu języka sklepu (np. Ta oferta już wygasła)."
+        },
+        "size": {
+          "label": "Rozmiar",
+          "options": {
+            "standard": "Standardowy",
+            "compact": "Kompaktowy"
+          }
+        },
+        "bg_color": {
+          "label": "Kolor tła"
+        },
+        "border_color": {
+          "label": "Kolor obramowania"
+        },
+        "text_color": {
+          "label": "Kolor tekstu"
+        },
+        "accent_color": {
+          "label": "Kolor akcentu",
+          "info": "Kolor cyfr odliczania."
+        },
+        "corner_radius": {
+          "label": "Zaokrąglenie rogów"
+        },
+        "alignment": {
+          "label": "Wyrównanie",
+          "options": {
+            "left": "Do lewej",
+            "center": "Wyśrodkowane",
+            "right": "Do prawej"
+          }
+        }
+      }
+    }
+  }
+}

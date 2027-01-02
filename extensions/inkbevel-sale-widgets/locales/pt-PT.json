@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Poupe {{ percent }}%",
+    "save_amount": "Poupe {{ amount }}",
+    "save_both": "Poupe {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Apenas pré-visualização — apresentado automaticamente quando o produto está em promoção."
+  },
+  "countdown_timer": {
+    "default_headline": "A oferta termina em",
+    "default_expired_message": "Esta oferta terminou",
+    "days": "Dias",
+    "hours": "Hrs",
+    "minutes": "Min",
+    "seconds": "Seg",
+    "days_short": "d",
+    "hours_short": "h",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Defina uma data de fim nas definições do bloco (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Formato de data inválido. Utilize YYYY-MM-DD HH:MM (por exemplo, 2027-12-31 23:59).",
+    "editor_expired_note": "Esta data de fim já passou. Atualize-a para apresentar na loja.",
+    "editor_only_on_sale_note": "Apenas pré-visualização — apresentado automaticamente em produtos com desconto."
+  }
+}

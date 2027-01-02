@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Kortingsbadge en besparing",
+      "settings": {
+        "product": {
+          "label": "Product",
+          "info": "Optioneel. Gebruikt automatisch het huidige product op productpagina's."
+        },
+        "style": {
+          "label": "Badgestijl",
+          "options": {
+            "pill": "Pil",
+            "tag": "Minimalistisch label",
+            "outline": "Omlijnd"
+          }
+        },
+        "format": {
+          "label": "Besparingsformaat",
+          "options": {
+            "percent": "Kortingspercentage (bijv. Bespaar 20%)",
+            "amount": "Bespaard bedrag (bijv. Bespaar €10)",
+            "both": "Beide (bijv. Bespaar 20% (€10))"
+          }
+        },
+        "label_prefix": {
+          "label": "Labelvoorvoegsel",
+          "info": "Optioneel kort label vóór de besparing (bijv. Sale, Tijdelijke aanbieding)."
+        },
+        "bg_color": {
+          "label": "Achtergrondkleur",
+          "info": "Wordt bij de stijl Omlijnd ook gebruikt voor de rand en tekst."
+        },
+        "text_color": {
+          "label": "Tekstkleur",
+          "info": "Gebruikt bij de stijlen Pil en Minimalistisch label."
+        },
+        "corner_radius": {
+          "label": "Hoekradius",
+          "info": "Van toepassing op de stijlen Minimalistisch label en Omlijnd."
+        },
+        "alignment": {
+          "label": "Uitlijning",
+          "options": {
+            "left": "Links",
+            "center": "Midden",
+            "right": "Rechts"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Afteltimer voor aanbieding",
+      "settings": {
+        "product": {
+          "label": "Product",
+          "info": "Optioneel. Gebruikt wanneer 'Alleen tonen bij afgeprijsde producten' buiten productpagina's is ingeschakeld."
+        },
+        "headline": {
+          "label": "Koptekst",
+          "info": "Laat leeg om de standaardtekst van je winkeltaal te gebruiken (bijv. Aanbieding eindigt over)."
+        },
+        "end_datetime": {
+          "label": "Einddatum en -tijd van aanbieding",
+          "info": "Voer YYYY-MM-DD HH:MM in volgens de 24-uurs winkeltijd (bijv. 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Alleen tonen bij afgeprijsde producten",
+          "info": "Wordt alleen weergegeven wanneer het product een hogere vergelijkingsprijs heeft."
+        },
+        "show_expired_message": {
+          "label": "Bericht tonen na afloop van aanbieding",
+          "info": "Als dit niet is aangevinkt, verdwijnt de timer automatisch zodra de aftelling eindigt."
+        },
+        "expired_message": {
+          "label": "Bericht na afloop",
+          "info": "Laat leeg om de standaardtekst van je winkeltaal te gebruiken (bijv. Deze aanbieding is afgelopen)."
+        },
+        "size": {
+          "label": "Grootte",
+          "options": {
+            "standard": "Standaard",
+            "compact": "Compact"
+          }
+        },
+        "bg_color": {
+          "label": "Achtergrondkleur"
+        },
+        "border_color": {
+          "label": "Randkleur"
+        },
+        "text_color": {
+          "label": "Tekstkleur"
+        },
+        "accent_color": {
+          "label": "Accentkleur",
+          "info": "Kleur voor de aftelcijfers."
+        },
+        "corner_radius": {
+          "label": "Hoekradius"
+        },
+        "alignment": {
+          "label": "Uitlijning",
+          "options": {
+            "left": "Links",
+            "center": "Midden",
+            "right": "Rechts"
+          }
+        }
+      }
+    }
+  }
+}

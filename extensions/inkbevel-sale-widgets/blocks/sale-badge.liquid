@@ -29,20 +29,49 @@
 {%- endif -%}
 
 {%- if is_on_sale or show_preview -%}
-  {%- case block.settings.format -%}
+  {%- assign ibw_map = app.metafields.inkbevel_widgets.translations.value -%}
+  {%- assign ibw_custom = nil -%}
+  {%- if ibw_map != blank -%}
+    {%- assign ibw_locale_exact = request.locale.iso_code -%}
+    {%- assign ibw_locale_lower = ibw_locale_exact | downcase -%}
+    {%- assign ibw_locale_base = ibw_locale_exact | split: '-' | first | downcase -%}
+    {%- assign ibw_custom = ibw_map[ibw_locale_exact] -%}
+    {%- if ibw_custom == blank -%}
+      {%- assign ibw_custom = ibw_map[ibw_locale_lower] -%}
+    {%- endif -%}
+    {%- if ibw_custom == blank -%}
+      {%- assign ibw_custom = ibw_map[ibw_locale_base] -%}
+    {%- endif -%}
+  {%- endif -%}
+
+  {%- assign resolved_format = block.settings.format -%}
+  {%- if resolved_format != 'amount' and savings_percent < 1 -%}
+    {%- assign resolved_format = 'amount' -%}
+  {%- endif -%}
+
+  {%- assign ibw_savings_plain = formatted_savings | strip_html | escape_once -%}
+  {%- assign ibw_percent_str = savings_percent | append: '' -%}
+  {%- case resolved_format -%}
     {%- when 'amount' -%}
-      {%- assign savings_text = 'sale_badge.save_amount' | t: amount: formatted_savings -%}
-    {%- when 'both' -%}
-      {%- if savings_percent >= 1 -%}
-        {%- assign savings_text = 'sale_badge.save_both' | t: percent: savings_percent, amount: formatted_savings -%}
+      {%- assign ibw_tpl = ibw_custom.saveAmount | strip -%}
+      {%- if ibw_tpl != blank -%}
+        {%- assign savings_text = ibw_tpl | escape | replace: '{{ amount }}', ibw_savings_plain -%}
       {%- else -%}
         {%- assign savings_text = 'sale_badge.save_amount' | t: amount: formatted_savings -%}
       {%- endif -%}
-    {%- else -%}
-      {%- if savings_percent >= 1 -%}
-        {%- assign savings_text = 'sale_badge.save_percent' | t: percent: savings_percent -%}
+    {%- when 'both' -%}
+      {%- assign ibw_tpl = ibw_custom.saveBoth | strip -%}
+      {%- if ibw_tpl != blank -%}
+        {%- assign savings_text = ibw_tpl | escape | replace: '{{ percent }}', ibw_percent_str | replace: '{{ amount }}', ibw_savings_plain -%}
       {%- else -%}
-        {%- assign savings_text = 'sale_badge.save_amount' | t: amount: formatted_savings -%}
+        {%- assign savings_text = 'sale_badge.save_both' | t: percent: savings_percent, amount: formatted_savings -%}
+      {%- endif -%}
+    {%- else -%}
+      {%- assign ibw_tpl = ibw_custom.savePercent | strip -%}
+      {%- if ibw_tpl != blank -%}
+        {%- assign savings_text = ibw_tpl | escape | replace: '{{ percent }}', ibw_percent_str -%}
+      {%- else -%}
+        {%- assign savings_text = 'sale_badge.save_percent' | t: percent: savings_percent -%}
       {%- endif -%}
   {%- endcase -%}
 

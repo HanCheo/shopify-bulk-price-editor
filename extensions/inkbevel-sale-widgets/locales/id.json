@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Hemat {{ percent }}%",
+    "save_amount": "Hemat {{ amount }}",
+    "save_both": "Hemat {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Hanya pratinjau — ditampilkan otomatis saat produk sedang diskon."
+  },
+  "countdown_timer": {
+    "default_headline": "Promo berakhir dalam",
+    "default_expired_message": "Penawaran ini telah berakhir",
+    "days": "Hari",
+    "hours": "Jam",
+    "minutes": "Mnt",
+    "seconds": "Dtk",
+    "days_short": "h",
+    "hours_short": "j",
+    "minutes_short": "m",
+    "seconds_short": "d",
+    "editor_no_date": "Atur tanggal berakhir promo di pengaturan blok (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Format tanggal tidak valid. Gunakan YYYY-MM-DD HH:MM (misalnya, 2027-12-31 23:59).",
+    "editor_expired_note": "Tanggal berakhir ini sudah lewat. Perbarui agar tampil di toko Anda.",
+    "editor_only_on_sale_note": "Hanya pratinjau — ditampilkan otomatis pada produk yang didiskon."
+  }
+}

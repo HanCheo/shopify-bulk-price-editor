@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "現省 {{ percent }}%",
+    "save_amount": "現省 {{ amount }}",
+    "save_both": "現省 {{ percent }}%（{{ amount }}）",
+    "editor_preview_note": "僅供預覽 — 商品特價時會自動顯示。"
+  },
+  "countdown_timer": {
+    "default_headline": "優惠倒數",
+    "default_expired_message": "此優惠已結束",
+    "days": "天",
+    "hours": "時",
+    "minutes": "分",
+    "seconds": "秒",
+    "days_short": "天",
+    "hours_short": "時",
+    "minutes_short": "分",
+    "seconds_short": "秒",
+    "editor_no_date": "請在區塊設定中輸入優惠結束日期（YYYY-MM-DD HH:MM）。",
+    "editor_invalid_date": "日期格式無效。請使用 YYYY-MM-DD HH:MM（例如：2027-12-31 23:59）。",
+    "editor_expired_note": "此結束日期已過。請更新日期以於商店前台顯示。",
+    "editor_only_on_sale_note": "僅供預覽 — 將於折扣商品上自動顯示。"
+  }
+}

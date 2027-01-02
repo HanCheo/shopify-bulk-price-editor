@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "立省 {{ percent }}%",
+    "save_amount": "立省 {{ amount }}",
+    "save_both": "立省 {{ percent }}%（{{ amount }}）",
+    "editor_preview_note": "仅预览 — 商品处于促销状态时会自动显示。"
+  },
+  "countdown_timer": {
+    "default_headline": "距离促销结束还有",
+    "default_expired_message": "此优惠已结束",
+    "days": "天",
+    "hours": "时",
+    "minutes": "分",
+    "seconds": "秒",
+    "days_short": "天",
+    "hours_short": "时",
+    "minutes_short": "分",
+    "seconds_short": "秒",
+    "editor_no_date": "请在区块设置中填写促销结束日期（YYYY-MM-DD HH:MM）。",
+    "editor_invalid_date": "日期格式无效。请使用 YYYY-MM-DD HH:MM（例如：2027-12-31 23:59）。",
+    "editor_expired_note": "此结束日期已过。请更新日期以在商店前台显示。",
+    "editor_only_on_sale_note": "仅预览 — 将在折扣商品上自动显示。"
+  }
+}

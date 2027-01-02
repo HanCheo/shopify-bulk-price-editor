@@ -1,0 +1,113 @@
+{
+  "blocks": {
+    "sale_badge": {
+      "name": "Huy hiệu giảm giá & Tiết kiệm",
+      "settings": {
+        "product": {
+          "label": "Sản phẩm",
+          "info": "Tùy chọn. Tự động dùng sản phẩm hiện tại trên trang sản phẩm."
+        },
+        "style": {
+          "label": "Kiểu huy hiệu",
+          "options": {
+            "pill": "Viên thuốc",
+            "tag": "Thẻ tối giản",
+            "outline": "Viền ngoài"
+          }
+        },
+        "format": {
+          "label": "Định dạng tiết kiệm",
+          "options": {
+            "percent": "Phần trăm giảm (vd: Tiết kiệm 20%)",
+            "amount": "Số tiền tiết kiệm (vd: Tiết kiệm 100.000₫)",
+            "both": "Cả hai (vd: Tiết kiệm 20% (100.000₫))"
+          }
+        },
+        "label_prefix": {
+          "label": "Tiền tố nhãn",
+          "info": "Nhãn ngắn tùy chọn hiển thị trước mức tiết kiệm (vd: Giảm giá, Ưu đãi có hạn)."
+        },
+        "bg_color": {
+          "label": "Màu nền",
+          "info": "Cũng được dùng cho viền và chữ ở kiểu Viền ngoài."
+        },
+        "text_color": {
+          "label": "Màu chữ",
+          "info": "Dùng cho kiểu Viên thuốc và Thẻ tối giản."
+        },
+        "corner_radius": {
+          "label": "Bo góc",
+          "info": "Áp dụng cho kiểu Thẻ tối giản và Viền ngoài."
+        },
+        "alignment": {
+          "label": "Căn chỉnh",
+          "options": {
+            "left": "Trái",
+            "center": "Giữa",
+            "right": "Phải"
+          }
+        }
+      }
+    },
+    "countdown_timer": {
+      "name": "Đồng hồ đếm ngược khuyến mãi",
+      "settings": {
+        "product": {
+          "label": "Sản phẩm",
+          "info": "Tùy chọn. Dùng khi bật 'Chỉ hiển thị trên sản phẩm giảm giá' ngoài trang sản phẩm."
+        },
+        "headline": {
+          "label": "Tiêu đề",
+          "info": "Để trống để dùng mặc định theo ngôn ngữ cửa hàng (vd: Ưu đãi kết thúc sau)."
+        },
+        "end_datetime": {
+          "label": "Ngày và giờ kết thúc khuyến mãi",
+          "info": "Nhập YYYY-MM-DD HH:MM theo giờ 24h của cửa hàng (vd: 2027-12-31 23:59)."
+        },
+        "only_on_sale": {
+          "label": "Chỉ hiển thị trên sản phẩm giảm giá",
+          "info": "Chỉ hiển thị khi sản phẩm có giá gốc cao hơn giá bán."
+        },
+        "show_expired_message": {
+          "label": "Hiển thị thông báo sau khi hết khuyến mãi",
+          "info": "Khi bỏ chọn, đồng hồ sẽ tự động ẩn khi hết thời gian đếm ngược."
+        },
+        "expired_message": {
+          "label": "Thông báo khi hết hạn",
+          "info": "Để trống để dùng mặc định theo ngôn ngữ cửa hàng (vd: Ưu đãi này đã kết thúc)."
+        },
+        "size": {
+          "label": "Kích thước",
+          "options": {
+            "standard": "Tiêu chuẩn",
+            "compact": "Thu gọn"
+          }
+        },
+        "bg_color": {
+          "label": "Màu nền"
+        },
+        "border_color": {
+          "label": "Màu viền"
+        },
+        "text_color": {
+          "label": "Màu chữ"
+        },
+        "accent_color": {
+          "label": "Màu nhấn",
+          "info": "Màu cho các chữ số đếm ngược."
+        },
+        "corner_radius": {
+          "label": "Bo góc"
+        },
+        "alignment": {
+          "label": "Căn chỉnh",
+          "options": {
+            "left": "Trái",
+            "center": "Giữa",
+            "right": "Phải"
+          }
+        }
+      }
+    }
+  }
+}

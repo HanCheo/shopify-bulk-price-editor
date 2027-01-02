@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Tiết kiệm {{ percent }}%",
+    "save_amount": "Tiết kiệm {{ amount }}",
+    "save_both": "Tiết kiệm {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Chỉ xem trước — tự động hiển thị khi sản phẩm đang giảm giá."
+  },
+  "countdown_timer": {
+    "default_headline": "Ưu đãi kết thúc sau",
+    "default_expired_message": "Ưu đãi này đã kết thúc",
+    "days": "Ngày",
+    "hours": "Giờ",
+    "minutes": "Phút",
+    "seconds": "Giây",
+    "days_short": "ng",
+    "hours_short": "g",
+    "minutes_short": "p",
+    "seconds_short": "s",
+    "editor_no_date": "Đặt ngày kết thúc khuyến mãi trong cài đặt khối (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Định dạng ngày không hợp lệ. Dùng YYYY-MM-DD HH:MM (ví dụ: 2027-12-31 23:59).",
+    "editor_expired_note": "Ngày kết thúc này đã qua. Hãy cập nhật để hiển thị trên cửa hàng của bạn.",
+    "editor_only_on_sale_note": "Chỉ xem trước — tự động hiển thị trên các sản phẩm đang giảm giá."
+  }
+}

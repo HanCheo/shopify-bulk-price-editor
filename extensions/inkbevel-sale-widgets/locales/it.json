@@ -1,0 +1,24 @@
+{
+  "sale_badge": {
+    "save_percent": "Risparmia il {{ percent }}%",
+    "save_amount": "Risparmia {{ amount }}",
+    "save_both": "Risparmia il {{ percent }}% ({{ amount }})",
+    "editor_preview_note": "Solo anteprima — viene mostrato automaticamente quando un prodotto è in offerta."
+  },
+  "countdown_timer": {
+    "default_headline": "L'offerta termina tra",
+    "default_expired_message": "Questa offerta è terminata",
+    "days": "Giorni",
+    "hours": "Ore",
+    "minutes": "Min",
+    "seconds": "Sec",
+    "days_short": "g",
+    "hours_short": "h",
+    "minutes_short": "m",
+    "seconds_short": "s",
+    "editor_no_date": "Imposta una data di fine nelle impostazioni del blocco (YYYY-MM-DD HH:MM).",
+    "editor_invalid_date": "Formato data non valido. Usa YYYY-MM-DD HH:MM (ad esempio, 2027-12-31 23:59).",
+    "editor_expired_note": "Questa data di fine è già trascorsa. Aggiornala per mostrarla nel negozio.",
+    "editor_only_on_sale_note": "Solo anteprima — viene mostrato automaticamente sui prodotti scontati."
+  }
+}
