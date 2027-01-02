@@ -3,6 +3,7 @@ import { AutoDiscountsView } from './components/AutoDiscountsView';
 import { CatalogInventoryView } from './components/CatalogInventoryView';
 import { CsvImportView } from './components/CsvImportView';
 import { FlashSalesView } from './components/FlashSalesView';
+import { HomeView } from './components/HomeView';
 import { MarginAuditView } from './components/MarginAuditView';
 import { MarginDriftView } from './components/MarginDriftView';
 import { MarketPriceEditorView } from './components/MarketPriceEditorView';
@@ -77,7 +78,9 @@ import type {
 } from './types';
 
 const TAB_PATH_MAP: Record<string, ConsoleTab> = {
-  '/': 'price',
+  '/': 'home',
+  '/bulk-price-editor': 'price',
+  '/price': 'price',
   '/margin-audit': 'audit',
   '/csv-import': 'csv',
   '/catalog': 'catalog',
@@ -93,6 +96,7 @@ const TAB_PATH_MAP: Record<string, ConsoleTab> = {
 };
 
 const VALID_TABS: Record<ConsoleTab, true> = {
+  home: true,
   price: true,
   audit: true,
   csv: true,
@@ -109,12 +113,12 @@ const VALID_TABS: Record<ConsoleTab, true> = {
 };
 
 function getInitialTab(): ConsoleTab {
-  if (typeof window === 'undefined') return 'price';
+  if (typeof window === 'undefined') return 'home';
   const params = new URLSearchParams(window.location.search);
   const queryTab = params.get('tab') as ConsoleTab | null;
   if (queryTab && queryTab in VALID_TABS) return queryTab;
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  return TAB_PATH_MAP[path] ?? 'price';
+  return TAB_PATH_MAP[path] ?? 'home';
 }
 
 function WorkspaceSkeleton() {
@@ -212,6 +216,13 @@ export default function App() {
         }
       })
       .catch((err: Error) => showFeedback('error', err.message));
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncTabFromUrl = () => setTab(getInitialTab());
+    window.addEventListener('popstate', syncTabFromUrl);
+    return () => window.removeEventListener('popstate', syncTabFromUrl);
   }, []);
 
   useEffect(() => {
@@ -360,7 +371,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       title: source.title,
       config: source.config,
     });
-    setTab(source.kind === 'tags' ? 'tags' : 'price');
+    navigateToTab(source.kind === 'tags' ? 'tags' : 'price');
     showFeedback(
       'ok',
       source.title
@@ -662,18 +673,67 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
     id: ConsoleTab;
     href: string;
     label: string;
+    primary?: boolean;
     badge?: string;
   }> = [
     {
-      id: 'price',
+      id: 'home',
       href: '/',
+      label: t('Home', '홈'),
+      primary: true,
+    },
+    {
+      id: 'price',
+      href: '/bulk-price-editor',
       label: t('Bulk Price Editor', '대량 가격 편집'),
+      primary: true,
+    },
+    {
+      id: 'discounts',
+      href: '/discounts',
+      label: t('Safe Discounts', '안전 할인'),
+      primary: true,
+      badge: String(activeDiscountsCount),
+    },
+    {
+      id: 'flash',
+      href: '/flash-sales',
+      label: t('Scheduled Sales', '타임세일 예약'),
+      primary: true,
+      badge: String(activeSalesCount),
     },
     {
       id: 'audit',
       href: '/margin-audit',
       label: t('Margin Audit', '적자·할인 중첩 진단'),
+      primary: true,
       ...(auditRiskCount !== null ? { badge: String(auditRiskCount) } : {}),
+    },
+    {
+      id: 'markets',
+      href: '/markets',
+      label: t('Markets', '마켓 가격'),
+      primary: true,
+      badge: String(workspace?.markets.length ?? 0),
+    },
+    {
+      id: 'history',
+      href: '/rollback',
+      label: t('1-Click Rollback', '1-클릭 복원'),
+      primary: true,
+      badge: String(appliedJobsCount),
+    },
+    {
+      id: 'plans',
+      href: '/plans',
+      label: t('Plans', '플랜'),
+      primary: true,
+    },
+    {
+      id: 'settings',
+      href: '/settings',
+      label: t('Settings', '설정'),
+      primary: true,
     },
     {
       id: 'csv',
@@ -686,28 +746,10 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       label: t('Catalog & Inventory', '카탈로그 · 재고'),
     },
     {
-      id: 'flash',
-      href: '/flash-sales',
-      label: t('Scheduled Flash Sales', '타임세일 예약'),
-      badge: String(activeSalesCount),
-    },
-    {
-      id: 'markets',
-      href: '/markets',
-      label: t('Markets', '마켓 가격'),
-      badge: String(workspace?.markets.length ?? 0),
-    },
-    {
       id: 'drift',
       href: '/margin-drift',
       label: t('Margin Drift Guard', '상시 마진 감시'),
       badge: String(workspace?.marginDrift.summary.openAlerts ?? 0),
-    },
-    {
-      id: 'discounts',
-      href: '/discounts',
-      label: t('Safe Discounts', '안전 할인'),
-      badge: String(activeDiscountsCount),
     },
     {
       id: 'omnibus',
@@ -716,29 +758,29 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
       badge: omnibusViolationsCount > 0 ? String(omnibusViolationsCount) : undefined,
     },
     {
-      id: 'history',
-      href: '/rollback',
-      label: t('1-Click Rollback', '1-클릭 복원'),
-      badge: String(appliedJobsCount),
-    },
-    {
       id: 'tags',
       href: '/tags',
       label: t('Bulk Tag Editor', '대량 태그 편집'),
     },
-    {
-      id: 'plans',
-      href: '/plans',
-      label: t('Plans', '플랜'),
-    },
-    {
-      id: 'settings',
-      href: '/settings',
-      label: t('Settings', '설정'),
-    },
   ];
 
+  const primaryNavItems = navItems.filter((item) => item.primary);
+  const secondaryNavItems = navItems.filter((item) => !item.primary);
   const activeNav = navItems.find((item) => item.id === tab) ?? navItems[0];
+  const isSecondaryTab = secondaryNavItems.some((item) => item.id === tab);
+
+  function navigateToTab(nextTab: ConsoleTab) {
+    setTab(nextTab);
+    if (embedded && typeof window !== 'undefined' && window.history?.pushState) {
+      const target = navItems.find((item) => item.id === nextTab);
+      if (target) {
+        const nextUrl = `${target.href}${window.location.search}`;
+        if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+          window.history.pushState({}, '', nextUrl);
+        }
+      }
+    }
+  }
 
   const planName = workspace
     ? workspace.plan.charAt(0).toUpperCase() + workspace.plan.slice(1)
@@ -755,21 +797,21 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
   return (
     <div className="app-shell">
       {embedded && (
-        <ui-nav-menu>
-          {navItems.map((item) => (
+        <s-app-nav>
+          {primaryNavItems.map((item) => (
             <a
               key={item.id}
               href={item.href}
-              rel={item.id === 'price' ? 'home' : undefined}
+              rel={item.id === 'home' ? 'home' : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                setTab(item.id);
+                navigateToTab(item.id);
               }}
             >
               {item.label}
             </a>
           ))}
-        </ui-nav-menu>
+        </s-app-nav>
       )}
 
       <s-page
@@ -786,7 +828,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
           <s-button
             slot="secondary-actions"
             variant="secondary"
-            onClick={() => setTab('plans')}
+            onClick={() => navigateToTab('plans')}
           >
             {t('Plans & Limits', '플랜 및 한도')}
           </s-button>
@@ -810,16 +852,39 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
               aria-label={t('Console navigation', '콘솔 메뉴')}
             >
               <div className="standalone-nav-tabs" role="tablist">
-                {navItems.map((item) => (
+                {primaryNavItems.map((item) => (
                   <s-press-button
                     key={item.id}
                     variant="tertiary"
                     pressed={tab === item.id || undefined}
-                    onClick={() => setTab(item.id)}
+                    onClick={() => navigateToTab(item.id)}
                   >
                     {item.badge ? `${item.label} (${item.badge})` : item.label}
                   </s-press-button>
                 ))}
+                <div className="standalone-more-select">
+                  <PolarisSelect
+                    id="sandbox-more-tools-select"
+                    label={t('More tools', '추가 도구')}
+                    labelHidden
+                    value={isSecondaryTab ? tab : ''}
+                    options={[
+                      {
+                        value: '',
+                        label: t('More tools…', '추가 도구…'),
+                      },
+                      ...secondaryNavItems.map((item) => ({
+                        value: item.id,
+                        label: item.badge ? `${item.label} (${item.badge})` : item.label,
+                      })),
+                    ]}
+                    onChange={(next) => {
+                      if (next && next in VALID_TABS) {
+                        navigateToTab(next as ConsoleTab);
+                      }
+                    }}
+                  />
+                </div>
               </div>
 
               {!captureMode && (
@@ -882,7 +947,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                       content: t('View Plans', '플랜 보기'),
                       onAction: () => {
                         setNotice(null);
-                        setTab('plans');
+                        navigateToTab('plans');
                       },
                     }
                   : undefined
@@ -896,6 +961,15 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
             <WorkspaceSkeleton />
           ) : (
             <>
+              {tab === 'home' && (
+                <HomeView
+                  workspace={workspace}
+                  auditRiskCount={auditRiskCount}
+                  busy={busy}
+                  onNavigate={navigateToTab}
+                  onRevertJob={handleRevertJob}
+                />
+              )}
               {tab === 'price' && (
                 <PriceEditorView
                   shop={workspace.shop}
@@ -909,8 +983,8 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   loadedDraft={loadedDraft}
                   onApply={handlePriceApply}
                   onLoadJobConfig={handleLoadJobConfig}
-                  onOpenOmnibus={() => setTab('omnibus')}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenOmnibus={() => navigateToTab('omnibus')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'audit' && (
@@ -923,7 +997,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   mode={workspace.mode}
                   busy={busy}
                   onApplySafePrices={handleApplySafePrices}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                   onScanSummary={({ riskCount }) => setAuditRiskCount(riskCount)}
                 />
               )}
@@ -935,7 +1009,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   monthlyVariantCount={workspace.monthlyVariantCount}
                   busy={busy}
                   onApply={handleCsvImportApply}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'catalog' && (
@@ -946,7 +1020,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onApplyCatalog={handleCatalogApply}
                   onApplyInventory={handleInventoryApply}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'flash' && (
@@ -960,8 +1034,8 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onCreate={handleScheduleCreate}
                   onAction={handleScheduleAction}
-                  onOpenOmnibus={() => setTab('omnibus')}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenOmnibus={() => navigateToTab('omnibus')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'markets' && (
@@ -975,7 +1049,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onApply={handleMarketPriceApply}
                   onApplyMarginLock={handleMarketsMarginLockApply}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'drift' && (
@@ -1002,7 +1076,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onCreateDiscount={handleCreateDiscount}
                   onAction={handleDiscountAction}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'omnibus' && (
@@ -1015,7 +1089,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   busy={busy}
                   onCaptureBaseline={handleCaptureOmnibusBaseline}
                   onSyncMetafields={handleSyncOmnibusMetafields}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'history' && (
@@ -1029,7 +1103,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   onRevert={handleRevertJob}
                   onLoadJobDetail={fetchJobDetail}
                   onLoadJobConfig={handleLoadJobConfig}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'tags' && (
@@ -1043,7 +1117,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   loadedDraft={loadedDraft}
                   onApply={handleTagApply}
                   onLoadJobConfig={handleLoadJobConfig}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
               {tab === 'plans' && (
@@ -1064,7 +1138,7 @@ function isValidCompanionTagRule(tagRule?: TagRule | null): tagRule is TagRule {
                   currencyCode={workspace.currencyCode}
                   plan={workspace.plan}
                   limits={workspace.limits}
-                  onOpenPlans={() => setTab('plans')}
+                  onOpenPlans={() => navigateToTab('plans')}
                 />
               )}
             </>
