@@ -18,27 +18,35 @@ import {
 import { ChevronDownIcon, ChevronRightIcon, UndoIcon } from '@shopify/polaris-icons';
 import { formatDateTime, formatTime, useLocale } from '../lib/i18n';
 import { downloadCsv, formatMoney } from '../lib/priceEngine';
-import type { PriceJob } from '../types';
+import type { PlanLimits, PriceJob } from '../types';
 import { ConfirmModal } from './ConfirmModal';
 
 interface Props {
   jobs: PriceJob[];
   currencyCode: string;
+  limits: PlanLimits;
+  monthlyRevertCount: number;
   busy: boolean;
   onRevert: (jobId: string) => Promise<void>;
   onLoadJobDetail: (
     jobId: string,
     opts?: number | { limit?: number; all?: boolean },
   ) => Promise<PriceJob | null>;
+  onOpenPlans: () => void;
 }
 
 export function RollbackHistoryView({
   jobs,
   currencyCode,
+  limits,
+  monthlyRevertCount,
   busy,
   onRevert,
   onLoadJobDetail,
+  onOpenPlans,
 }: Props) {
+  const revertLimit = limits.maxMonthlyReverts;
+  const revertQuotaExhausted = revertLimit !== null && monthlyRevertCount >= revertLimit;
   const { lang, intlLocale, t } = useLocale();
   const SNAPSHOT_PAGE_SIZE = 50;
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -202,10 +210,39 @@ export function RollbackHistoryView({
               )}
             </Text>
           </BlockStack>
-          <Badge tone="info">{t(`${jobs.length} jobs`, `총 ${jobs.length}건`)}</Badge>
+          <InlineStack gap="200" blockAlign="center" wrap>
+            {revertLimit !== null && (
+              <Badge tone={revertQuotaExhausted ? 'warning' : 'success'}>
+                {t(
+                  `Free rollbacks: ${Math.min(monthlyRevertCount, revertLimit)}/${revertLimit} this month`,
+                  `무료 복원: 이번 달 ${Math.min(monthlyRevertCount, revertLimit)}/${revertLimit}회`,
+                )}
+              </Badge>
+            )}
+            <Badge tone="info">{t(`${jobs.length} jobs`, `총 ${jobs.length}건`)}</Badge>
+          </InlineStack>
         </InlineStack>
 
         <Divider />
+
+        {revertQuotaExhausted && (
+          <div className="ink-rollback-lock-banner">
+            <Banner
+              tone="warning"
+              action={{
+                content: t('Upgrade to Growth', 'Growth로 업그레이드'),
+                onAction: onOpenPlans,
+              }}
+            >
+              <p className="tabular">
+                {t(
+                  `Monthly free rollback used (${monthlyRevertCount}/${revertLimit}) — Upgrade to Growth ($9.99/mo) for unlimited rollbacks & 30-day retention`,
+                  `월간 무료 복원 한도 사용 완료 (${monthlyRevertCount}/${revertLimit}) — Growth ($9.99/월) 업그레이드 시 무제한 복원 및 30일 보관`,
+                )}
+              </p>
+            </Banner>
+          </div>
+        )}
 
         {jobs.length === 0 ? (
           <Box padding="600">
@@ -329,12 +366,18 @@ export function RollbackHistoryView({
                 return baseCells;
               });
 
-              const revertTooltip = snapshotAvailable
-                ? t('Restore all variants to pre-job values', '모든 옵션을 작업 전 값으로 복원')
-                : t(
+              const revertDisabled = busy || !snapshotAvailable || revertQuotaExhausted;
+              const revertTooltip = !snapshotAvailable
+                ? t(
                     'Snapshot expired and can no longer be reverted',
                     '스냅샷이 만료되어 복원할 수 없습니다',
-                  );
+                  )
+                : revertQuotaExhausted
+                  ? t(
+                      `Monthly free rollback used (${monthlyRevertCount}/${revertLimit}) — Upgrade to Growth ($9.99/mo) for unlimited rollbacks`,
+                      `월간 무료 복원 한도 사용 완료 (${monthlyRevertCount}/${revertLimit}) — Growth($9.99/월) 업그레이드 시 무제한 복원`,
+                    )
+                  : t('Restore all variants to pre-job values', '모든 옵션을 작업 전 값으로 복원');
 
               return (
                 <Box
@@ -382,31 +425,33 @@ export function RollbackHistoryView({
                         </Text>
                       </BlockStack>
 
-                      <ButtonGroup>
-                        <Button
-                          size="slim"
-                          icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
-                          disabled={!snapshotAvailable}
-                          ariaExpanded={isOpen}
-                          onClick={() => handleToggleInspect(job)}
-                        >
-                          {t(`Inspect (${job.snapshotCount})`, `상세 보기 (${job.snapshotCount})`)}
-                        </Button>
+                      <div className="ink-rollback-actions">
+                        <ButtonGroup>
+                          <Button
+                            size="slim"
+                            icon={isOpen ? ChevronDownIcon : ChevronRightIcon}
+                            disabled={!snapshotAvailable}
+                            ariaExpanded={isOpen}
+                            onClick={() => handleToggleInspect(job)}
+                          >
+                            {t(`Inspect (${job.snapshotCount})`, `상세 보기 (${job.snapshotCount})`)}
+                          </Button>
 
-                        {job.status === 'applied' && (
-                          <Tooltip content={revertTooltip}>
-                            <Button
-                              size="slim"
-                              tone="critical"
-                              icon={UndoIcon}
-                              disabled={busy || !snapshotAvailable}
-                              onClick={() => setPendingRevertJob(job)}
-                            >
-                              {t('1-Click Revert', '1-클릭 복원')}
-                            </Button>
-                          </Tooltip>
-                        )}
-                      </ButtonGroup>
+                          {job.status === 'applied' && (
+                            <Tooltip content={revertTooltip}>
+                              <Button
+                                size="slim"
+                                tone="critical"
+                                icon={UndoIcon}
+                                disabled={revertDisabled}
+                                onClick={() => setPendingRevertJob(job)}
+                              >
+                                {t('1-Click Revert', '1-클릭 복원')}
+                              </Button>
+                            </Tooltip>
+                          )}
+                        </ButtonGroup>
+                      </div>
                     </InlineStack>
 
                     <Collapsible

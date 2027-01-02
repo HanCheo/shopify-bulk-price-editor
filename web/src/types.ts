@@ -31,6 +31,7 @@ export interface PlanLimits {
   trialDays: number;
   maxVariantsPerJob: number;
   monthlyVariantLimit: number | null;
+  maxMonthlyReverts: number | null;
   maxActiveSchedules: number;
   maxAutoDiscounts: number | null;
   allowWeeklySchedule: boolean;

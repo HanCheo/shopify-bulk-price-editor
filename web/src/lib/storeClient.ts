@@ -40,8 +40,9 @@ const DEFAULT_FREE_LIMITS: PlanLimits = {
   monthlyPrice: 0,
   annualPrice: 0,
   trialDays: 0,
-  maxVariantsPerJob: 10,
-  monthlyVariantLimit: 10,
+  maxVariantsPerJob: 50,
+  monthlyVariantLimit: 3,
+  maxMonthlyReverts: 1,
   maxActiveSchedules: 0,
   maxAutoDiscounts: 0,
   allowWeeklySchedule: false,
@@ -49,27 +50,49 @@ const DEFAULT_FREE_LIMITS: PlanLimits = {
   allowCostEditor: false,
   allowMarketPrices: false,
   maxSnapshotJobs: 1,
-  snapshotRetentionDays: 3,
-  maxSnapshotRows: 10,
+  snapshotRetentionDays: 7,
+  maxSnapshotRows: 50,
 };
 
-const SANDBOX_LIMITS: PlanLimits = {
-  name: 'Inkbevel Price Sandbox',
-  monthlyPrice: 0,
-  annualPrice: 0,
-  trialDays: 0,
-  maxVariantsPerJob: 5000,
-  monthlyVariantLimit: null,
-  maxActiveSchedules: 50,
-  maxAutoDiscounts: null,
-  allowWeeklySchedule: true,
-  allowNewProductSync: true,
-  allowCostEditor: true,
-  allowMarketPrices: true,
-  maxSnapshotJobs: 25,
-  snapshotRetentionDays: 30,
-  maxSnapshotRows: 125000,
-};
+function sandboxLimitsForPlan(plan: PlanKey): PlanLimits {
+  const retentionByPlan: Record<PlanKey, number> = {
+    free: 7,
+    growth: 30,
+    pro: 60,
+    scale: 90,
+  };
+  return {
+    name: `Inkbevel Price ${plan.charAt(0).toUpperCase() + plan.slice(1)}`,
+    monthlyPrice: plan === 'growth' ? 9.99 : plan === 'pro' ? 19.99 : plan === 'scale' ? 39.99 : 0,
+    annualPrice: plan === 'growth' ? 84 : plan === 'pro' ? 168 : plan === 'scale' ? 336 : 0,
+    trialDays: 0,
+    maxVariantsPerJob: 5000,
+    monthlyVariantLimit: null,
+    maxMonthlyReverts: plan === 'free' ? 1 : null,
+    maxActiveSchedules: 50,
+    maxAutoDiscounts: null,
+    allowWeeklySchedule: true,
+    allowNewProductSync: true,
+    allowCostEditor: true,
+    allowMarketPrices: true,
+    maxSnapshotJobs: 25,
+    snapshotRetentionDays: retentionByPlan[plan],
+    maxSnapshotRows: 125000,
+  };
+}
+
+function currentUsageMonth(): string {
+  return new Date().toISOString().slice(0, 7);
+}
+
+function getPlanParam(): PlanKey | null {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('plan')?.toLowerCase();
+  if (raw === 'free' || raw === 'growth' || raw === 'pro' || raw === 'scale') {
+    return raw;
+  }
+  return null;
+}
 
 interface SandboxState {
   variants: ProductVariant[];
@@ -77,6 +100,9 @@ interface SandboxState {
   schedules: ScheduledSale[];
   markets?: MarketCatalogInfo[];
   discounts?: AutoDiscount[];
+  plan?: PlanKey;
+  monthlyRevertCount?: number;
+  revertUsageMonth?: string | null;
 }
 
 export class ApiError extends Error {
@@ -101,6 +127,7 @@ export interface WorkspaceSnapshot {
   plan: PlanKey;
   limits: PlanLimits;
   monthlyVariantCount: number;
+  monthlyRevertCount: number;
 }
 
 let backendAvailable = true;
@@ -180,6 +207,9 @@ function loadSandbox(): SandboxState {
         jobs: (parsed.jobs ?? []).map(normalizeJob),
         markets: parsed.markets ?? createSeedMarkets(),
         discounts: parsed.discounts ?? createSeedDiscounts(),
+        plan: parsed.plan ?? getPlanParam() ?? 'free',
+        monthlyRevertCount: parsed.monthlyRevertCount ?? 0,
+        revertUsageMonth: parsed.revertUsageMonth ?? null,
       };
     }
   } catch {
@@ -191,6 +221,9 @@ function loadSandbox(): SandboxState {
     schedules: createSeedSchedules(),
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
+    plan: getPlanParam() ?? 'free',
+    monthlyRevertCount: 0,
+    revertUsageMonth: null,
   };
   saveSandbox(initial);
   return initial;
@@ -279,10 +312,12 @@ async function refreshWorkspace(
           plan: PlanKey;
           limits: PlanLimits;
           monthlyVariantCount: number;
+          monthlyRevertCount?: number;
         };
         next.plan = data.plan;
         next.limits = data.limits;
         next.monthlyVariantCount = data.monthlyVariantCount;
+        next.monthlyRevertCount = data.monthlyRevertCount ?? 0;
       }),
     );
   }
@@ -341,8 +376,14 @@ export async function loadWorkspace(options?: {
               plan: PlanKey;
               limits: PlanLimits;
               monthlyVariantCount: number;
+              monthlyRevertCount?: number;
             })
-          : { plan: 'free' as const, limits: DEFAULT_FREE_LIMITS, monthlyVariantCount: 0 };
+          : {
+              plan: 'free' as const,
+              limits: DEFAULT_FREE_LIMITS,
+              monthlyVariantCount: 0,
+              monthlyRevertCount: 0,
+            };
 
         return {
           mode: prodData.connected ? 'live' : 'sandbox',
@@ -356,6 +397,7 @@ export async function loadWorkspace(options?: {
           plan: billingData.plan,
           limits: billingData.limits,
           monthlyVariantCount: billingData.monthlyVariantCount,
+          monthlyRevertCount: billingData.monthlyRevertCount ?? 0,
         };
       }
       if (isEmbeddedShopify()) {
@@ -369,6 +411,10 @@ export async function loadWorkspace(options?: {
   }
 
   const sb = loadSandbox();
+  const plan = sb.plan ?? getPlanParam() ?? 'free';
+  const month = currentUsageMonth();
+  const monthlyRevertCount =
+    sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
   return {
     mode: 'sandbox',
     shop,
@@ -378,9 +424,10 @@ export async function loadWorkspace(options?: {
     schedules: sb.schedules,
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
-    plan: 'free',
-    limits: SANDBOX_LIMITS,
+    plan,
+    limits: sandboxLimitsForPlan(plan),
     monthlyVariantCount: 0,
+    monthlyRevertCount,
   };
 }
 
@@ -410,6 +457,29 @@ export async function fetchJobDetail(
   return all ? normalized : { ...normalized, snapshots: normalized.snapshots.slice(0, limit) };
 }
 
+export function switchSandboxPlan(plan: PlanKey): WorkspaceSnapshot {
+  const sb = loadSandbox();
+  sb.plan = plan;
+  saveSandbox(sb);
+  const month = currentUsageMonth();
+  const monthlyRevertCount =
+    sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
+  return {
+    mode: 'sandbox',
+    shop: getShopParam(),
+    currencyCode: 'USD',
+    variants: sb.variants,
+    jobs: sb.jobs,
+    schedules: sb.schedules,
+    markets: sb.markets ?? createSeedMarkets(),
+    discounts: sb.discounts ?? createSeedDiscounts(),
+    plan,
+    limits: sandboxLimitsForPlan(plan),
+    monthlyVariantCount: 0,
+    monthlyRevertCount,
+  };
+}
+
 export function resetSandboxState(): WorkspaceSnapshot {
   const fresh: SandboxState = {
     variants: createSandboxCatalog(),
@@ -417,6 +487,9 @@ export function resetSandboxState(): WorkspaceSnapshot {
     schedules: createSeedSchedules(),
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
+    plan: 'free',
+    monthlyRevertCount: 0,
+    revertUsageMonth: null,
   };
   saveSandbox(fresh);
   return {
@@ -429,8 +502,9 @@ export function resetSandboxState(): WorkspaceSnapshot {
     markets: fresh.markets ?? [],
     discounts: fresh.discounts ?? [],
     plan: 'free',
-    limits: SANDBOX_LIMITS,
+    limits: sandboxLimitsForPlan('free'),
     monthlyVariantCount: 0,
+    monthlyRevertCount: 0,
   };
 }
 
@@ -547,6 +621,7 @@ export async function runBulkTagEdit(
 export async function revertHistoryJob(
   jobId: string,
   current?: WorkspaceSnapshot | null,
+  options?: { skipMonthlyQuota?: boolean },
 ): Promise<WorkspaceSnapshot> {
   const shop = getShopParam();
   if (shouldUseBackend()) {
@@ -558,16 +633,27 @@ export async function revertHistoryJob(
     const targetKind = current?.jobs.find((j) => j.id === jobId)?.kind;
     const scopes: WorkspaceScope[] =
       targetKind === 'market_price'
-        ? ['markets', 'jobs']
+        ? ['markets', 'jobs', 'billing']
         : targetKind
-          ? ['products', 'jobs']
-          : ['products', 'markets', 'jobs'];
+          ? ['products', 'jobs', 'billing']
+          : ['products', 'markets', 'jobs', 'billing'];
     return refreshWorkspace(current, scopes);
   }
 
   const sb = loadSandbox();
   const job = sb.jobs.find((j) => j.id === jobId);
   if (job && job.status === 'applied' && job.hasSnapshot) {
+    const plan = sb.plan ?? getPlanParam() ?? 'free';
+    const limits = sandboxLimitsForPlan(plan);
+    const month = currentUsageMonth();
+    const prevReverts = sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
+    if (!options?.skipMonthlyQuota && limits.maxMonthlyReverts !== null && prevReverts >= limits.maxMonthlyReverts) {
+      throw new ApiError(
+        `Monthly free rollback used (${prevReverts}/${limits.maxMonthlyReverts}) — Upgrade to Growth ($9.99/mo) for unlimited rollbacks & 30-day retention.`,
+        402,
+      );
+    }
+
     if (job.kind === 'market_price' && job.marketMeta) {
       const markets = sb.markets ?? createSeedMarkets();
       sb.markets = markets.map((m) => {
@@ -599,6 +685,10 @@ export async function revertHistoryJob(
     }
     job.status = 'reverted';
     job.revertedAt = new Date().toISOString();
+    if (!options?.skipMonthlyQuota) {
+      sb.revertUsageMonth = month;
+      sb.monthlyRevertCount = prevReverts + 1;
+    }
     saveSandbox(sb);
   }
   return loadWorkspace();
@@ -915,7 +1005,7 @@ export async function triggerScheduleAction(
 
   if (action === 'revert' && sale.status === 'active') {
     if (sale.jobId) {
-      await revertHistoryJob(sale.jobId);
+      await revertHistoryJob(sale.jobId, undefined, { skipMonthlyQuota: true });
       const reloaded = loadSandbox();
       const updatedSale = reloaded.schedules.find((s) => s.id === scheduleId);
       if (updatedSale) {

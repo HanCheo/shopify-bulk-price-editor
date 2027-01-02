@@ -58,6 +58,12 @@ export interface Store {
     limit: number | null,
   ): Promise<{ allowed: boolean; used: number }>;
   releaseMonthlyUsage(shop: string, month: string, delta: number): Promise<void>;
+  reserveMonthlyRevert(
+    shop: string,
+    month: string,
+    limit: number | null,
+  ): Promise<{ allowed: boolean; used: number }>;
+  releaseMonthlyRevert(shop: string, month: string): Promise<void>;
   deleteShop(shop: string): Promise<void>;
   getDemoCatalog(): Promise<ProductVariant[]>;
   saveDemoCatalog(variants: ProductVariant[]): Promise<void>;
@@ -246,6 +252,34 @@ function createJsonStore(filePath: string): Store {
       db.shops[shop] = {
         ...s,
         monthlyVariantCount: Math.max(0, (s.monthlyVariantCount ?? 0) - delta),
+        updatedAt: new Date().toISOString(),
+      };
+      await save(db);
+    },
+    async reserveMonthlyRevert(shop, month, limit) {
+      const db = await load();
+      const s = db.shops[shop];
+      if (!s) return { allowed: true, used: 0 };
+      const prev = s.revertUsageMonth === month ? (s.monthlyRevertCount ?? 0) : 0;
+      if (limit !== null && prev + 1 > limit) {
+        return { allowed: false, used: prev };
+      }
+      db.shops[shop] = {
+        ...s,
+        revertUsageMonth: month,
+        monthlyRevertCount: prev + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      await save(db);
+      return { allowed: true, used: prev + 1 };
+    },
+    async releaseMonthlyRevert(shop, month) {
+      const db = await load();
+      const s = db.shops[shop];
+      if (!s || s.revertUsageMonth !== month) return;
+      db.shops[shop] = {
+        ...s,
+        monthlyRevertCount: Math.max(0, (s.monthlyRevertCount ?? 0) - 1),
         updatedAt: new Date().toISOString(),
       };
       await save(db);
@@ -656,6 +690,8 @@ function createFirestoreStore(): Store {
         refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
         monthlyVariantCount: d.monthlyVariantCount ?? 0,
         usageMonth: d.usageMonth ?? null,
+        monthlyRevertCount: d.monthlyRevertCount ?? 0,
+        revertUsageMonth: d.revertUsageMonth ?? null,
       };
       shopCache.set(shop, { value: session, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
       return { ...session };
@@ -673,6 +709,8 @@ function createFirestoreStore(): Store {
         refreshTokenExpiresAt: session.refreshTokenExpiresAt ?? null,
         monthlyVariantCount: session.monthlyVariantCount ?? 0,
         usageMonth: session.usageMonth ?? null,
+        monthlyRevertCount: session.monthlyRevertCount ?? 0,
+        revertUsageMonth: session.revertUsageMonth ?? null,
       };
       await db.collection('shops').doc(session.shop).set(normalized, { merge: true });
       shopCache.set(session.shop, { value: normalized, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
@@ -736,6 +774,8 @@ function createFirestoreStore(): Store {
             refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
             monthlyVariantCount: nextCount,
             usageMonth: month,
+            monthlyRevertCount: Number(d.monthlyRevertCount ?? 0),
+            revertUsageMonth: d.revertUsageMonth ?? null,
           } satisfies ShopSession,
         };
       });
@@ -768,6 +808,77 @@ function createFirestoreStore(): Store {
           refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
           monthlyVariantCount: nextCount,
           usageMonth: month,
+          monthlyRevertCount: Number(d.monthlyRevertCount ?? 0),
+          revertUsageMonth: d.revertUsageMonth ?? null,
+        } satisfies ShopSession;
+      });
+      if (updated) {
+        shopCache.set(shop, { value: updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      }
+    },
+    async reserveMonthlyRevert(shop, month, limit) {
+      const shopRef = db.collection('shops').doc(shop);
+      const res = await db.runTransaction(async (tx) => {
+        const doc = await tx.get(shopRef);
+        if (!doc.exists) return { allowed: true, used: 0, updated: null as ShopSession | null };
+        const d = doc.data() as ShopSession;
+        const prev = d.revertUsageMonth === month ? Number(d.monthlyRevertCount ?? 0) : 0;
+        if (limit !== null && prev + 1 > limit) {
+          return { allowed: false, used: prev, updated: null as ShopSession | null };
+        }
+        const nextCount = prev + 1;
+        const updatedAt = new Date().toISOString();
+        tx.update(shopRef, { revertUsageMonth: month, monthlyRevertCount: nextCount, updatedAt });
+        return {
+          allowed: true,
+          used: nextCount,
+          updated: {
+            shop: d.shop ?? shop,
+            accessToken: d.accessToken,
+            scope: d.scope ?? '',
+            plan: normalizePlan(d.plan),
+            installedAt: d.installedAt,
+            updatedAt,
+            refreshToken: d.refreshToken ?? null,
+            tokenExpiresAt: d.tokenExpiresAt ?? null,
+            refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
+            monthlyVariantCount: Number(d.monthlyVariantCount ?? 0),
+            usageMonth: d.usageMonth ?? null,
+            monthlyRevertCount: nextCount,
+            revertUsageMonth: month,
+          } satisfies ShopSession,
+        };
+      });
+      if (res.updated) {
+        shopCache.set(shop, { value: res.updated, expiresAt: Date.now() + SHOP_CACHE_TTL_MS });
+      }
+      return { allowed: res.allowed, used: res.used };
+    },
+    async releaseMonthlyRevert(shop, month) {
+      const shopRef = db.collection('shops').doc(shop);
+      const updated = await db.runTransaction(async (tx) => {
+        const doc = await tx.get(shopRef);
+        if (!doc.exists) return null;
+        const d = doc.data() as ShopSession;
+        if (d.revertUsageMonth !== month) return null;
+        const prev = Number(d.monthlyRevertCount ?? 0);
+        const nextCount = Math.max(0, prev - 1);
+        const updatedAt = new Date().toISOString();
+        tx.update(shopRef, { monthlyRevertCount: nextCount, updatedAt });
+        return {
+          shop: d.shop ?? shop,
+          accessToken: d.accessToken,
+          scope: d.scope ?? '',
+          plan: normalizePlan(d.plan),
+          installedAt: d.installedAt,
+          updatedAt,
+          refreshToken: d.refreshToken ?? null,
+          tokenExpiresAt: d.tokenExpiresAt ?? null,
+          refreshTokenExpiresAt: d.refreshTokenExpiresAt ?? null,
+          monthlyVariantCount: Number(d.monthlyVariantCount ?? 0),
+          usageMonth: d.usageMonth ?? null,
+          monthlyRevertCount: nextCount,
+          revertUsageMonth: month,
         } satisfies ShopSession;
       });
       if (updated) {
@@ -1235,6 +1346,8 @@ function createPgStore(connectionString: string): Store {
           : null,
         monthlyVariantCount: Number(row.monthly_variant_count ?? 0),
         usageMonth: row.usage_month ?? null,
+        monthlyRevertCount: Number(row.monthly_revert_count ?? 0),
+        revertUsageMonth: row.revert_usage_month ?? null,
         installedAt: new Date(row.installed_at).toISOString(),
         updatedAt: new Date(row.updated_at).toISOString(),
       };
@@ -1243,8 +1356,9 @@ function createPgStore(connectionString: string): Store {
       await pool.query(
         `INSERT INTO shops (
            shop, access_token, scope, plan, refresh_token, token_expires_at,
-           refresh_token_expires_at, monthly_variant_count, usage_month, installed_at, updated_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+           refresh_token_expires_at, monthly_variant_count, usage_month,
+           monthly_revert_count, revert_usage_month, installed_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          ON CONFLICT (shop) DO UPDATE SET
            access_token = EXCLUDED.access_token,
            scope = EXCLUDED.scope,
@@ -1254,6 +1368,8 @@ function createPgStore(connectionString: string): Store {
            refresh_token_expires_at = EXCLUDED.refresh_token_expires_at,
            monthly_variant_count = EXCLUDED.monthly_variant_count,
            usage_month = EXCLUDED.usage_month,
+           monthly_revert_count = EXCLUDED.monthly_revert_count,
+           revert_usage_month = EXCLUDED.revert_usage_month,
            updated_at = EXCLUDED.updated_at`,
         [
           s.shop,
@@ -1265,6 +1381,8 @@ function createPgStore(connectionString: string): Store {
           s.refreshTokenExpiresAt ?? null,
           s.monthlyVariantCount ?? 0,
           s.usageMonth ?? null,
+          s.monthlyRevertCount ?? 0,
+          s.revertUsageMonth ?? null,
           s.installedAt,
           s.updatedAt,
         ],
@@ -1338,6 +1456,44 @@ function createPgStore(connectionString: string): Store {
              updated_at = $4
          WHERE shop = $1 AND usage_month = $2`,
         [shop, month, delta, new Date().toISOString()],
+      );
+    },
+    async reserveMonthlyRevert(shop, month, limit) {
+      const res = await pool.query<{ monthly_revert_count: number }>(
+        `UPDATE shops
+         SET monthly_revert_count = CASE
+               WHEN revert_usage_month = $2 THEN monthly_revert_count + 1
+               ELSE 1
+             END,
+             revert_usage_month = $2,
+             updated_at = $4
+         WHERE shop = $1
+           AND (
+             $3::int IS NULL
+             OR (CASE WHEN revert_usage_month = $2 THEN monthly_revert_count ELSE 0 END) + 1 <= $3
+           )
+         RETURNING monthly_revert_count`,
+        [shop, month, limit, new Date().toISOString()],
+      );
+      if (res.rows.length > 0) {
+        return { allowed: true, used: Number(res.rows[0].monthly_revert_count) };
+      }
+      const cur = await pool.query<{ revert_usage_month: string | null; monthly_revert_count: number }>(
+        'SELECT revert_usage_month, monthly_revert_count FROM shops WHERE shop = $1',
+        [shop],
+      );
+      if (cur.rows.length === 0) return { allowed: true, used: 0 };
+      const used =
+        cur.rows[0].revert_usage_month === month ? Number(cur.rows[0].monthly_revert_count ?? 0) : 0;
+      return { allowed: false, used };
+    },
+    async releaseMonthlyRevert(shop, month) {
+      await pool.query(
+        `UPDATE shops
+         SET monthly_revert_count = GREATEST(0, monthly_revert_count - 1),
+             updated_at = $3
+         WHERE shop = $1 AND revert_usage_month = $2`,
+        [shop, month, new Date().toISOString()],
       );
     },
     async deleteShop(shop) {

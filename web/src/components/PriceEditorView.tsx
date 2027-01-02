@@ -122,7 +122,8 @@ export function PriceEditorView({
   const exceedsJobCap = activeTargets.length > limits.maxVariantsPerJob;
   const exceedsMonthlyCap =
     limits.monthlyVariantLimit !== null &&
-    monthlyVariantCount + activeTargets.length > limits.monthlyVariantLimit;
+    activeTargets.length > 0 &&
+    monthlyVariantCount + 1 > limits.monthlyVariantLimit;
 
   const {
     previews,
@@ -675,8 +676,8 @@ export function PriceEditorView({
                               `선택한 ${activeTargets.length}개 옵션이 플랜 작업당 한도(${limits.maxVariantsPerJob.toLocaleString()}개)를 초과합니다.`,
                             )
                           : t(
-                              `Batch exceeds your monthly free allowance (${monthlyVariantCount}/${limits.monthlyVariantLimit}).`,
-                              `월간 무료 한도(${monthlyVariantCount}/${limits.monthlyVariantLimit}건)를 초과하는 배치입니다.`,
+                              `Monthly free edit limit reached (${monthlyVariantCount}/${limits.monthlyVariantLimit} edits used). Upgrade to Growth ($9.99/mo) for unlimited monthly edits.`,
+                              `월간 무료 수정 한도(${monthlyVariantCount}/${limits.monthlyVariantLimit}회)를 모두 사용했습니다. Growth($9.99/월)로 업그레이드하면 무제한 수정할 수 있습니다.`,
                             )}
                     </p>
                   </Banner>
