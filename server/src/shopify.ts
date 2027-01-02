@@ -11,10 +11,11 @@ import type {
   ProductVariant,
   ShopifyLocation,
 } from './types.js';
-import { MissingScopeError } from './types.js';
+import { MissingScopeError, ValidationError } from './types.js';
 
 const API_VERSION = '2026-01';
 const TOKEN_REFRESH_BUFFER_MS = 60_000;
+const SHOPIFY_REQUEST_TIMEOUT_MS = 30_000;
 
 export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
   free: {
@@ -259,6 +260,7 @@ async function postTokenForm(shop: string, params: URLSearchParams, label: strin
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: params.toString(),
+    signal: AbortSignal.timeout(SHOPIFY_REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new TokenHttpError(`Shopify ${label} failed (${res.status})`, res.status);
@@ -437,6 +439,7 @@ export async function shopifyGraphql<T>(
       'X-Shopify-Access-Token': accessToken,
     },
     body: JSON.stringify({ query, variables }),
+    signal: AbortSignal.timeout(SHOPIFY_REQUEST_TIMEOUT_MS),
   });
 
   if (res.status === 429 && attempt < 6) {
@@ -1130,7 +1133,7 @@ export async function pushShopifyVariantPrices(
     }>(shop, accessToken, mutation, { productId, variants: batch });
     const errs = res.productVariantsBulkUpdate.userErrors;
     if (errs.length > 0) {
-      throw new Error(errs.map((e) => e.message).join('; '));
+      throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
     }
     onBatchApplied?.(batch.map((b) => b.id));
   });
@@ -1194,7 +1197,7 @@ export async function pushShopifyInventoryCosts(
     const errs = res.inventoryItemUpdate.userErrors;
     if (errs.length > 0) {
       const msg = errs.map((e) => e.message).join('; ');
-      throw new Error(item.cost === null ? `Failed to clear unit cost: ${msg}` : msg);
+      throw new ValidationError(item.cost === null ? `Failed to clear unit cost: ${msg}` : msg, 422);
     }
     onItemApplied?.(item.inventoryItemId);
   });
@@ -1226,7 +1229,7 @@ export async function pushShopifyProductTags(
       }>(shop, accessToken, removeMutation, { id: change.productId, tags: change.remove });
       const errs = res.tagsRemove.userErrors;
       if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
+        throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
       }
       onProductMutated?.({ productId: change.productId, added: [], removed: change.remove });
     }
@@ -1236,7 +1239,7 @@ export async function pushShopifyProductTags(
       }>(shop, accessToken, addMutation, { id: change.productId, tags: change.add });
       const errs = res.tagsAdd.userErrors;
       if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
+        throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
       }
       onProductMutated?.({ productId: change.productId, added: change.add, removed: [] });
     }
@@ -1310,7 +1313,7 @@ export async function pushShopifyProductCatalogUpdates(
     }>(shop, accessToken, mutation, { product });
     const errs = res.productUpdate.userErrors;
     if (errs.length > 0) {
-      throw new Error(errs.map((e) => e.message).join('; '));
+      throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
     }
     onProductApplied?.(u.productId);
   });
@@ -1321,8 +1324,12 @@ export async function fetchShopifyLocations(
   accessToken: string,
 ): Promise<ShopifyLocation[]> {
   const query = `
-    query FetchLocations {
-      locations(first: 20) {
+    query FetchLocations($cursor: String) {
+      locations(first: 50, after: $cursor) {
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
         nodes {
           id
           name
@@ -1331,15 +1338,32 @@ export async function fetchShopifyLocations(
       }
     }
   `;
+  const out: ShopifyLocation[] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  const MAX_PAGES = 20;
   try {
-    const data = await shopifyGraphql<{
-      locations: { nodes: Array<{ id: string; name: string; isActive: boolean }> };
-    }>(shop, accessToken, query);
-    return (data.locations?.nodes ?? []).map((loc) => ({
-      id: loc.id,
-      name: loc.name,
-      isActive: Boolean(loc.isActive),
-    }));
+    do {
+      const data: {
+        locations: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: Array<{ id: string; name: string; isActive: boolean }>;
+        };
+      } = await shopifyGraphql(shop, accessToken, query, { cursor });
+      for (const loc of data.locations?.nodes ?? []) {
+        out.push({
+          id: loc.id,
+          name: loc.name,
+          isActive: Boolean(loc.isActive),
+        });
+      }
+      pages += 1;
+      cursor =
+        pages < MAX_PAGES && data.locations?.pageInfo?.hasNextPage
+          ? data.locations.pageInfo.endCursor
+          : null;
+    } while (cursor);
+    return out;
   } catch (err) {
     const missing = detectMissingScope(err, 'read_locations');
     if (missing) throw missing;
@@ -1437,7 +1461,7 @@ export async function pushShopifyInventorySetQuantities(
       });
       const errs = res.inventorySetQuantities.userErrors;
       if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
+        throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
       }
       onBatchApplied?.(batch.map((b) => b.inventoryItemId));
     });
@@ -1486,7 +1510,7 @@ export async function pushShopifyInventoryAdjustQuantities(
       });
       const errs = res.inventoryAdjustQuantities.userErrors;
       if (errs.length > 0) {
-        throw new Error(errs.map((e) => e.message).join('; '));
+        throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
       }
       onBatchApplied?.(batch.map((b) => b.inventoryItemId));
     });
@@ -1555,7 +1579,10 @@ export async function createShopifySubscription(
 
   const payload = res.appSubscriptionCreate;
   if (payload.userErrors.length > 0 || !payload.confirmationUrl || !payload.appSubscription) {
-    throw new Error(payload.userErrors.map((e) => e.message).join('; ') || 'Subscription creation failed');
+    throw new ValidationError(
+      payload.userErrors.map((e) => e.message).join('; ') || 'Subscription creation failed',
+      422,
+    );
   }
   return {
     confirmationUrl: payload.confirmationUrl,
@@ -1759,7 +1786,7 @@ export async function cancelActiveSubscriptions(
       }
     }
     if (errs.length > 0) {
-      throw new Error(errs.map((e) => e.message).join('; '));
+      throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
     }
     cancelledIds.push(res.appSubscriptionCancel.appSubscription?.id ?? sub.id);
   }

@@ -150,11 +150,12 @@ export class PlanLimitError extends Error {
 }
 
 export class ValidationError extends Error {
-  readonly statusCode = 400;
+  readonly statusCode: number;
 
-  constructor(message: string) {
+  constructor(message: string, statusCode = 400) {
     super(message);
     this.name = 'ValidationError';
+    this.statusCode = statusCode;
   }
 }
 
@@ -650,6 +651,7 @@ export interface OmnibusPriceEntry {
   price: number;
   recordedAt: string;
   source: OmnibusObservationSource;
+  compareAtPrice?: number | null;
 }
 
 export interface OmnibusLedgerRecord {

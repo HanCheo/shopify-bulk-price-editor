@@ -6,12 +6,13 @@ import {
   roundMoney,
 } from './engine.js';
 import { ShopifyGraphqlError, runConcurrent, shopifyGraphql } from './shopify.js';
-import type {
-  MarketCatalogInfo,
-  MarketFixedPrice,
-  MarketPriceRule,
-  ProductVariant,
-  SnapshotItem,
+import {
+  ValidationError,
+  type MarketCatalogInfo,
+  type MarketFixedPrice,
+  type MarketPriceRule,
+  type ProductVariant,
+  type SnapshotItem,
 } from './types.js';
 
 function isAccessDeniedError(err: unknown): boolean {
@@ -180,8 +181,13 @@ export async function fetchShopifyMarkets(
       pages += 1;
     } while (cursor && pages < MAX_PAGES);
 
-    const out = await Promise.all(
-      catalogNodes.map((c) => hydratePriceList(shop, accessToken, c.priceList, c.id, c.title)),
+    const out = new Array<MarketCatalogInfo>(catalogNodes.length);
+    await runConcurrent(
+      catalogNodes.map((c, idx) => ({ c, idx })),
+      3,
+      async ({ c, idx }) => {
+        out[idx] = await hydratePriceList(shop, accessToken, c.priceList, c.id, c.title);
+      },
     );
     if (out.length > 0) return out;
   } catch (err) {
@@ -219,9 +225,15 @@ export async function fetchShopifyMarkets(
       pages += 1;
     } while (cursor && pages < MAX_PAGES);
 
-    return await Promise.all(
-      priceLists.map((pl) => hydratePriceList(shop, accessToken, pl, pl.id, pl.name)),
+    const out = new Array<MarketCatalogInfo>(priceLists.length);
+    await runConcurrent(
+      priceLists.map((pl, idx) => ({ pl, idx })),
+      3,
+      async ({ pl, idx }) => {
+        out[idx] = await hydratePriceList(shop, accessToken, pl, pl.id, pl.name);
+      },
     );
+    return out;
   } catch (err) {
     if (!isAccessDeniedError(err)) throw err;
     return [];
@@ -288,13 +300,13 @@ export async function pushShopifyMarketFixedPrices(
           }>(shop, accessToken, mutation, { priceListId, prices: [toInput(item)] });
           const singleErrs = singleRes.priceListFixedPricesAdd.userErrors;
           if (singleErrs.length > 0 && !singleErrs.every((e) => isNotFoundUserError(e.message))) {
-            throw new Error(singleErrs.map((e) => e.message).join('; '));
+            throw new ValidationError(singleErrs.map((e) => e.message).join('; '), 422);
           }
           onBatchApplied?.([item.variantId]);
         }
         return;
       }
-      throw new Error(errs.map((e) => e.message).join('; '));
+      throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
     }
     onBatchApplied?.(prices.map((p) => p.variantId));
   });
@@ -342,13 +354,13 @@ export async function deleteShopifyMarketFixedPrices(
           }>(shop, accessToken, mutation, { priceListId, variantIds: [variantId] });
           const singleErrs = singleRes.priceListFixedPricesDelete.userErrors;
           if (singleErrs.length > 0 && !singleErrs.every((e) => isNotFoundUserError(e.message))) {
-            throw new Error(singleErrs.map((e) => e.message).join('; '));
+            throw new ValidationError(singleErrs.map((e) => e.message).join('; '), 422);
           }
           onBatchApplied?.([variantId]);
         }
         return;
       }
-      throw new Error(errs.map((e) => e.message).join('; '));
+      throw new ValidationError(errs.map((e) => e.message).join('; '), 422);
     }
     onBatchApplied?.(batch);
   });

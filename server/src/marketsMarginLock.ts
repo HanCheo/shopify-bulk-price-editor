@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  extractOmnibusObservations,
   filterVariants,
   getCurrencyDecimals,
   roundMoney,
@@ -9,6 +10,7 @@ import {
   computeAutoMarketPrice,
   pushShopifyMarketFixedPrices,
 } from './markets.js';
+import { safeRecordOmnibusObservations } from './omnibusLedger.js';
 import {
   getCatalogForShop,
   getMarketsForShop,
@@ -150,11 +152,17 @@ export function roundUpPsychological(
       return Math.max(minVal, Math.ceil((safeRaw - eps) * factor) / factor);
     }
     case 'dot99': {
+      if (getCurrencyDecimals(currencyCode) === 0) {
+        return Math.max(1, Math.ceil(safeRaw - eps));
+      }
       const whole = Math.floor(Math.max(0, safeRaw - eps));
       const candidate = whole + 0.99;
       return Number((candidate + eps >= safeRaw ? candidate : whole + 1.99).toFixed(2));
     }
     case 'dot95': {
+      if (getCurrencyDecimals(currencyCode) === 0) {
+        return Math.max(1, Math.ceil(safeRaw - eps));
+      }
       const whole = Math.floor(Math.max(0, safeRaw - eps));
       const candidate = whole + 0.95;
       return Number((candidate + eps >= safeRaw ? candidate : whole + 1.95).toFixed(2));
@@ -449,6 +457,8 @@ export async function applyMarketsMarginLockJob(
     );
   }
 
+  const isCrossCurrency =
+    market.currencyCode.toUpperCase() !== storeCurrencyCode.toUpperCase();
   const variantById = new Map(variants.map((v) => [v.id, v]));
   const snapshots: SnapshotItem[] = lockableItems.map((item) => {
     const variant = variantById.get(item.variantId)!;
@@ -474,6 +484,7 @@ export async function applyMarketsMarginLockJob(
       newTags: variant.tags,
       prevMarketFixed,
       newMarketFixed: true,
+      fxUnavailable: (!existing && isCrossCurrency) || undefined,
     };
   });
 
@@ -578,5 +589,19 @@ export async function applyMarketsMarginLockJob(
   };
   await store.createJob(job, limits.snapshotRetentionDays);
   await pruneShopSnapshots(store, params.shop);
+  if (snapshots.length > 0) {
+    const skuByVariantId = new Map(variants.map((v) => [v.id, v.sku]));
+    await safeRecordOmnibusObservations(
+      store,
+      params.shop,
+      extractOmnibusObservations(snapshots, {
+        source: 'bulk_edit',
+        direction: 'apply',
+        currency: market.currencyCode,
+        recordedAt: job.createdAt,
+        skuByVariantId,
+      }),
+    );
+  }
   return { job, summary: preview.summary };
 }

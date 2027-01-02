@@ -530,15 +530,29 @@ export function previewCsvImport(
       }
     }
 
-    // Enforce compareAt > price invariant using shared normalizeCompareAt
-    const newCompareAt = normalizeCompareAt(
-      candidateCompareAt,
-      newPrice,
-      'keep',
-      'none',
-      currencyCode,
-    );
+    if (guardrail === 'skipped') {
+      newPrice = target.price;
+      candidateCompareAt = target.compareAtPrice;
+      newCost = target.unitCost;
+      newTags = target.tags;
+      newTitle = undefined;
+      newStatus = undefined;
+      compareAtExplicit = false;
+    }
+
+    // Enforce compareAt > price invariant using shared normalizeCompareAt (skipped rows keep existing values untouched)
+    const newCompareAt =
+      guardrail === 'skipped'
+        ? target.compareAtPrice
+        : normalizeCompareAt(
+            candidateCompareAt,
+            newPrice,
+            'keep',
+            'none',
+            currencyCode,
+          );
     const compareAtCleared =
+      guardrail !== 'skipped' &&
       (compareAtExplicit || target.compareAtPrice !== null) &&
       candidateCompareAt !== null &&
       newCompareAt === null;
