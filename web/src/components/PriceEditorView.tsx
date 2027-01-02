@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '../lib/i18n';
 import { evaluateVariantWithDiscounts } from '../lib/marginAuditEngine';
+import { checkOmnibusItems } from '../lib/omnibus';
 import {
   calcMarginPct,
   clampToCharmFloor,
@@ -29,6 +30,8 @@ import type {
   FilterSpec,
   JobRuleConfig,
   LoadedEditorDraft,
+  OmnibusEvaluation,
+  OmnibusLedgerResponse,
   PlanLimits,
   PriceJob,
   PriceRule,
@@ -53,6 +56,7 @@ interface Props {
   shop: string;
   variants: ProductVariant[];
   jobs: PriceJob[];
+  omnibusLedger?: OmnibusLedgerResponse;
   currencyCode: string;
   limits: PlanLimits;
   monthlyVariantCount: number;
@@ -70,6 +74,7 @@ interface Props {
     title?: string;
     config?: JobRuleConfig;
   }) => void;
+  onOpenOmnibus?: () => void;
   onOpenPlans: () => void;
 }
 
@@ -129,6 +134,7 @@ export function PriceEditorView({
   shop,
   variants,
   jobs,
+  omnibusLedger,
   currencyCode,
   limits,
   monthlyVariantCount,
@@ -136,6 +142,7 @@ export function PriceEditorView({
   loadedDraft,
   onApply,
   onLoadJobConfig,
+  onOpenOmnibus,
   onOpenPlans,
 }: Props) {
   const { lang, t } = useLocale();
@@ -164,6 +171,7 @@ export function PriceEditorView({
   });
   const [loadingDiscounts, setLoadingDiscounts] = useState(false);
   const [discountsLoaded, setDiscountsLoaded] = useState(false);
+  const [omnibusCheckEnabled, setOmnibusCheckEnabled] = useState(true);
 
   // Lightweight saved rule presets
   const [presets, setPresets] = useState<UserPricePreset[]>(() => loadUserPresets(shop));
@@ -441,6 +449,33 @@ export function PriceEditorView({
     marginFloorEnabled,
     invalidNetFloor,
   ]);
+
+  const { omnibusByVariantId, omnibusViolationCount } = useMemo(() => {
+    if (!omnibusCheckEnabled || !omnibusLedger || omnibusLedger.records.length === 0) {
+      return {
+        omnibusByVariantId: new Map<string, OmnibusEvaluation>(),
+        omnibusViolationCount: 0,
+      };
+    }
+    const targetPreviews =
+      selectedIds.size > 0
+        ? previews.filter(({ variant }) => selectedIds.has(variant.id))
+        : previews;
+    const checked = checkOmnibusItems(
+      targetPreviews.map(({ variant, diff }) => ({
+        variantId: variant.id,
+        price: diff.newPrice,
+        compareAtPrice: diff.newCompareAt,
+        currency: currencyCode,
+      })),
+      omnibusLedger.records,
+      currencyCode,
+    );
+    return {
+      omnibusByVariantId: new Map(checked.results.map((r) => [r.variantId, r])),
+      omnibusViolationCount: checked.violationCount,
+    };
+  }, [omnibusCheckEnabled, omnibusLedger, previews, selectedIds, currencyCode]);
 
   const sortedPreviews = useMemo(() => {
     if (sortBy === 'default') return previews;
@@ -903,6 +938,32 @@ export function PriceEditorView({
               <s-divider />
 
               <s-stack direction="block" gap="small-200">
+                <PolarisCheckbox
+                  label={t(
+                    'EU Omnibus 30d reference-price check',
+                    'EU Omnibus 30일 기준가 준수 확인',
+                  )}
+                  checked={omnibusCheckEnabled}
+                  onChange={setOmnibusCheckEnabled}
+                />
+                {omnibusCheckEnabled && (
+                  <s-text color="subdued">
+                    {omnibusLedger && omnibusLedger.records.length > 0
+                      ? t(
+                          'Flags proposed compare-at prices exceeding the 30-day lowest price before apply.',
+                          '적용 전 제안 비교가가 30일 최저가를 초과하는 옵션을 미리 경고합니다.',
+                        )
+                      : t(
+                          'Capture a baseline in the EU Omnibus tab to enable 30-day lowest-price checks.',
+                          'EU 30일 최저가 탭에서 기준가를 캡처하면 30일 최저가 검증이 활성화됩니다.',
+                        )}
+                  </s-text>
+                )}
+              </s-stack>
+
+              <s-divider />
+
+              <s-stack direction="block" gap="small-200">
                 <div className="table-toolbar-row">
                   <s-text>{t('Unit cost update (optional)', '원가 일괄 수정 (선택)')}</s-text>
                   {!limits.allowCostEditor && (
@@ -1090,6 +1151,14 @@ export function PriceEditorView({
                         {t(`${negativeMarginCount} negative margin`, `역마진 ${negativeMarginCount}건`)}
                       </s-badge>
                     )}
+                    {omnibusCheckEnabled && omnibusViolationCount > 0 && (
+                      <s-badge tone="critical" icon="alert-triangle">
+                        {t(
+                          `${omnibusViolationCount} EU Omnibus violation(s)`,
+                          `EU Omnibus 위반 ${omnibusViolationCount}건`,
+                        )}
+                      </s-badge>
+                    )}
                     {companionTagRule &&
                       (companionTagRule.tagsInput.trim() || companionTagRule.replaceFrom.trim()) && (
                         <s-badge tone="info" icon="hashtag">
@@ -1135,6 +1204,29 @@ export function PriceEditorView({
                         {t(
                           `${missingCostCount} of ${activeTargets.length} target variants have no unit cost in Shopify. Margin floor protection applies only to variants with a unit cost.`,
                           `대상 옵션 ${activeTargets.length}개 중 ${missingCostCount}개에 Shopify 원가가 입력되어 있지 않아 마진 하한 가드레일이 적용되지 않습니다.`,
+                        )}
+                      </s-paragraph>
+                    </PolarisBanner>
+                  </s-box>
+                )}
+
+                {omnibusCheckEnabled && omnibusViolationCount > 0 && (
+                  <s-box padding="small">
+                    <PolarisBanner
+                      tone="critical"
+                      action={
+                        onOpenOmnibus
+                          ? {
+                              content: t('Review EU Omnibus Ledger', 'EU 30일 최저가 보기'),
+                              onAction: onOpenOmnibus,
+                            }
+                          : undefined
+                      }
+                    >
+                      <s-paragraph>
+                        {t(
+                          `EU Omnibus Article 6a alert: ${omnibusViolationCount} target variant(s) have a proposed compare-at price above their 30-day lowest price. Lower compare-at to the 30-day low or clear compare-at before announcing a discount.`,
+                          `EU Omnibus 제6a조 경고: 대상 옵션 ${omnibusViolationCount}개의 제안 비교가가 30일 최저가를 초과합니다. 할인 고지 전에 비교가를 30일 최저가 이하로 조정하거나 비교가를 지워주세요.`,
                         )}
                       </s-paragraph>
                     </PolarisBanner>
@@ -1277,15 +1369,37 @@ export function PriceEditorView({
                           </s-table-cell>
 
                           <s-table-cell>
-                            <s-text color="subdued" fontVariantNumeric="tabular-nums">
-                              {diff.newCompareAt !== null ? (
-                                <span className="strike">
-                                  {formatMoney(diff.newCompareAt, currencyCode)}
-                                </span>
-                              ) : (
-                                '—'
-                              )}
-                            </s-text>
+                            {(() => {
+                              const omnibusEval = omnibusCheckEnabled
+                                ? omnibusByVariantId.get(variant.id)
+                                : undefined;
+                              return (
+                                <div className="product-cell-text">
+                                  <s-text
+                                    color={omnibusEval?.status === 'violation' ? 'base' : 'subdued'}
+                                    tone={omnibusEval?.status === 'violation' ? 'critical' : 'neutral'}
+                                    fontVariantNumeric="tabular-nums"
+                                  >
+                                    {diff.newCompareAt !== null ? (
+                                      <span className="strike">
+                                        {formatMoney(diff.newCompareAt, currencyCode)}
+                                      </span>
+                                    ) : (
+                                      '—'
+                                    )}
+                                  </s-text>
+                                  {omnibusEval?.status === 'violation' &&
+                                    omnibusEval.compliantCompareAtPrice !== null && (
+                                      <s-badge tone="critical">
+                                        {t(
+                                          `Max ${formatMoney(omnibusEval.compliantCompareAtPrice, currencyCode)}`,
+                                          `상한 ${formatMoney(omnibusEval.compliantCompareAtPrice, currencyCode)}`,
+                                        )}
+                                      </s-badge>
+                                    )}
+                                </div>
+                              );
+                            })()}
                           </s-table-cell>
 
                           <s-table-cell>
@@ -1375,7 +1489,12 @@ export function PriceEditorView({
         )}
         loading={busy}
         warningText={
-          !marginFloorEnabled
+          omnibusCheckEnabled && omnibusViolationCount > 0
+            ? t(
+                `EU Omnibus Article 6a: ${omnibusViolationCount} target variant(s) have a proposed compare-at price exceeding their 30-day lowest price.`,
+                `EU Omnibus 제6a조: 대상 옵션 중 ${omnibusViolationCount}개의 비교가가 30일 최저가를 초과합니다.`,
+              )
+            : !marginFloorEnabled
             ? t(
                 'Margin floor guardrail is OFF. Prices will be updated even if they fall below unit cost.',
                 '마진 하한 가드레일이 꺼져 있습니다. 원가 이하로 가격이 내려가더라도 그대로 반영됩니다.',

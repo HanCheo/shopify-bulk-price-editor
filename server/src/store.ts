@@ -5,10 +5,12 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { Firestore, Timestamp, type DocumentReference } from '@google-cloud/firestore';
 import { Pool, type PoolClient } from 'pg';
 import { createDemoCatalog, createDemoDiscounts, createDemoJobs, createDemoMarkets } from './demoCatalog.js';
+import { createDemoOmnibusLedger, normalizeOmnibusCurrency, omnibusRecordKey } from './omnibusLedger.js';
 import { normalizePlan } from './shopify.js';
 import type {
   AutoDiscount,
   MarketCatalogInfo,
+  OmnibusLedgerRecord,
   PlanKey,
   PlanLimits,
   PriceJob,
@@ -41,6 +43,7 @@ interface JsonDb {
   demoCatalog: ProductVariant[];
   demoMarkets?: MarketCatalogInfo[];
   demoDiscounts?: AutoDiscount[];
+  omnibusLedger?: OmnibusLedgerRecord[];
 }
 
 export interface Store {
@@ -96,6 +99,8 @@ export interface Store {
   releaseScheduleLease(id: string, leaseToken: string): Promise<void>;
   upsertSchedule(sale: ScheduledSale): Promise<void>;
   deleteSchedule(id: string): Promise<void>;
+  listOmnibusLedger(shop: string): Promise<OmnibusLedgerRecord[]>;
+  upsertOmnibusLedgerRecords(shop: string, records: OmnibusLedgerRecord[]): Promise<void>;
 }
 
 interface PruneCandidate {
@@ -174,6 +179,7 @@ function createJsonStore(filePath: string): Store {
         demoCatalog,
         demoMarkets: createDemoMarkets(),
         demoDiscounts: createDemoDiscounts(),
+        omnibusLedger: createDemoOmnibusLedger('demo-sandbox.myshopify.com', demoCatalog),
       };
       await save(cache);
       return cache;
@@ -290,6 +296,7 @@ function createJsonStore(filePath: string): Store {
       delete db.shops[shop];
       db.jobs = db.jobs.filter((j) => j.shop !== shop);
       db.schedules = db.schedules.filter((s) => s.shop !== shop);
+      db.omnibusLedger = (db.omnibusLedger ?? []).filter((r) => r.shop !== shop);
       await save(db);
     },
     async getDemoCatalog() {
@@ -485,6 +492,40 @@ function createJsonStore(filePath: string): Store {
       scheduleLeases.delete(id);
       const db = await load();
       db.schedules = db.schedules.filter((s) => s.id !== id);
+      await save(db);
+    },
+    async listOmnibusLedger(shop) {
+      const db = await load();
+      if (!db.omnibusLedger && shop === 'demo-sandbox.myshopify.com') {
+        db.omnibusLedger = createDemoOmnibusLedger(shop, db.demoCatalog);
+        await save(db);
+      }
+      return (db.omnibusLedger ?? []).filter((r) => r.shop === shop);
+    },
+    async upsertOmnibusLedgerRecords(shop, records) {
+      if (records.length === 0) return;
+      const db = await load();
+      const current = db.omnibusLedger ?? [];
+      const indexByKey = new Map<string, number>();
+      current.forEach((r, idx) => {
+        indexByKey.set(`${r.shop}::${omnibusRecordKey(r.variantId, r.currency)}`, idx);
+      });
+      for (const rec of records) {
+        const normalized: OmnibusLedgerRecord = {
+          ...rec,
+          shop,
+          currency: normalizeOmnibusCurrency(rec.currency),
+        };
+        const k = `${shop}::${omnibusRecordKey(normalized.variantId, normalized.currency)}`;
+        const existingIdx = indexByKey.get(k);
+        if (existingIdx !== undefined) {
+          current[existingIdx] = normalized;
+        } else {
+          indexByKey.set(k, current.length);
+          current.push(normalized);
+        }
+      }
+      db.omnibusLedger = current;
       await save(db);
     },
   };
@@ -917,6 +958,9 @@ function createFirestoreStore(): Store {
         await commitDeletes(schedSnap.docs.map((d) => d.ref));
       }
 
+      const ledgerRefs = await shopRef.collection('omnibus_ledger').listDocuments();
+      if (ledgerRefs.length > 0) await commitDeletes(ledgerRefs);
+
       await shopRef.delete();
     },
     async getDemoCatalog() {
@@ -1197,6 +1241,55 @@ function createFirestoreStore(): Store {
     },
     async deleteSchedule(id) {
       await db.collection('schedules').doc(id).delete();
+    },
+    async listOmnibusLedger(shop) {
+      const snap = await db.collection('shops').doc(shop).collection('omnibus_ledger').get();
+      return snap.docs.map((doc) => {
+        const d = doc.data();
+        return {
+          shop: String(d.shop ?? shop),
+          variantId: String(d.variantId ?? ''),
+          productId: String(d.productId ?? ''),
+          currency: normalizeOmnibusCurrency(typeof d.currency === 'string' ? d.currency : undefined),
+          title: String(d.title ?? ''),
+          variantTitle: String(d.variantTitle ?? ''),
+          sku: String(d.sku ?? ''),
+          lowestPrice30d:
+            d.lowestPrice30d === null || d.lowestPrice30d === undefined
+              ? null
+              : Number(d.lowestPrice30d),
+          lowestRecordedAt: d.lowestRecordedAt ? String(d.lowestRecordedAt) : null,
+          latestPrice: Number(d.latestPrice ?? 0),
+          latestCompareAtPrice:
+            d.latestCompareAtPrice === null || d.latestCompareAtPrice === undefined
+              ? null
+              : Number(d.latestCompareAtPrice),
+          observationCount: Number(d.observationCount ?? 0),
+          entries: Array.isArray(d.entries) ? d.entries : [],
+          updatedAt: d.updatedAt ? String(d.updatedAt) : undefined,
+        } satisfies OmnibusLedgerRecord;
+      });
+    },
+    async upsertOmnibusLedgerRecords(shop, records) {
+      if (records.length === 0) return;
+      const col = db.collection('shops').doc(shop).collection('omnibus_ledger');
+      for (let i = 0; i < records.length; i += FIRESTORE_BATCH_LIMIT) {
+        const batch = db.batch();
+        for (const rec of records.slice(i, i + FIRESTORE_BATCH_LIMIT)) {
+          const normalized: OmnibusLedgerRecord = {
+            ...rec,
+            shop,
+            currency: normalizeOmnibusCurrency(rec.currency),
+          };
+          const docId = crypto
+            .createHash('sha256')
+            .update(omnibusRecordKey(normalized.variantId, normalized.currency))
+            .digest('hex')
+            .slice(0, 32);
+          batch.set(col.doc(docId), normalized);
+        }
+        await batch.commit();
+      }
     },
   };
 }
@@ -1503,6 +1596,7 @@ function createPgStore(connectionString: string): Store {
       );
     },
     async deleteShop(shop) {
+      await pool.query('DELETE FROM omnibus_price_ledger WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM price_jobs WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM scheduled_sales WHERE shop = $1', [shop]);
       await pool.query('DELETE FROM shops WHERE shop = $1', [shop]);
@@ -1860,6 +1954,96 @@ function createPgStore(connectionString: string): Store {
     },
     async deleteSchedule(id) {
       await pool.query('DELETE FROM scheduled_sales WHERE id = $1', [id]);
+    },
+    async listOmnibusLedger(shop) {
+      const res = await pool.query(
+        `SELECT shop, variant_id, currency, product_id, title, variant_title, sku,
+                lowest_price_30d, lowest_recorded_at, latest_price, latest_compare_at_price,
+                observation_count, entries_json, updated_at
+         FROM omnibus_price_ledger
+         WHERE shop = $1`,
+        [shop],
+      );
+      return res.rows.map((r) => ({
+        shop: String(r.shop),
+        variantId: String(r.variant_id),
+        currency: normalizeOmnibusCurrency(r.currency),
+        productId: String(r.product_id),
+        title: String(r.title),
+        variantTitle: String(r.variant_title),
+        sku: String(r.sku ?? ''),
+        lowestPrice30d: r.lowest_price_30d === null ? null : Number(r.lowest_price_30d),
+        lowestRecordedAt: r.lowest_recorded_at
+          ? new Date(String(r.lowest_recorded_at)).toISOString()
+          : null,
+        latestPrice: Number(r.latest_price),
+        latestCompareAtPrice:
+          r.latest_compare_at_price === null ? null : Number(r.latest_compare_at_price),
+        observationCount: Number(r.observation_count ?? 0),
+        entries: Array.isArray(r.entries_json) ? r.entries_json : [],
+        updatedAt: r.updated_at ? new Date(String(r.updated_at)).toISOString() : undefined,
+      }));
+    },
+    async upsertOmnibusLedgerRecords(shop, records) {
+      if (records.length === 0) return;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const batchSize = 250;
+        for (let i = 0; i < records.length; i += batchSize) {
+          const chunk = records.slice(i, i + batchSize);
+          const values: unknown[] = [];
+          const placeholders: string[] = [];
+          chunk.forEach((rec, idx) => {
+            const base = idx * 14;
+            placeholders.push(
+              `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},$${base + 10},$${base + 11},$${base + 12},$${base + 13},$${base + 14})`,
+            );
+            values.push(
+              shop,
+              rec.variantId,
+              normalizeOmnibusCurrency(rec.currency),
+              rec.productId,
+              rec.title,
+              rec.variantTitle,
+              rec.sku ?? '',
+              rec.lowestPrice30d,
+              rec.lowestRecordedAt,
+              rec.latestPrice,
+              rec.latestCompareAtPrice,
+              rec.observationCount,
+              JSON.stringify(rec.entries ?? []),
+              rec.updatedAt ?? new Date().toISOString(),
+            );
+          });
+          await client.query(
+            `INSERT INTO omnibus_price_ledger (
+               shop, variant_id, currency, product_id, title, variant_title, sku,
+               lowest_price_30d, lowest_recorded_at, latest_price, latest_compare_at_price,
+               observation_count, entries_json, updated_at
+             ) VALUES ${placeholders.join(',')}
+             ON CONFLICT (shop, variant_id, currency) DO UPDATE SET
+               product_id = EXCLUDED.product_id,
+               title = EXCLUDED.title,
+               variant_title = EXCLUDED.variant_title,
+               sku = EXCLUDED.sku,
+               lowest_price_30d = EXCLUDED.lowest_price_30d,
+               lowest_recorded_at = EXCLUDED.lowest_recorded_at,
+               latest_price = EXCLUDED.latest_price,
+               latest_compare_at_price = EXCLUDED.latest_compare_at_price,
+               observation_count = EXCLUDED.observation_count,
+               entries_json = EXCLUDED.entries_json,
+               updated_at = EXCLUDED.updated_at`,
+            values,
+          );
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
     },
   };
 }

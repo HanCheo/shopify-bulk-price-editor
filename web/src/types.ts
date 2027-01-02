@@ -282,12 +282,99 @@ export interface ScheduledSale {
   createdAt: string;
 }
 
+export type OmnibusObservationSource = 'baseline' | 'bulk_edit' | 'flash_sale' | 'revert';
+
+export type OmnibusComplianceStatus =
+  | 'compliant'
+  | 'violation'
+  | 'no_sale'
+  | 'insufficient_history';
+
+export interface OmnibusPriceEntry {
+  price: number;
+  recordedAt: string;
+  source: OmnibusObservationSource;
+}
+
+export interface OmnibusLedgerRecord {
+  shop: string;
+  variantId: string;
+  productId: string;
+  currency: string;
+  title: string;
+  variantTitle: string;
+  sku: string;
+  lowestPrice30d: number | null;
+  lowestRecordedAt: string | null;
+  latestPrice: number;
+  latestCompareAtPrice: number | null;
+  observationCount: number;
+  entries: OmnibusPriceEntry[];
+  updatedAt?: string;
+}
+
+export interface OmnibusEvaluation {
+  variantId: string;
+  currency: string;
+  price: number;
+  compareAtPrice: number | null;
+  lowestPrice30d: number | null;
+  lowestRecordedAt: string | null;
+  observationCount: number;
+  status: OmnibusComplianceStatus;
+  compliantCompareAtPrice: number | null;
+  explanation: string;
+}
+
+export interface OmnibusLedgerViewRecord extends OmnibusLedgerRecord {
+  status: OmnibusComplianceStatus;
+  compliantCompareAtPrice: number | null;
+  explanation: string;
+}
+
+export interface OmnibusLedgerSummary {
+  totalTracked: number;
+  compliantCount: number;
+  violationCount: number;
+  noSaleCount: number;
+  insufficientHistoryCount: number;
+}
+
+export interface OmnibusLedgerResponse {
+  currency: string;
+  lastBaselineAt: string | null;
+  summary: OmnibusLedgerSummary;
+  records: OmnibusLedgerViewRecord[];
+}
+
+export interface OmnibusCheckItemInput {
+  variantId: string;
+  price: number;
+  compareAtPrice?: number | null;
+  currency?: string;
+}
+
+export interface OmnibusCheckResponse {
+  checkedAt: string;
+  violationCount: number;
+  results: OmnibusEvaluation[];
+}
+
+export interface OmnibusMetafieldSyncResult {
+  syncedCount: number;
+  batchCount: number;
+  userErrors: Array<{ field?: string[]; message: string }>;
+  syncedAt?: string;
+  simulated?: boolean;
+}
+
 export type ConsoleTab =
   | 'price'
   | 'audit'
   | 'flash'
   | 'markets'
   | 'discounts'
+  | 'omnibus'
   | 'history'
   | 'tags'
   | 'plans';

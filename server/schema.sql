@@ -112,3 +112,24 @@ ALTER TABLE scheduled_sales ALTER COLUMN ends_at DROP NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_scheduled_sales_due
   ON scheduled_sales (status, starts_at, ends_at);
+
+CREATE TABLE IF NOT EXISTS omnibus_price_ledger (
+  shop TEXT NOT NULL,
+  variant_id TEXT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'DEFAULT',
+  product_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  variant_title TEXT NOT NULL,
+  sku TEXT NOT NULL DEFAULT '',
+  lowest_price_30d DOUBLE PRECISION,
+  lowest_recorded_at TIMESTAMPTZ,
+  latest_price DOUBLE PRECISION NOT NULL,
+  latest_compare_at_price DOUBLE PRECISION,
+  observation_count INTEGER NOT NULL DEFAULT 0,
+  entries_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (shop, variant_id, currency)
+);
+
+CREATE INDEX IF NOT EXISTS idx_omnibus_ledger_shop
+  ON omnibus_price_ledger (shop);

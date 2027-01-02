@@ -3,6 +3,7 @@ import {
   createSeedDiscounts,
   createSeedJobs,
   createSeedMarkets,
+  createSeedOmnibusLedger,
   createSeedSchedules,
   createSeedStoreDiscounts,
 } from '../data/sandboxCatalog';
@@ -14,6 +15,13 @@ import {
   runClientMarginAudit,
   type MarginAuditScanOptions,
 } from './marginAuditEngine';
+import {
+  OMNIBUS_METAFIELD_BATCH_SIZE,
+  buildOmnibusLedgerResponse,
+  checkOmnibusItems,
+  mergeOmnibusObservation,
+  omnibusRecordKey,
+} from './omnibus';
 import {
   clampToCharmFloor,
   computeMarketPriceSnapshot,
@@ -40,6 +48,12 @@ import type {
   MarginAuditScanResult,
   MarketCatalogInfo,
   MarketPriceRule,
+  OmnibusCheckItemInput,
+  OmnibusCheckResponse,
+  OmnibusLedgerRecord,
+  OmnibusLedgerResponse,
+  OmnibusMetafieldSyncResult,
+  OmnibusObservationSource,
   PlanKey,
   PlanLimits,
   PriceJob,
@@ -119,6 +133,7 @@ interface SandboxState {
   schedules: ScheduledSale[];
   markets?: MarketCatalogInfo[];
   discounts?: AutoDiscount[];
+  omnibusLedger?: OmnibusLedgerRecord[];
   plan?: PlanKey;
   billingInterval?: BillingInterval | null;
   monthlyRevertCount?: number;
@@ -144,6 +159,7 @@ export interface WorkspaceSnapshot {
   schedules: ScheduledSale[];
   markets: MarketCatalogInfo[];
   discounts: AutoDiscount[];
+  omnibusLedger: OmnibusLedgerResponse;
   plan: PlanKey;
   subscription: ActiveSubscriptionInfo | null;
   limits: PlanLimits;
@@ -235,12 +251,14 @@ function loadSandbox(): SandboxState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SandboxState;
+      const variants = hydrateSandboxImages(parsed.variants ?? createSandboxCatalog());
       return {
         ...parsed,
-        variants: hydrateSandboxImages(parsed.variants ?? createSandboxCatalog()),
+        variants,
         jobs: (parsed.jobs ?? []).map(normalizeJob),
         markets: parsed.markets ?? createSeedMarkets(),
         discounts: parsed.discounts ?? createSeedDiscounts(),
+        omnibusLedger: parsed.omnibusLedger ?? createSeedOmnibusLedger(variants, getShopParam(), 'USD'),
         plan: parsed.plan ?? getPlanParam() ?? 'free',
         monthlyRevertCount: parsed.monthlyRevertCount ?? 0,
         revertUsageMonth: parsed.revertUsageMonth ?? null,
@@ -256,12 +274,57 @@ function loadSandbox(): SandboxState {
     schedules: createSeedSchedules(),
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
+    omnibusLedger: createSeedOmnibusLedger(initialVariants, getShopParam(), 'USD'),
     plan: getPlanParam() ?? 'free',
     monthlyRevertCount: 0,
     revertUsageMonth: null,
   };
   saveSandbox(initial);
   return initial;
+}
+
+function recordSandboxOmnibusObservations(
+  sb: SandboxState,
+  observations: Array<{
+    variantId: string;
+    productId: string;
+    title: string;
+    variantTitle: string;
+    sku: string;
+    price: number;
+    compareAtPrice: number | null;
+    currency: string;
+    recordedAt: string;
+    source: OmnibusObservationSource;
+  }>,
+  shop = getShopParam(),
+): void {
+  if (observations.length === 0) return;
+  const nowMs = Date.now();
+  const current = sb.omnibusLedger ?? createSeedOmnibusLedger(sb.variants, shop, 'USD', nowMs);
+  const byKey = new Map<string, OmnibusLedgerRecord>(
+    current.map((r) => [omnibusRecordKey(r.variantId, r.currency), r]),
+  );
+  for (const obs of observations) {
+    const key = omnibusRecordKey(obs.variantId, obs.currency);
+    byKey.set(key, mergeOmnibusObservation(shop, byKey.get(key), obs, nowMs));
+  }
+  sb.omnibusLedger = Array.from(byKey.values());
+}
+
+function emptyOmnibusLedger(currency = 'USD'): OmnibusLedgerResponse {
+  return {
+    currency,
+    lastBaselineAt: null,
+    summary: {
+      totalTracked: 0,
+      compliantCount: 0,
+      violationCount: 0,
+      noSaleCount: 0,
+      insufficientHistoryCount: 0,
+    },
+    records: [],
+  };
 }
 
 function saveSandbox(state: SandboxState): void {
@@ -272,7 +335,7 @@ function saveSandbox(state: SandboxState): void {
   }
 }
 
-type WorkspaceScope = 'products' | 'jobs' | 'schedules' | 'markets' | 'discounts' | 'billing';
+type WorkspaceScope = 'products' | 'jobs' | 'schedules' | 'markets' | 'discounts' | 'omnibus' | 'billing';
 
 async function refreshWorkspace(
   current: WorkspaceSnapshot | null | undefined,
@@ -339,6 +402,14 @@ async function refreshWorkspace(
       }),
     );
   }
+  if (scopeSet.has('omnibus')) {
+    tasks.push(
+      apiFetch(`/api/omnibus/ledger?shop=${shop}`).then(async (res) => {
+        if (!res.ok) throw await readApiError(res);
+        next.omnibusLedger = (await res.json()) as OmnibusLedgerResponse;
+      }),
+    );
+  }
   if (scopeSet.has('billing')) {
     tasks.push(
       apiFetch(`/api/billing/status?shop=${shop}`).then(async (res) => {
@@ -383,6 +454,7 @@ function buildSandboxWorkspace(shop: string): WorkspaceSnapshot {
   const month = currentUsageMonth();
   const monthlyRevertCount =
     sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
+  const ledgerRecords = sb.omnibusLedger ?? createSeedOmnibusLedger(sb.variants, shop, 'USD');
   return {
     mode: 'sandbox',
     shop,
@@ -392,6 +464,7 @@ function buildSandboxWorkspace(shop: string): WorkspaceSnapshot {
     schedules: sb.schedules,
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
+    omnibusLedger: buildOmnibusLedgerResponse(ledgerRecords, 'USD'),
     plan,
     subscription: buildSandboxSubscription(plan, sb.billingInterval),
     limits: sandboxLimitsForPlan(plan),
@@ -425,12 +498,13 @@ export async function loadWorkspace(options?: {
 
   if (canUseBackend()) {
     try {
-      const [prodRes, jobsRes, schedRes, marketsRes, discountsRes, billingRes] = await Promise.all([
+      const [prodRes, jobsRes, schedRes, marketsRes, discountsRes, omnibusRes, billingRes] = await Promise.all([
         apiFetch(`/api/products?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/jobs?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/schedules?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/markets?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/discounts?shop=${encodeURIComponent(shop)}`),
+        apiFetch(`/api/omnibus/ledger?shop=${encodeURIComponent(shop)}`),
         apiFetch(`/api/billing/status?shop=${encodeURIComponent(shop)}${billingRefreshQuery}`),
       ]);
       const isJson = (prodRes.headers.get('content-type') ?? '').includes('application/json');
@@ -450,6 +524,9 @@ export async function loadWorkspace(options?: {
         const discountsData = discountsRes.ok
           ? ((await discountsRes.json()) as { discounts: AutoDiscount[] })
           : { discounts: [] };
+        const omnibusData = omnibusRes.ok
+          ? ((await omnibusRes.json()) as OmnibusLedgerResponse)
+          : emptyOmnibusLedger(prodData.currencyCode || 'USD');
         const billingData = billingRes.ok
           ? ((await billingRes.json()) as {
               plan: PlanKey;
@@ -475,6 +552,7 @@ export async function loadWorkspace(options?: {
           schedules: schedData.schedules,
           markets: marketsData.markets,
           discounts: discountsData.discounts,
+          omnibusLedger: omnibusData,
           plan: billingData.plan,
           subscription: billingData.subscription ?? null,
           limits: billingData.limits,
@@ -532,15 +610,18 @@ export function switchSandboxPlan(
   const month = currentUsageMonth();
   const monthlyRevertCount =
     sb.revertUsageMonth === month ? (sb.monthlyRevertCount ?? 0) : 0;
+  const shop = getShopParam();
+  const ledgerRecords = sb.omnibusLedger ?? createSeedOmnibusLedger(sb.variants, shop, 'USD');
   return {
     mode: 'sandbox',
-    shop: getShopParam(),
+    shop,
     currencyCode: 'USD',
     variants: sb.variants,
     jobs: sb.jobs,
     schedules: sb.schedules,
     markets: sb.markets ?? createSeedMarkets(),
     discounts: sb.discounts ?? createSeedDiscounts(),
+    omnibusLedger: buildOmnibusLedgerResponse(ledgerRecords, 'USD'),
     plan,
     subscription: buildSandboxSubscription(plan, sb.billingInterval),
     limits: sandboxLimitsForPlan(plan),
@@ -550,13 +631,16 @@ export function switchSandboxPlan(
 }
 
 export function resetSandboxState(): WorkspaceSnapshot {
+  const shop = getShopParam();
   const freshVariants = createSandboxCatalog();
+  const freshLedger = createSeedOmnibusLedger(freshVariants, shop, 'USD');
   const fresh: SandboxState = {
     variants: freshVariants,
     jobs: createSeedJobs(freshVariants),
     schedules: createSeedSchedules(),
     markets: createSeedMarkets(),
     discounts: createSeedDiscounts(),
+    omnibusLedger: freshLedger,
     plan: 'free',
     billingInterval: null,
     monthlyRevertCount: 0,
@@ -565,13 +649,14 @@ export function resetSandboxState(): WorkspaceSnapshot {
   saveSandbox(fresh);
   return {
     mode: 'sandbox',
-    shop: getShopParam(),
+    shop,
     currencyCode: 'USD',
     variants: fresh.variants,
     jobs: fresh.jobs,
     schedules: fresh.schedules,
     markets: fresh.markets ?? [],
     discounts: fresh.discounts ?? [],
+    omnibusLedger: buildOmnibusLedgerResponse(freshLedger, 'USD'),
     plan: 'free',
     subscription: null,
     limits: sandboxLimitsForPlan('free'),
@@ -700,7 +785,7 @@ export async function runBulkPriceEdit(
       }),
     });
     if (!res.ok) throw await readApiError(res);
-    return refreshWorkspace(current, ['products', 'jobs', 'billing']);
+    return refreshWorkspace(current, ['products', 'jobs', 'omnibus', 'billing']);
   }
 
   const sb = loadSandbox();
@@ -788,6 +873,7 @@ export async function runBulkPriceEdit(
     };
   });
   const byId = new Map(snapshots.map((s) => [s.variantId, s]));
+  const skuById = new Map(params.targets.map((v) => [v.id, v.sku]));
   sb.variants = sb.variants.map((v) => {
     const s = byId.get(v.id);
     return s ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost } : v;
@@ -797,6 +883,7 @@ export async function runBulkPriceEdit(
     ...(savedFilter ? { filter: savedFilter } : {}),
     rule: { ...params.rule },
   };
+  const nowIso = new Date().toISOString();
   const job: PriceJob = {
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'price',
@@ -806,12 +893,30 @@ export async function runBulkPriceEdit(
     affectedCount: snapshots.length,
     hasSnapshot: snapshots.length > 0,
     snapshotCount: snapshots.length,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
     revertedAt: null,
     config,
     snapshots,
   };
   sb.jobs.unshift(job);
+  recordSandboxOmnibusObservations(
+    sb,
+    snapshots
+      .filter((s) => s.guardrail !== 'skipped')
+      .map((s) => ({
+        variantId: s.variantId,
+        productId: s.productId,
+        title: s.productTitle,
+        variantTitle: s.variantTitle,
+        sku: skuById.get(s.variantId) ?? '',
+        price: s.newPrice,
+        compareAtPrice: s.newCompareAt,
+        currency: currencyCode,
+        recordedAt: nowIso,
+        source: 'bulk_edit' as const,
+      })),
+    shop,
+  );
   saveSandbox(sb);
   return loadWorkspace();
 }
@@ -907,10 +1012,10 @@ export async function revertHistoryJob(
     const targetKind = current?.jobs.find((j) => j.id === jobId)?.kind;
     const scopes: WorkspaceScope[] =
       targetKind === 'market_price'
-        ? ['markets', 'jobs', 'billing']
+        ? ['markets', 'jobs', 'omnibus', 'billing']
         : targetKind
-          ? ['products', 'jobs', 'billing']
-          : ['products', 'markets', 'jobs', 'billing'];
+          ? ['products', 'jobs', 'omnibus', 'billing']
+          : ['products', 'markets', 'jobs', 'omnibus', 'billing'];
     return refreshWorkspace(current, scopes);
   }
 
@@ -959,6 +1064,26 @@ export async function revertHistoryJob(
     }
     job.status = 'reverted';
     job.revertedAt = new Date().toISOString();
+    if (job.kind !== 'tags' && job.snapshots.length > 0) {
+      const skuById = new Map(sb.variants.map((v) => [v.id, v.sku]));
+      const revertCurrency = job.marketMeta?.currencyCode || current?.currencyCode || 'USD';
+      recordSandboxOmnibusObservations(
+        sb,
+        job.snapshots.map((s) => ({
+          variantId: s.variantId,
+          productId: s.productId,
+          title: s.productTitle,
+          variantTitle: s.variantTitle,
+          sku: skuById.get(s.variantId) ?? '',
+          price: s.prevPrice,
+          compareAtPrice: s.prevCompareAt,
+          currency: revertCurrency,
+          recordedAt: job.revertedAt!,
+          source: 'revert' as const,
+        })),
+        shop,
+      );
+    }
     if (!options?.skipMonthlyQuota) {
       sb.revertUsageMonth = month;
       sb.monthlyRevertCount = prevReverts + 1;
@@ -1227,7 +1352,7 @@ export async function triggerScheduleAction(
     if (!res.ok) throw await readApiError(res);
     return refreshWorkspace(
       current,
-      action === 'delete' ? ['schedules'] : ['products', 'jobs', 'schedules', 'billing'],
+      action === 'delete' ? ['schedules'] : ['products', 'jobs', 'schedules', 'omnibus', 'billing'],
     );
   }
 
@@ -1257,6 +1382,7 @@ export async function triggerScheduleAction(
         ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt, unitCost: s.newCost }
         : v;
     });
+    const nowIso = new Date().toISOString();
     const job: PriceJob = {
       id: `job_${Math.random().toString(36).slice(2, 10)}`,
       kind: 'flash_sale',
@@ -1266,13 +1392,32 @@ export async function triggerScheduleAction(
       affectedCount: snapshots.length,
       hasSnapshot: snapshots.length > 0,
       snapshotCount: snapshots.length,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       revertedAt: null,
       snapshots,
     };
     sb.jobs.unshift(job);
     sale.status = 'active';
     sale.jobId = job.id;
+    const skuById = new Map(targets.map((v) => [v.id, v.sku]));
+    recordSandboxOmnibusObservations(
+      sb,
+      snapshots
+        .filter((s) => s.guardrail !== 'skipped')
+        .map((s) => ({
+          variantId: s.variantId,
+          productId: s.productId,
+          title: s.productTitle,
+          variantTitle: s.variantTitle,
+          sku: skuById.get(s.variantId) ?? '',
+          price: s.newPrice,
+          compareAtPrice: s.newCompareAt,
+          currency: currencyCode,
+          recordedAt: nowIso,
+          source: 'flash_sale' as const,
+        })),
+      shop,
+    );
     saveSandbox(sb);
     return loadWorkspace();
   }
@@ -1475,7 +1620,7 @@ export async function applySafeFloorPrices(
     });
     if (!res.ok) throw await readApiError(res);
     const data = (await res.json()) as { appliedCount: number; skippedCount: number };
-    const workspace = await refreshWorkspace(current, ['products', 'jobs', 'billing']);
+    const workspace = await refreshWorkspace(current, ['products', 'jobs', 'omnibus', 'billing']);
     return {
       workspace,
       appliedCount: data.appliedCount,
@@ -1546,6 +1691,7 @@ export async function applySafeFloorPrices(
     return s ? { ...v, price: s.newPrice, compareAtPrice: s.newCompareAt } : v;
   });
 
+  const nowIso = new Date().toISOString();
   const job: PriceJob = {
     id: `job_${Math.random().toString(36).slice(2, 10)}`,
     kind: 'price',
@@ -1555,7 +1701,7 @@ export async function applySafeFloorPrices(
     affectedCount: snapshots.length,
     hasSnapshot: true,
     snapshotCount: snapshots.length,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
     revertedAt: null,
     snapshots,
   };
@@ -1563,4 +1709,122 @@ export async function applySafeFloorPrices(
   saveSandbox(sb);
   const workspace = await loadWorkspace();
   return { workspace, appliedCount: snapshots.length, skippedCount };
+}
+
+export async function fetchOmnibusLedger(): Promise<OmnibusLedgerResponse> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch(`/api/omnibus/ledger?shop=${encodeURIComponent(shop)}`);
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as OmnibusLedgerResponse;
+  }
+  const sb = loadSandbox();
+  const records = sb.omnibusLedger ?? createSeedOmnibusLedger(sb.variants, shop, 'USD');
+  return buildOmnibusLedgerResponse(records, 'USD');
+}
+
+export async function checkOmnibusPrices(
+  items: OmnibusCheckItemInput[],
+  currency?: string,
+): Promise<OmnibusCheckResponse> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/omnibus/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, items, currency }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as OmnibusCheckResponse;
+  }
+  const sb = loadSandbox();
+  const records = sb.omnibusLedger ?? createSeedOmnibusLedger(sb.variants, shop, 'USD');
+  return checkOmnibusItems(items, records, currency || 'USD');
+}
+
+export async function captureOmnibusBaseline(
+  current?: WorkspaceSnapshot | null,
+): Promise<{ workspace: WorkspaceSnapshot; capturedCount: number }> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/omnibus/snapshot-baseline', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    const data = (await res.json()) as OmnibusLedgerResponse & { capturedCount?: number };
+    const nextWorkspace: WorkspaceSnapshot = current
+      ? {
+          ...current,
+          omnibusLedger: {
+            currency: data.currency,
+            lastBaselineAt: data.lastBaselineAt,
+            summary: data.summary,
+            records: data.records,
+          },
+        }
+      : await loadWorkspace();
+    return {
+      workspace: nextWorkspace,
+      capturedCount: data.capturedCount ?? data.records.length,
+    };
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const nowIso = new Date().toISOString();
+  recordSandboxOmnibusObservations(
+    sb,
+    sb.variants.map((v) => ({
+      variantId: v.id,
+      productId: v.productId,
+      title: v.productTitle,
+      variantTitle: v.variantTitle,
+      sku: v.sku,
+      price: v.price,
+      compareAtPrice: v.compareAtPrice,
+      currency: currencyCode,
+      recordedAt: nowIso,
+      source: 'baseline' as const,
+    })),
+    shop,
+  );
+  saveSandbox(sb);
+  const nextWorkspace = await loadWorkspace();
+  return { workspace: nextWorkspace, capturedCount: sb.variants.length };
+}
+
+export async function syncOmnibusMetafields(
+  current?: WorkspaceSnapshot | null,
+  variantIds?: string[],
+): Promise<OmnibusMetafieldSyncResult> {
+  const shop = getShopParam();
+  if (shouldUseBackend()) {
+    const res = await apiFetch('/api/omnibus/sync-metafields', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shop, ...(variantIds?.length ? { variantIds } : {}) }),
+    });
+    if (!res.ok) throw await readApiError(res);
+    return (await res.json()) as OmnibusMetafieldSyncResult;
+  }
+
+  const sb = loadSandbox();
+  const currencyCode = current?.currencyCode || 'USD';
+  const ledger = buildOmnibusLedgerResponse(
+    sb.omnibusLedger ?? createSeedOmnibusLedger(sb.variants, shop, currencyCode),
+    currencyCode,
+  );
+  const idSet = variantIds?.length ? new Set(variantIds) : null;
+  const eligible = ledger.records.filter(
+    (r) => r.lowestPrice30d !== null && (!idSet || idSet.has(r.variantId)),
+  );
+  return {
+    syncedCount: eligible.length,
+    batchCount: Math.ceil(eligible.length / OMNIBUS_METAFIELD_BATCH_SIZE),
+    userErrors: [],
+    syncedAt: new Date().toISOString(),
+    simulated: true,
+  };
 }
