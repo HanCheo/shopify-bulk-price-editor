@@ -12,6 +12,7 @@ import {
 import {
   getCatalogForShop,
   getMarketsForShop,
+  invalidateCatalogCache,
   isPlanEnforced,
   pruneShopSnapshots,
 } from './scheduler.js';
@@ -499,9 +500,11 @@ export async function applyMarketsMarginLockJob(
           for (const id of ids) mutatedIds.add(id);
         },
       );
+      invalidateCatalogCache(params.shop);
     } catch (err) {
       const partialSnapshots =
         mutatedIds.size > 0 ? snapshots.filter((s) => mutatedIds.has(s.variantId)) : [];
+      if (partialSnapshots.length > 0) invalidateCatalogCache(params.shop);
       if (partialSnapshots.length > 0) {
         const partialJob: PriceJob = {
           id: `job_${crypto.randomBytes(6).toString('hex')}`,

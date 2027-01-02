@@ -287,24 +287,103 @@ export async function pruneShopSnapshots(store: Store, shop: string): Promise<nu
   return store.pruneSnapshots(shop, limits, protectedJobIds);
 }
 
+const DEMO_SHOP = 'demo-sandbox.myshopify.com';
+const CATALOG_CACHE_TTL_MS = 60_000;
+const CATALOG_CACHE_MAX_SHOPS = 30;
+
+export interface CatalogResult {
+  variants: ProductVariant[];
+  connected: boolean;
+  currencyCode: string;
+}
+
+interface CatalogCacheEntry {
+  data: CatalogResult;
+  expiresAt: number;
+}
+
+// shortcut: in-memory per-instance bounded LRU/TTL cache; upgrade to Redis if multi-instance cache sharing is needed
+const catalogCache = new Map<string, CatalogCacheEntry>();
+const inFlightCatalogFetches = new Map<string, Promise<CatalogResult>>();
+
+function normalizeShopKey(shop: string): string {
+  return shop.trim().toLowerCase();
+}
+
+function setCatalogCache(shopKey: string, data: CatalogResult): void {
+  if (!shopKey || shopKey === DEMO_SHOP) return;
+  const now = Date.now();
+  catalogCache.delete(shopKey);
+  if (catalogCache.size >= CATALOG_CACHE_MAX_SHOPS) {
+    for (const [k, entry] of catalogCache) {
+      if (entry.expiresAt <= now) catalogCache.delete(k);
+    }
+    while (catalogCache.size >= CATALOG_CACHE_MAX_SHOPS) {
+      const oldest = catalogCache.keys().next().value;
+      if (oldest === undefined) break;
+      catalogCache.delete(oldest);
+    }
+  }
+  catalogCache.set(shopKey, { data, expiresAt: now + CATALOG_CACHE_TTL_MS });
+}
+
+export function invalidateCatalogCache(shop: string): void {
+  const shopKey = normalizeShopKey(shop);
+  if (!shopKey || shopKey === DEMO_SHOP) return;
+  catalogCache.delete(shopKey);
+  inFlightCatalogFetches.delete(shopKey);
+}
+
 export async function getCatalogForShop(
   store: Store,
   shop: string,
   sessionToken?: string,
-): Promise<{
-  variants: ProductVariant[];
-  connected: boolean;
-  currencyCode: string;
-}> {
-  if (shop !== 'demo-sandbox.myshopify.com') {
-    const session = await store.getShop(shop);
-    if (session) {
-      const accessToken = await getValidAccessToken(store, shop, sessionToken);
-      const { variants, currencyCode } = await fetchShopifyProducts(shop, accessToken);
-      return { variants, connected: true, currencyCode };
-    }
+  options?: { forceRefresh?: boolean },
+): Promise<CatalogResult> {
+  const shopKey = normalizeShopKey(shop);
+  if (shopKey === DEMO_SHOP) {
+    return { variants: await store.getDemoCatalog(), connected: false, currencyCode: 'USD' };
   }
-  return { variants: await store.getDemoCatalog(), connected: false, currencyCode: 'USD' };
+
+  const forceRefresh = Boolean(options?.forceRefresh);
+  if (!forceRefresh) {
+    const cached = catalogCache.get(shopKey);
+    if (cached) {
+      if (cached.expiresAt > Date.now()) {
+        // Refresh LRU position on hit
+        catalogCache.delete(shopKey);
+        catalogCache.set(shopKey, cached);
+        return cached.data;
+      }
+      catalogCache.delete(shopKey);
+    }
+
+    const inflight = inFlightCatalogFetches.get(shopKey);
+    if (inflight) return inflight;
+  }
+
+  let fetchPromise: Promise<CatalogResult> | null = null;
+  fetchPromise = (async () => {
+    const session = await store.getShop(shop);
+    if (!session) {
+      return { variants: await store.getDemoCatalog(), connected: false, currencyCode: 'USD' };
+    }
+    const accessToken = await getValidAccessToken(store, shop, sessionToken);
+    const { variants, currencyCode } = await fetchShopifyProducts(shop, accessToken);
+    const result: CatalogResult = { variants, connected: true, currencyCode };
+    // Only populate cache if this fetch was not superseded by invalidateCatalogCache or forceRefresh
+    if (fetchPromise && inFlightCatalogFetches.get(shopKey) === fetchPromise) {
+      setCatalogCache(shopKey, result);
+    }
+    return result;
+  })().finally(() => {
+    if (fetchPromise && inFlightCatalogFetches.get(shopKey) === fetchPromise) {
+      inFlightCatalogFetches.delete(shopKey);
+    }
+  });
+
+  inFlightCatalogFetches.set(shopKey, fetchPromise);
+  return fetchPromise;
 }
 
 export async function getMarginAuditDiscountsForShop(
@@ -508,11 +587,14 @@ export async function applySafeFloorPricesJob(
     );
     if (nextCatalog) {
       await store.saveDemoCatalog(nextCatalog);
+    } else if (connected) {
+      invalidateCatalogCache(params.shop);
     }
   } catch (err) {
     const newlyMutated = connected
       ? buildPartialPriceSnapshots(snapshots, mutatedPrices, mutatedCosts)
       : [];
+    if (newlyMutated.length > 0) invalidateCatalogCache(params.shop);
     await releaseJobQuota(store, params.shop, quota, newlyMutated.length);
     if (newlyMutated.length > 0) {
       const partialJob: PriceJob = {
@@ -736,11 +818,14 @@ export async function applyBulkPriceJob(
       );
       if (nextCatalog) {
         await store.saveDemoCatalog(nextCatalog);
+      } else if (connected) {
+        invalidateCatalogCache(params.shop);
       }
     } catch (err) {
       const newlyMutated = connected
         ? buildPartialPriceSnapshots(pendingSnapshots, mutatedPrices, mutatedCosts)
         : [];
+      if (newlyMutated.length > 0) invalidateCatalogCache(params.shop);
       await releaseJobQuota(store, params.shop, quota, newlyMutated.length);
       if (newlyMutated.length > 0) {
         const mergedPartial = [...priorSnapshots, ...newlyMutated];
@@ -905,9 +990,11 @@ export async function applyMarketPriceJob(
           onBatchApplied,
         );
       }
+      invalidateCatalogCache(params.shop);
     } catch (err) {
       const partialSnapshots =
         mutatedIds.size > 0 ? snapshots.filter((s) => mutatedIds.has(s.variantId)) : [];
+      if (partialSnapshots.length > 0) invalidateCatalogCache(params.shop);
       await releaseJobQuota(store, params.shop, quota, partialSnapshots.length);
       if (partialSnapshots.length > 0) {
         const partialJob: PriceJob = {
@@ -1054,9 +1141,11 @@ export async function applyBulkTagJob(
         for (const t of m.removed) entry.removed.add(t);
         productMutations.set(m.productId, entry);
       });
+      invalidateCatalogCache(params.shop);
     } catch (err) {
       const partialSnapshots: SnapshotItem[] = [];
       if (productMutations.size > 0) {
+        invalidateCatalogCache(params.shop);
         for (const s of snapshots) {
           const entry = productMutations.get(s.productId);
           if (!entry) continue;
@@ -1239,6 +1328,7 @@ export async function applyCsvImportJob(
           mutatedCatalog.add(pid);
         });
       }
+      invalidateCatalogCache(params.shop);
     } catch (err) {
       const partialSnapshots: SnapshotItem[] = [];
       for (const s of snapshots) {
@@ -1272,6 +1362,7 @@ export async function applyCsvImportJob(
               }),
         });
       }
+      if (partialSnapshots.length > 0) invalidateCatalogCache(params.shop);
       await releaseJobQuota(store, params.shop, quota, partialSnapshots.length);
       if (partialSnapshots.length > 0) {
         const partialJob: PriceJob = {
@@ -1410,8 +1501,10 @@ export async function applyBulkCatalogJob(
       await pushShopifyProductCatalogUpdates(params.shop, accessToken, updates, (pid) => {
         mutatedProducts.add(pid);
       });
+      invalidateCatalogCache(params.shop);
     } catch (err) {
       const partialSnapshots = snapshots.filter((s) => mutatedProducts.has(s.productId));
+      if (partialSnapshots.length > 0) invalidateCatalogCache(params.shop);
       await releaseJobQuota(store, params.shop, quota, partialSnapshots.length);
       if (partialSnapshots.length > 0) {
         const partialJob: PriceJob = {
@@ -1617,10 +1710,12 @@ export async function applyBulkInventoryJob(
           );
         }
       }
+      invalidateCatalogCache(params.shop);
     } catch (err) {
       const partialSnapshots = snapshots.filter(
         (s) => s.inventoryItemId && mutatedInvIds.has(s.inventoryItemId),
       );
+      if (partialSnapshots.length > 0) invalidateCatalogCache(params.shop);
       await releaseJobQuota(store, params.shop, quota, partialSnapshots.length);
       if (partialSnapshots.length > 0) {
         const partialJob: PriceJob = {
@@ -1833,8 +1928,10 @@ export async function revertJob(
               { ignoreNotFound: true },
             );
           }
+          invalidateCatalogCache(job.shop);
         } catch (revertErr) {
           if (restoredIds.size > 0 || deletedIds.size > 0) {
+            invalidateCatalogCache(job.shop);
             const remainingSnapshots = liveSnapshots.filter((s) =>
               s.prevMarketFixed ? !restoredIds.has(s.variantId) : !deletedIds.has(s.variantId),
             );
@@ -1912,9 +2009,11 @@ export async function revertJob(
               await pushShopifyProductCatalogUpdates(job.shop, accessToken, updates, (pid) => {
                 revertedProducts.add(pid);
               });
+              invalidateCatalogCache(job.shop);
             }
           } catch (revertErr) {
             if (revertedProducts.size > 0) {
+              invalidateCatalogCache(job.shop);
               const remainingSnapshots = liveSnapshots.filter((s) => !revertedProducts.has(s.productId));
               if (remainingSnapshots.length > 0) {
                 await store.replaceJobSnapshots(job.shop, job.id, remainingSnapshots).catch((saveErr) => {
@@ -1960,8 +2059,10 @@ export async function revertJob(
                 },
               );
             }
+            if (byLocation.size > 0) invalidateCatalogCache(job.shop);
           } catch (revertErr) {
             if (revertedInvIds.size > 0) {
+              invalidateCatalogCache(job.shop);
               const remainingSnapshots = liveSnapshots.filter(
                 (s) => !revertedInvIds.has(`${s.locationId}:${s.inventoryItemId}`),
               );
@@ -2058,6 +2159,7 @@ export async function revertJob(
                 revertedCatalog.add(pid);
               });
             }
+            invalidateCatalogCache(job.shop);
           } catch (revertErr) {
             if (
               revertedPrices.size > 0 ||
@@ -2065,6 +2167,7 @@ export async function revertJob(
               revertedCatalog.size > 0 ||
               tagMutations.size > 0
             ) {
+              invalidateCatalogCache(job.shop);
               const remainingSnapshots = liveSnapshots
                 .map((s) => {
                   const priceDone = revertedPrices.has(s.variantId);
@@ -2147,9 +2250,11 @@ export async function revertJob(
                 for (const t of m.removed) entry.removed.add(t);
                 productMutations.set(m.productId, entry);
               });
+              invalidateCatalogCache(job.shop);
             }
           } catch (revertErr) {
             if (productMutations.size > 0) {
+              invalidateCatalogCache(job.shop);
               const remainingSnapshots = liveSnapshots
                 .map((s) => {
                   const entry = productMutations.get(s.productId);
@@ -2221,9 +2326,11 @@ export async function revertJob(
                 },
                 currencyCode,
               );
+              invalidateCatalogCache(job.shop);
             }
           } catch (revertErr) {
             if (revertedPrices.size > 0 || revertedCosts.size > 0) {
+              invalidateCatalogCache(job.shop);
               const remainingSnapshots = liveSnapshots
                 .map((s) => {
                   const priceDone = revertedPrices.has(s.variantId);
@@ -2651,11 +2758,13 @@ export async function syncActiveSchedulesForShop(
           demoChanged = true;
         } else {
           workingVariants = applySnapshotsToVariants(workingVariants, newSnapshots);
+          if (connected) invalidateCatalogCache(shop);
         }
       } catch (err) {
         const partialSnapshots = connected
           ? buildPartialPriceSnapshots(newSnapshots, mutatedPrices, mutatedCosts)
           : [];
+        if (partialSnapshots.length > 0) invalidateCatalogCache(shop);
         await releaseJobQuota(store, shop, quota, partialSnapshots.length);
         if (partialSnapshots.length > 0) {
           workingVariants = applySnapshotsToVariants(workingVariants, partialSnapshots);

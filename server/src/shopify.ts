@@ -414,7 +414,11 @@ interface GraphqlResponse<T> {
   extensions?: {
     cost?: {
       requestedQueryCost?: number;
-      throttleStatus?: { currentlyAvailable: number; restoreRate: number };
+      throttleStatus?: {
+        maximumAvailable?: number;
+        currentlyAvailable: number;
+        restoreRate: number;
+      };
     };
   };
 }
@@ -471,8 +475,16 @@ export async function shopifyGraphql<T>(
     throw new ShopifyGraphqlError(json.errors.map((e) => e.message).join('; '), codes);
   }
 
-  if (available !== undefined && available < restoreRate * 1.5) {
-    const waitMs = Math.min(2000, Math.ceil(((restoreRate * 1.5 - available) / restoreRate) * 1000));
+  const maxAvailable = throttle?.maximumAvailable;
+  const requested = cost?.requestedQueryCost ?? 0;
+  const rawTarget = Math.max(restoreRate * 1.5, requested);
+  const reserveTarget =
+    maxAvailable !== undefined && maxAvailable > 0
+      ? Math.min(rawTarget, maxAvailable * 0.95)
+      : rawTarget;
+  if (available !== undefined && available < reserveTarget) {
+    const deficit = reserveTarget - available;
+    const waitMs = Math.min(10_000, Math.ceil((deficit / restoreRate) * 1000));
     await delay(waitMs);
   }
 
@@ -497,113 +509,32 @@ export async function fetchShopCurrencyCode(
   return data.shop?.currencyCode || 'USD';
 }
 
-export async function fetchShopifyProducts(
-  shop: string,
-  accessToken: string,
-): Promise<{ variants: ProductVariant[]; currencyCode: string }> {
-  const productsField = `
-      products(first: 50, after: $cursor) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          id
-          handle
-          title
-          vendor
-          productType
-          status
-          tags
-          featuredMedia {
-            preview {
-              image {
-                url(transform: { maxWidth: 96, maxHeight: 96 })
-              }
-            }
-          }
-          collections(first: 25) {
-            pageInfo { hasNextPage endCursor }
-            nodes { title }
-          }
-          variants(first: 100) {
-            pageInfo { hasNextPage endCursor }
-            nodes {
-              id
-              title
-              sku
-              price
-              compareAtPrice
-              inventoryQuantity
-              image {
-                url(transform: { maxWidth: 96, maxHeight: 96 })
-              }
-              inventoryItem {
-                id
-                unitCost { amount }
-              }
-            }
-          }
-        }
-      }
-  `;
-  const firstPageQuery = `
-    query FetchProducts($cursor: String) {
-      shop { currencyCode }
-      ${productsField}
-    }
-  `;
-  const nextPageQuery = `
-    query FetchProductsPage($cursor: String) {
-      ${productsField}
-    }
-  `;
+const DEFAULT_VARIANT_PAGE_SIZE = 190; // 2 + 190 * 5 objects (+ 1 shop) = 953 <= 1,000 cost cap
+const MIN_VARIANT_PAGE_SIZE = 50;
+const COLLECTIONS_SUMMARY_PAGE_SIZE = 250; // 2 + 250 * 2 objects = 502 <= 1,000
+const FEATURED_IMAGE_BATCH_SIZE = 240; // 1 + 240 * 4 objects = 961 <= 1,000 (and <= 250 nodes limit)
+const PRODUCT_COLLECTIONS_BATCH_SIZE = 70; // 1 + 70 * (1 + 2 + 10) = 911 <= 1,000
+const COLLECTION_BATCH_COST_BUDGET = 940;
+const MAX_COLLECTION_PAGES_PER_ITEM = 100;
 
-  const collectionsQuery = `
-    query FetchProductCollections($productId: ID!, $cursor: String) {
-      product(id: $productId) {
-        collections(first: 25, after: $cursor) {
-          pageInfo { hasNextPage endCursor }
-          nodes { title }
-        }
-      }
-    }
-  `;
-
-  const variantsQuery = `
-    query FetchProductVariants($productId: ID!, $cursor: String) {
-      product(id: $productId) {
-        variants(first: 100, after: $cursor) {
-          pageInfo { hasNextPage endCursor }
-          nodes {
-            id
-            title
-            sku
-            price
-            compareAtPrice
-            inventoryQuantity
-            image {
-              url(transform: { maxWidth: 96, maxHeight: 96 })
-            }
-            inventoryItem {
-              id
-              unitCost { amount }
-            }
-          }
-        }
-      }
-    }
-  `;
-
-  interface VariantNode {
-    id: string;
-    title: string;
-    sku: string | null;
-    price: string;
-    compareAtPrice: string | null;
-    inventoryQuantity: number | null;
-    image: { url: string } | null;
-    inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
+function isMaxCostExceededError(err: unknown): boolean {
+  if (err instanceof ShopifyGraphqlError && err.codes.includes('MAX_COST_EXCEEDED')) {
+    return true;
   }
+  const msg = err instanceof Error ? err.message : String(err);
+  return /MAX_COST_EXCEEDED|exceeds.*(?:single\s+query\s+)?max(?:imum)?\s+cost/i.test(msg);
+}
 
-  interface ProductNode {
+interface FlatVariantNode {
+  id: string;
+  title: string;
+  sku: string | null;
+  price: string;
+  compareAtPrice: string | null;
+  inventoryQuantity: number | null;
+  image: { url: string } | null;
+  inventoryItem: { id: string; unitCost: { amount: string } | null } | null;
+  product: {
     id: string;
     handle: string;
     title: string;
@@ -611,18 +542,287 @@ export async function fetchShopifyProducts(
     productType: string;
     status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED';
     tags: string[];
-    featuredMedia: { preview: { image: { url: string } | null } | null } | null;
-    collections: {
+  } | null;
+}
+
+interface CollectionSummary {
+  id: string;
+  title: string;
+  count: number | null;
+}
+
+async function fetchFlatProductVariants(
+  shop: string,
+  accessToken: string,
+): Promise<{
+  nodes: FlatVariantNode[];
+  currencyCode: string;
+  allProductIds: string[];
+  missingImageProductIds: string[];
+}> {
+  const variantFields = `
+    productVariants(first: $first, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id
+        title
+        sku
+        price
+        compareAtPrice
+        inventoryQuantity
+        image {
+          url(transform: { maxWidth: 96, maxHeight: 96 })
+        }
+        inventoryItem {
+          id
+          unitCost { amount }
+        }
+        product {
+          id
+          handle
+          title
+          vendor
+          productType
+          status
+          tags
+        }
+      }
+    }
+  `;
+  const firstPageQuery = `
+    query FetchFlatVariantsFirst($first: Int!, $cursor: String) {
+      shop { currencyCode }
+      ${variantFields}
+    }
+  `;
+  const nextPageQuery = `
+    query FetchFlatVariantsPage($first: Int!, $cursor: String) {
+      ${variantFields}
+    }
+  `;
+
+  interface VariantsPageResponse {
+    shop?: { currencyCode?: string };
+    productVariants: {
       pageInfo: { hasNextPage: boolean; endCursor: string | null };
-      nodes: Array<{ title: string }>;
-    };
-    variants: {
-      pageInfo: { hasNextPage: boolean; endCursor: string | null };
-      nodes: VariantNode[];
+      nodes: FlatVariantNode[];
     };
   }
 
-  interface ProductCollectionsQuery {
+  const nodes: FlatVariantNode[] = [];
+  const allProductIdSet = new Set<string>();
+  const missingImageIdSet = new Set<string>();
+  let currencyCode = 'USD';
+  let cursor: string | null = null;
+  let pageSize = DEFAULT_VARIANT_PAGE_SIZE;
+
+  while (true) {
+    let data: VariantsPageResponse;
+    try {
+      data = await shopifyGraphql<VariantsPageResponse>(
+        shop,
+        accessToken,
+        cursor === null ? firstPageQuery : nextPageQuery,
+        { first: pageSize, cursor },
+      );
+    } catch (err) {
+      if (isMaxCostExceededError(err) && pageSize > MIN_VARIANT_PAGE_SIZE) {
+        pageSize = Math.max(MIN_VARIANT_PAGE_SIZE, Math.floor(pageSize / 2));
+        continue;
+      }
+      throw err;
+    }
+
+    if (data.shop?.currencyCode) {
+      currencyCode = data.shop.currencyCode;
+    }
+    for (const v of data.productVariants.nodes) {
+      if (!v.product) continue;
+      nodes.push(v);
+      allProductIdSet.add(v.product.id);
+      if (!v.image?.url) {
+        missingImageIdSet.add(v.product.id);
+      }
+    }
+
+    if (!data.productVariants.pageInfo.hasNextPage || !data.productVariants.pageInfo.endCursor) {
+      break;
+    }
+    cursor = data.productVariants.pageInfo.endCursor;
+  }
+
+  return {
+    nodes,
+    currencyCode,
+    allProductIds: Array.from(allProductIdSet),
+    missingImageProductIds: Array.from(missingImageIdSet),
+  };
+}
+
+async function fetchCollectionsSummary(
+  shop: string,
+  accessToken: string,
+): Promise<CollectionSummary[]> {
+  const query = `
+    query FetchCollectionsSummary($first: Int!, $cursor: String) {
+      collections(first: $first, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id
+          title
+          productsCount { count }
+        }
+      }
+    }
+  `;
+
+  interface CollectionsSummaryResponse {
+    collections: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      nodes: Array<{ id: string; title: string; productsCount?: { count: number } | null }>;
+    };
+  }
+
+  const out: CollectionSummary[] = [];
+  let cursor: string | null = null;
+  let pageSize = COLLECTIONS_SUMMARY_PAGE_SIZE;
+
+  while (true) {
+    let data: CollectionsSummaryResponse;
+    try {
+      data = await shopifyGraphql<CollectionsSummaryResponse>(shop, accessToken, query, {
+        first: pageSize,
+        cursor,
+      });
+    } catch (err) {
+      if (isMaxCostExceededError(err) && pageSize > MIN_VARIANT_PAGE_SIZE) {
+        pageSize = Math.max(MIN_VARIANT_PAGE_SIZE, Math.floor(pageSize / 2));
+        continue;
+      }
+      throw err;
+    }
+
+    for (const c of data.collections.nodes) {
+      const count = typeof c.productsCount?.count === 'number' ? c.productsCount.count : null;
+      out.push({ id: c.id, title: c.title, count });
+    }
+    if (!data.collections.pageInfo.hasNextPage || !data.collections.pageInfo.endCursor) {
+      break;
+    }
+    cursor = data.collections.pageInfo.endCursor;
+  }
+
+  return out;
+}
+
+async function fetchProductFeaturedImages(
+  shop: string,
+  accessToken: string,
+  productIds: string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (productIds.length === 0) return out;
+
+  const query = `
+    query FetchProductFeaturedImages($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on Product {
+          id
+          featuredMedia {
+            preview {
+              image {
+                url(transform: { maxWidth: 96, maxHeight: 96 })
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  interface FeaturedImagesResponse {
+    nodes: Array<{
+      id?: string;
+      featuredMedia?: { preview?: { image?: { url?: string } | null } | null } | null;
+    } | null>;
+  }
+
+  let batchSize = FEATURED_IMAGE_BATCH_SIZE;
+  let idx = 0;
+  while (idx < productIds.length) {
+    const chunk = productIds.slice(idx, idx + batchSize);
+    let data: FeaturedImagesResponse;
+    try {
+      data = await shopifyGraphql<FeaturedImagesResponse>(shop, accessToken, query, { ids: chunk });
+    } catch (err) {
+      if (isMaxCostExceededError(err) && batchSize > MIN_VARIANT_PAGE_SIZE) {
+        batchSize = Math.max(MIN_VARIANT_PAGE_SIZE, Math.floor(batchSize / 2));
+        continue;
+      }
+      throw err;
+    }
+
+    for (const node of data.nodes) {
+      const url = node?.featuredMedia?.preview?.image?.url;
+      if (node?.id && url) {
+        out.set(node.id, url);
+      }
+    }
+    idx += chunk.length;
+  }
+
+  return out;
+}
+
+function addProductCollectionTitle(map: Map<string, string[]>, productId: string, title: string): void {
+  const list = map.get(productId);
+  if (list) {
+    if (!list.includes(title)) list.push(title);
+  } else {
+    map.set(productId, [title]);
+  }
+}
+
+async function fetchProductCollectionsByProducts(
+  shop: string,
+  accessToken: string,
+  productIds: string[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const batchQuery = `
+    query FetchProductsCollectionsBatch($ids: [ID!]!) {
+      nodes(ids: $ids) {
+        ... on Product {
+          id
+          collections(first: 10) {
+            pageInfo { hasNextPage endCursor }
+            nodes { title }
+          }
+        }
+      }
+    }
+  `;
+  const moreQuery = `
+    query FetchProductCollectionsPage($productId: ID!, $cursor: String) {
+      product(id: $productId) {
+        collections(first: 250, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { title }
+        }
+      }
+    }
+  `;
+
+  interface BatchResponse {
+    nodes: Array<{
+      id?: string;
+      collections?: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: Array<{ title: string }>;
+      };
+    } | null>;
+  }
+  interface MoreResponse {
     product: {
       collections: {
         pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -631,25 +831,236 @@ export async function fetchShopifyProducts(
     } | null;
   }
 
-  interface ProductsQuery {
-    shop?: { currencyCode?: string };
-    products: {
-      pageInfo: { hasNextPage: boolean; endCursor: string | null };
-      nodes: ProductNode[];
-    };
+  let batchSize = PRODUCT_COLLECTIONS_BATCH_SIZE;
+  let idx = 0;
+  while (idx < productIds.length) {
+    const chunk = productIds.slice(idx, idx + batchSize);
+    let data: BatchResponse;
+    try {
+      data = await shopifyGraphql<BatchResponse>(shop, accessToken, batchQuery, { ids: chunk });
+    } catch (err) {
+      if (isMaxCostExceededError(err) && batchSize > 25) {
+        batchSize = Math.max(25, Math.floor(batchSize / 2));
+        continue;
+      }
+      throw err;
+    }
+
+    for (const node of data.nodes) {
+      if (!node?.id || !node.collections) continue;
+      for (const c of node.collections.nodes) {
+        addProductCollectionTitle(out, node.id, c.title);
+      }
+      let cursor = node.collections.pageInfo.hasNextPage ? node.collections.pageInfo.endCursor : null;
+      let pages = 0;
+      while (cursor && pages < 10) {
+        const more = await shopifyGraphql<MoreResponse>(shop, accessToken, moreQuery, {
+          productId: node.id,
+          cursor,
+        });
+        const page = more.product?.collections;
+        if (!page) break;
+        for (const c of page.nodes) {
+          addProductCollectionTitle(out, node.id, c.title);
+        }
+        cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+        pages += 1;
+      }
+    }
+    idx += chunk.length;
   }
 
-  interface ProductVariantsQuery {
-    product: {
-      variants: {
+  return out;
+}
+
+async function fetchProductCollectionsMap(
+  shop: string,
+  accessToken: string,
+  collections: CollectionSummary[],
+  allProductIds: string[],
+): Promise<Map<string, string[]>> {
+  const nonEmpty = collections.filter((c) => c.count === null || c.count > 0);
+  if (nonEmpty.length === 0 || allProductIds.length === 0) {
+    return new Map();
+  }
+
+  // Greedy-pack collections into nodes(ids) batches under COLLECTION_BATCH_COST_BUDGET
+  const effectiveCount = (c: CollectionSummary): number => (c.count === null ? 50 : c.count);
+  const sorted = [...nonEmpty].sort((a, b) => effectiveCount(a) - effectiveCount(b));
+  const batches: Array<{ ids: string[]; productsFirst: number }> = [];
+  let cursorIdx = 0;
+  while (cursorIdx < sorted.length) {
+    const start = cursorIdx;
+    let group: CollectionSummary[] = [];
+    while (cursorIdx < sorted.length) {
+      const candidate = sorted[cursorIdx];
+      const nextProductsFirst = Math.min(250, Math.max(1, effectiveCount(candidate) + 5));
+      const nextSize = group.length + 1;
+      if (
+        nextSize > 250 ||
+        (group.length > 0 && 1 + nextSize * (3 + nextProductsFirst) > COLLECTION_BATCH_COST_BUDGET)
+      ) {
+        break;
+      }
+      group.push(candidate);
+      cursorIdx += 1;
+    }
+    if (group.length === 0) {
+      group = [sorted[start]];
+      cursorIdx = start + 1;
+    }
+    const maxCount = effectiveCount(group[group.length - 1]);
+    batches.push({
+      ids: group.map((c) => c.id),
+      productsFirst: Math.min(250, Math.max(1, maxCount + 5)),
+    });
+  }
+
+  let estimatedCollectionCalls = batches.length;
+  for (const c of nonEmpty) {
+    const est = effectiveCount(c);
+    if (est > 250) {
+      estimatedCollectionCalls += Math.ceil((est - 250) / 250);
+    }
+  }
+  const estimatedProductCalls = Math.ceil(allProductIds.length / PRODUCT_COLLECTIONS_BATCH_SIZE);
+  if (estimatedCollectionCalls > estimatedProductCalls) {
+    return fetchProductCollectionsByProducts(shop, accessToken, allProductIds);
+  }
+
+  const batchQuery = `
+    query FetchCollectionProductsBatch($ids: [ID!]!, $productsFirst: Int!) {
+      nodes(ids: $ids) {
+        ... on Collection {
+          id
+          title
+          products(first: $productsFirst) {
+            pageInfo { hasNextPage endCursor }
+            nodes { id }
+          }
+        }
+      }
+    }
+  `;
+  const nextProductsQuery = `
+    query FetchCollectionProductsNext($id: ID!, $first: Int!, $cursor: String) {
+      collection(id: $id) {
+        products(first: $first, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { id }
+        }
+      }
+    }
+  `;
+
+  interface CollectionBatchResponse {
+    nodes: Array<{
+      id?: string;
+      title?: string;
+      products?: {
         pageInfo: { hasNextPage: boolean; endCursor: string | null };
-        nodes: VariantNode[];
+        nodes: Array<{ id: string }>;
+      };
+    } | null>;
+  }
+  interface CollectionNextResponse {
+    collection: {
+      products: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: Array<{ id: string }>;
       };
     } | null;
   }
 
+  const out = new Map<string, string[]>();
+  const titleById = new Map(nonEmpty.map((c) => [c.id, c.title]));
+  const queue = [...batches];
+
+  while (queue.length > 0) {
+    const batch = queue.shift()!;
+    let data: CollectionBatchResponse;
+    try {
+      data = await shopifyGraphql<CollectionBatchResponse>(shop, accessToken, batchQuery, {
+        ids: batch.ids,
+        productsFirst: batch.productsFirst,
+      });
+    } catch (err) {
+      if (isMaxCostExceededError(err)) {
+        if (batch.ids.length > 1) {
+          const mid = Math.floor(batch.ids.length / 2);
+          queue.unshift(
+            { ids: batch.ids.slice(0, mid), productsFirst: batch.productsFirst },
+            { ids: batch.ids.slice(mid), productsFirst: batch.productsFirst },
+          );
+          continue;
+        }
+        if (batch.productsFirst > MIN_VARIANT_PAGE_SIZE) {
+          queue.unshift({
+            ids: batch.ids,
+            productsFirst: Math.max(MIN_VARIANT_PAGE_SIZE, Math.floor(batch.productsFirst / 2)),
+          });
+          continue;
+        }
+      }
+      throw err;
+    }
+
+    for (const node of data.nodes) {
+      if (!node?.id || !node.products) continue;
+      const title = node.title ?? titleById.get(node.id) ?? '';
+      if (!title) continue;
+      for (const p of node.products.nodes) {
+        addProductCollectionTitle(out, p.id, title);
+      }
+      let cursor = node.products.pageInfo.hasNextPage ? node.products.pageInfo.endCursor : null;
+      let pageSize = 250;
+      let pages = 1;
+      while (cursor && pages < MAX_COLLECTION_PAGES_PER_ITEM) {
+        let more: CollectionNextResponse;
+        try {
+          more = await shopifyGraphql<CollectionNextResponse>(shop, accessToken, nextProductsQuery, {
+            id: node.id,
+            first: pageSize,
+            cursor,
+          });
+        } catch (err) {
+          if (isMaxCostExceededError(err) && pageSize > MIN_VARIANT_PAGE_SIZE) {
+            pageSize = Math.max(MIN_VARIANT_PAGE_SIZE, Math.floor(pageSize / 2));
+            continue;
+          }
+          throw err;
+        }
+        const page = more.collection?.products;
+        if (!page) break;
+        for (const p of page.nodes) {
+          addProductCollectionTitle(out, p.id, title);
+        }
+        cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+        pages += 1;
+      }
+    }
+  }
+
+  return out;
+}
+
+export async function fetchShopifyProducts(
+  shop: string,
+  accessToken: string,
+): Promise<{ variants: ProductVariant[]; currencyCode: string }> {
+  const [variantResult, collectionsSummary] = await Promise.all([
+    fetchFlatProductVariants(shop, accessToken),
+    fetchCollectionsSummary(shop, accessToken),
+  ]);
+
+  const [featuredImageByProductId, collectionsByProductId] = await Promise.all([
+    fetchProductFeaturedImages(shop, accessToken, variantResult.missingImageProductIds),
+    fetchProductCollectionsMap(shop, accessToken, collectionsSummary, variantResult.allProductIds),
+  ]);
+
   const out: ProductVariant[] = [];
-  const pushVariant = (p: ProductNode, cols: string[], v: VariantNode) => {
+  for (const v of variantResult.nodes) {
+    const p = v.product!;
     out.push({
       id: v.id,
       productId: p.id,
@@ -659,7 +1070,7 @@ export async function fetchShopifyProducts(
       sku: v.sku ?? '',
       vendor: p.vendor,
       productType: p.productType,
-      collections: cols,
+      collections: collectionsByProductId.get(p.id) ?? [],
       tags: p.tags,
       price: Number(v.price),
       compareAtPrice: v.compareAtPrice ? Number(v.compareAtPrice) : null,
@@ -667,67 +1078,11 @@ export async function fetchShopifyProducts(
       inventoryItemId: v.inventoryItem?.id,
       status: p.status,
       inventoryQuantity: v.inventoryQuantity ?? 0,
-      imageUrl: v.image?.url ?? p.featuredMedia?.preview?.image?.url ?? null,
+      imageUrl: v.image?.url ?? featuredImageByProductId.get(p.id) ?? null,
     });
-  };
+  }
 
-  let cursor: string | null = null;
-  let currencyCode = 'USD';
-
-  do {
-    const data: ProductsQuery = await shopifyGraphql<ProductsQuery>(
-      shop,
-      accessToken,
-      cursor === null ? firstPageQuery : nextPageQuery,
-      { cursor },
-    );
-    if (data.shop?.currencyCode) {
-      currencyCode = data.shop.currencyCode;
-    }
-    for (const p of data.products.nodes) {
-      const cols = p.collections.nodes.map((c) => c.title);
-      let colCursor: string | null = p.collections.pageInfo.hasNextPage
-        ? p.collections.pageInfo.endCursor
-        : null;
-      let colPages = 0;
-      while (colCursor && colPages < 10) {
-        const moreCols = await shopifyGraphql<ProductCollectionsQuery>(
-          shop,
-          accessToken,
-          collectionsQuery,
-          { productId: p.id, cursor: colCursor },
-        );
-        const colPage = moreCols.product?.collections;
-        if (!colPage) break;
-        for (const c of colPage.nodes) {
-          cols.push(c.title);
-        }
-        colCursor = colPage.pageInfo.hasNextPage ? colPage.pageInfo.endCursor : null;
-        colPages += 1;
-      }
-      for (const v of p.variants.nodes) {
-        pushVariant(p, cols, v);
-      }
-      let variantCursor: string | null = p.variants.pageInfo.hasNextPage
-        ? p.variants.pageInfo.endCursor
-        : null;
-      while (variantCursor) {
-        const more = await shopifyGraphql<ProductVariantsQuery>(shop, accessToken, variantsQuery, {
-          productId: p.id,
-          cursor: variantCursor,
-        });
-        const page = more.product?.variants;
-        if (!page) break;
-        for (const v of page.nodes) {
-          pushVariant(p, cols, v);
-        }
-        variantCursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
-      }
-    }
-    cursor = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
-  } while (cursor);
-
-  return { variants: out, currencyCode };
+  return { variants: out, currencyCode: variantResult.currencyCode };
 }
 
 export async function pushShopifyVariantPrices(
